@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: BSD-2-Clause
+syntax = "proto3";
+
+package unibridge.model.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1;modelv1";
+
+// Facet is a capability group that a target or unit can provide.
+enum Facet {
+  FACET_UNSPECIFIED = 0;
+  FACET_SYSTEM = 1;
+  FACET_SWITCH = 2;
+}
+
+message TargetInfo {
+  string name = 1;
+  string driver = 2;
+  string vendor = 3;
+  string model = 4;
+  string firmware = 5;
+  string mac = 6;
+  repeated Facet facets = 7;
+  repeated UnitInfo units = 8;
+}
+
+message UnitInfo {
+  int32 index = 1;
+  string mac = 2;
+  repeated Facet facets = 3;
+}
+
+message Capabilities {
+  bool vlan_8021q = 1;
+  int32 vlan_max = 2;
+  int32 vlan_id_max = 3;
+  bool pvid = 4;
+  bool port_enable = 5;
+  bool port_speed = 6;
+  bool mirror = 7;
+  bool lag_static = 8;
+  bool lacp = 9;
+  bool igmp_global = 10;
+  bool fdb = 11;
+  bool byte_counters = 12;
+  bool mgmt_vlan = 13;
+  bool port_names = 14;
+}
+
+message PortInfo {
+  int32 index = 1;
+  string name = 2;
+  // Media type, for example "GE".
+  string media = 3;
+  repeated int32 speed_caps_mbps = 4;
+  bool is_uplink_capable = 5;
+}
+
+message SwitchInfo {
+  int32 port_count = 1;
+  repeated PortInfo ports = 2;
+  Capabilities caps = 3;
+}
+
+message PortState {
+  int32 index = 1;
+  bool link_up = 2;
+  int32 speed_mbps = 3;
+  bool full_duplex = 4;
+  bool enabled = 5;
+  uint64 rx_packets = 6;
+  uint64 tx_packets = 7;
+  uint64 rx_bytes = 8;
+  uint64 tx_bytes = 9;
+  uint64 rx_errors = 10;
+  uint64 tx_errors = 11;
+}
+
+message FdbEntry {
+  string mac = 1;
+  int32 vlan = 2;
+  int32 port = 3;
+}
+
+message SwitchSnapshot {
+  google.protobuf.Timestamp at = 1;
+  repeated PortState ports = 2;
+  SwitchConfig config = 3;
+  repeated FdbEntry fdb = 4;
+}
+
+message Vlan {
+  int32 id = 1;
+  string name = 2;
+}
+
+message PortConfig {
+  int32 index = 1;
+  optional bool enabled = 2;
+  optional int32 pvid = 3;
+  repeated int32 untagged = 4;
+  repeated int32 tagged = 5;
+  // UniFi "Allow All": the port carries every VLAN tagged.
+  bool tag_all = 6;
+  // 0 means auto-negotiation.
+  optional int32 speed_mbps = 7;
+  optional bool full_duplex = 8;
+  string name = 9;
+}
+
+message Mirror {
+  // 0 means mirroring is off.
+  int32 destination = 1;
+  repeated int32 sources = 2;
+}
+
+message Lag {
+  int32 id = 1;
+  repeated int32 ports = 2;
+}
+
+// SwitchConfig is used for both the current and the desired device config.
+message SwitchConfig {
+  repeated Vlan vlans = 1;
+  repeated PortConfig ports = 2;
+  Mirror mirror = 3;
+  repeated Lag lags = 4;
+}
+
+message SystemConfig {
+  int32 mgmt_vlan = 1;
+  repeated string ntp_servers = 2;
+  string timezone = 3;
+  repeated string syslog_hosts = 4;
+}
+
+enum ChangeKind {
+  CHANGE_KIND_UNSPECIFIED = 0;
+  CHANGE_KIND_VLAN_CREATE = 1;
+  CHANGE_KIND_VLAN_DELETE = 2;
+  CHANGE_KIND_PORT_PVID = 3;
+  CHANGE_KIND_PORT_MEMBERSHIP = 4;
+  CHANGE_KIND_PORT_ENABLE = 5;
+  CHANGE_KIND_PORT_SPEED = 6;
+  CHANGE_KIND_MIRROR = 7;
+  CHANGE_KIND_LAG = 8;
+  CHANGE_KIND_SYSTEM_MGMT_VLAN = 9;
+  CHANGE_KIND_SYSTEM_OTHER = 10;
+  CHANGE_KIND_PORT_NAME = 11;
+}
+
+message Change {
+  ChangeKind kind = 1;
+  int32 port = 2;
+  int32 vlan = 3;
+  string field = 4;
+  string old_value = 5;
+  string new_value = 6;
+  // Known tags: "vlan-in-use", "protected-port".
+  repeated string tags = 7;
+}
+
+message SwitchPlan {
+  repeated Change changes = 1;
+  // Driver-private state.
+  bytes opaque = 2;
+}
+
+message SystemPlan {
+  repeated Change changes = 1;
+  bytes opaque = 2;
+}
+
+message ChangeResult {
+  int32 change_index = 1;
+  bool ok = 2;
+  string error = 3;
+}
+
+message ApplyResult {
+  repeated ChangeResult results = 1;
+}

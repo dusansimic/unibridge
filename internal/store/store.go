@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+// Package store persists unibridge runtime state.
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+)
+
+var (
+	// ErrNotFound is returned when a row does not exist.
+	ErrNotFound = errors.New("store: not found")
+	// ErrConflict is returned when a unique constraint is violated.
+	ErrConflict = errors.New("store: conflict")
+)
+
+// User is an admin UI account.
+type User struct {
+	ID           int64
+	Username     string
+	PasswordHash string
+	IsAdmin      bool
+	CreatedAt    time.Time
+}
+
+// Session is a login session. IDHash is the SHA-256 (hex) of the cookie value.
+type Session struct {
+	IDHash     string
+	UserID     int64
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	ExpiresAt  time.Time
+	UserAgent  string
+	IP         string
+}
+
+// Unit is the persisted state of a UniFi unit.
+type Unit struct {
+	ID            string // "<target>/<index>"
+	Target        string
+	Index         int32
+	MAC           string
+	Serial        string
+	Model         string
+	SessionState  string // JSON from unifi-emu
+	Healthy       bool
+	LastInformAt  time.Time // zero when never
+	FirstPushDone bool
+	Adopted       *bool // nil when unknown
+	InformState   string
+}
+
+// PlanStatus is the lifecycle state of a plan.
+type PlanStatus string
+
+// Plan statuses.
+const (
+	PlanHeld        PlanStatus = "held"
+	PlanApplied     PlanStatus = "applied"
+	PlanFailed      PlanStatus = "failed"
+	PlanSuperseded  PlanStatus = "superseded"
+	PlanAutoApplied PlanStatus = "auto_applied"
+)
+
+// Plan records a computed change set for a config push.
+type Plan struct {
+	ID              int64
+	UnitID          string
+	CfgVersion      string
+	SystemCfgSHA256 string
+	Changes         []*modelv1.Change
+	GateReasons     []string
+	Status          PlanStatus
+	CreatedAt       time.Time
+	DecidedBy       string
+	DecidedAt       time.Time // zero when undecided
+	Result          *modelv1.ApplyResult
+}
+
+// PlanFilter selects plans. Zero values match everything. Limit 0 means 100.
+type PlanFilter struct {
+	Status PlanStatus
+	UnitID string
+	Limit  int
+}
+
+// Event is a persisted runtime event.
+type Event struct {
+	ID      int64
+	UnitID  string
+	Kind    string
+	Message string
+	Data    map[string]any
+	At      time.Time
+}
+
+// UnhandledKey counts system_cfg keys that no class module handles.
+type UnhandledKey struct {
+	UnitID    string
+	Key       string
+	FirstSeen time.Time
+	LastSeen  time.Time
+	Count     int64
+}
+
+// UserStore manages users.
+type UserStore interface {
+	CreateUser(ctx context.Context, username, passwordHash string, isAdmin bool) (User, error)
+	GetUserByUsername(ctx context.Context, username string) (User, error)
+	GetUserByID(ctx context.Context, id int64) (User, error)
+	ListUsers(ctx context.Context) ([]User, error)
+	DeleteUser(ctx context.Context, id int64) error
+	UpdateUserPassword(ctx context.Context, id int64, passwordHash string) error
+}
+
+// SessionStore manages login sessions.
+type SessionStore interface {
+	CreateSession(ctx context.Context, s Session) error
+	GetSession(ctx context.Context, idHash string) (Session, error)
+	TouchSession(ctx context.Context, idHash string, now time.Time) error
+	DeleteSession(ctx context.Context, idHash string) error
+	DeleteSessionsForUser(ctx context.Context, userID int64) error
+	ListSessions(ctx context.Context) ([]Session, error)
+	ListSessionsForUser(ctx context.Context, userID int64) ([]Session, error)
+	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
+}
+
+// UnitStore manages units.
+type UnitStore interface {
+	// UpsertUnit inserts or updates the identity fields (target, index, mac, serial, model).
+	UpsertUnit(ctx context.Context, u Unit) error
+	GetUnit(ctx context.Context, id string) (Unit, error)
+	ListUnits(ctx context.Context) ([]Unit, error)
+	SaveSessionState(ctx context.Context, id, stateJSON string) error
+	// SetHealth stores health; a zero lastInform keeps the stored value.
+	SetHealth(ctx context.Context, id string, healthy bool, lastInform time.Time) error
+	SetRuntimeState(ctx context.Context, id string, firstPushDone bool, adopted *bool, informState string) error
+}
+
+// PlanStore manages plans.
+type PlanStore interface {
+	CreatePlan(ctx context.Context, p Plan) (Plan, error)
+	GetPlan(ctx context.Context, id int64) (Plan, error)
+	ListPlans(ctx context.Context, f PlanFilter) ([]Plan, error)
+	SetPlanStatus(ctx context.Context, id int64, status PlanStatus, decidedBy string, result *modelv1.ApplyResult) error
+	// SupersedeHeld marks all held plans of a unit as superseded and returns their count.
+	SupersedeHeld(ctx context.Context, unitID string) (int64, error)
+}
+
+// EventStore manages events.
+type EventStore interface {
+	InsertEvent(ctx context.Context, e Event) (Event, error)
+	// ListEvents returns newest first. Empty unitID matches all; beforeID 0 means no bound.
+	ListEvents(ctx context.Context, unitID string, limit int, beforeID int64) ([]Event, error)
+	DeleteEventsOlderThan(ctx context.Context, t time.Time) (int64, error)
+}
+
+// UnhandledKeyStore manages unhandled key counters.
+type UnhandledKeyStore interface {
+	TouchUnhandledKey(ctx context.Context, unitID, key string, now time.Time) error
+	ListUnhandledKeys(ctx context.Context, unitID string) ([]UnhandledKey, error)
+}
+
+// Store is the full persistence interface.
+type Store interface {
+	UserStore
+	SessionStore
+	UnitStore
+	PlanStore
+	EventStore
+	UnhandledKeyStore
+
+	// Backup writes a consistent copy of the database to dest, which must not exist.
+	Backup(ctx context.Context, dest string) error
+	Close() error
+}

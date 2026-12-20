@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Tool versions, environment and tasks for unibridge. See https://mise.jdx.dev
+
+[tools]
+go = "1.27.5"
+node = "26.15.1"
+pnpm = "12.30.1"
+buf = "1.76.0"
+sqlc = "1.31.1"
+golangci-lint = "2.16.0"
+"go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
+"go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "1.21.1"
+"npm:@bufbuild/protoc-gen-es" = "2.17.0"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
+"go:github.com/google/go-licenses/v2" = "2.0.1"
+
+[env]
+CGO_ENABLED = "0"
+_.source = "scripts/ports.sh"
+
+# ---- code generation ----
+
+[tasks.gen]
+description = "Generate Go and TypeScript code (buf + sqlc)"
+run = [
+  "buf generate",
+  "sqlc generate",
+]
+
+[tasks.fmt]
+description = "Format Go, proto and web sources"
+run = '''
+golangci-lint fmt ./...
+buf format -w
+if [ -f web/package.json ]; then pnpm --dir web format; fi
+'''
+
+[tasks.lint]
+description = "Run all linters and format checks"
+run = '''
+set -e
+golangci-lint run ./...
+buf lint
+buf format --diff --exit-code
+if [ -f web/package.json ]; then
+  pnpm --dir web lint
+  pnpm --dir web typecheck
+  pnpm --dir web format:check
+fi
+'''
+
+# ---- tests ----
+
+[tasks.test]
+description = "Run all unit tests"
+depends = ["test:go", "test:web"]
+
+[tasks."test:go"]
+description = "Go tests with race detector and coverage"
+env = { CGO_ENABLED = "1" }
+run = "go test -race -coverprofile=coverage.out ./..."
+
+[tasks."test:web"]
+description = "Web unit tests (skipped when web/ is missing)"
+run = '''
+if [ -f web/package.json ]; then pnpm --dir web test; else echo "web/ not present, skipping"; fi
+'''
+
+[tasks."test:ui"]
+description = "Web UI smoke tests (Playwright)"
+run = "pnpm --dir web test:ui"
+
+[tasks."test:hw"]
+description = "Hardware tests against a real switch (local only)"
+run = "go test -tags hardware ./internal/driver/tplinkess/..."
+
+# ---- web ----
+
+[tasks."web:install"]
+description = "Install web dependencies"
+run = "pnpm --dir web install --frozen-lockfile"
+
+[tasks."web:dev"]
+description = "Run the Vite dev server"
+run = "pnpm --dir web dev --port ${UB_WEB_PORT} --strictPort"
+
+[tasks."web:build"]
+description = "Build the web UI"
+run = "pnpm --dir web build"
+
+# ---- build ----
+
+[tasks.build]
+description = "Build the unibridge binary for the host (includes web UI when present)"
+run = '''
+set -e
+if [ -f web/package.json ]; then
+  mise run web:build
+  find internal/admin/webdist/dist -mindepth 1 ! -name .gitkeep -delete
+  cp -r web/dist/. internal/admin/webdist/dist/
+fi
+go build -trimpath -ldflags "-s -w -X main.version=${UB_VERSION:-dev} -X main.commit=$(git rev-parse --short HEAD 2>/dev/null || echo none)" -o dist/unibridge ./cmd/unibridge
+'''
+
+[tasks."build:all"]
+description = "Build static linux/amd64 and linux/arm64 binaries"
+run = '''
+set -e
+if [ -f web/package.json ] && [ -d web/dist ]; then
+  find internal/admin/webdist/dist -mindepth 1 ! -name .gitkeep -delete
+  cp -r web/dist/. internal/admin/webdist/dist/
+fi
+for arch in amd64 arm64; do
+  GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${UB_VERSION:-dev} -X main.commit=$(git rev-parse --short HEAD 2>/dev/null || echo none)" -o dist/unibridge-linux-$arch ./cmd/unibridge
+done
+'''
+
+[tasks.dev]
+description = "Run unibridge with the dev config (sim targets)"
+run = "go run ./cmd/unibridge run --config config/dev.yaml"
+
+[tasks."db:migrate"]
+description = "Open the database and apply migrations"
+run = "go run ./cmd/unibridge db migrate --config config/dev.yaml"
+
+[tasks."db:reset"]
+description = "Delete the dev database of this worktree"
+run = 'rm -rf "$UB_DATA_DIR"/unibridge.db*'
+
+[tasks.vuln]
+description = "Check Go dependencies for known vulnerabilities"
+run = "govulncheck ./..."
+
+[tasks.licenses]
+description = "Fail on forbidden or restricted dependency licenses"
+run = "go-licenses check ./... --disallowed_types=forbidden,restricted"
+
+# ---- deploy stage placeholders ----
+
+[tasks.image]
+description = "Build the container image"
+run = "echo 'implemented in deploy stage'"
+
+[tasks."controller:up"]
+description = "Start the dev UniFi controller container"
+run = "echo 'implemented in deploy stage'"
+
+[tasks."controller:down"]
+description = "Stop the dev UniFi controller container"
+run = "echo 'implemented in deploy stage'"
+
+[tasks.e2e]
+description = "Run end-to-end tests against the dev controller"
+run = "echo 'implemented in deploy stage'"

@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: BSD-2-Clause
+syntax = "proto3";
+
+package unibridge.admin.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "unibridge/model/v1/model.proto";
+
+option go_package = "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1;adminv1";
+
+message User {
+  int64 id = 1;
+  string username = 2;
+  bool is_admin = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message Session {
+  // Opaque identifier (hash prefix), never the cookie value.
+  string id = 1;
+  int64 user_id = 2;
+  string username = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp last_seen_at = 5;
+  google.protobuf.Timestamp expires_at = 6;
+  string user_agent = 7;
+  string ip = 8;
+  bool current = 9;
+}
+
+service AuthService {
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  rpc Me(MeRequest) returns (MeResponse);
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginResponse {
+  User user = 1;
+}
+
+message LogoutRequest {}
+
+message LogoutResponse {}
+
+message MeRequest {}
+
+message MeResponse {
+  User user = 1;
+}
+
+service UserService {
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
+  rpc CreateUser(CreateUserRequest) returns (CreateUserResponse);
+  rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse);
+  rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc RevokeSession(RevokeSessionRequest) returns (RevokeSessionResponse);
+}
+
+message ListUsersRequest {}
+
+message ListUsersResponse {
+  repeated User users = 1;
+}
+
+message CreateUserRequest {
+  string username = 1;
+  string password = 2;
+  bool is_admin = 3;
+}
+
+message CreateUserResponse {
+  User user = 1;
+}
+
+message DeleteUserRequest {
+  int64 id = 1;
+}
+
+message DeleteUserResponse {}
+
+message ChangePasswordRequest {
+  // 0 means the calling user.
+  int64 user_id = 1;
+  string old_password = 2;
+  string new_password = 3;
+}
+
+message ChangePasswordResponse {}
+
+message ListSessionsRequest {
+  // 0 means the calling user. Other users are admin only.
+  int64 user_id = 1;
+}
+
+message ListSessionsResponse {
+  repeated Session sessions = 1;
+}
+
+message RevokeSessionRequest {
+  string id = 1;
+}
+
+message RevokeSessionResponse {}
+
+enum UnitHealth {
+  UNIT_HEALTH_UNSPECIFIED = 0;
+  UNIT_HEALTH_STARTING = 1;
+  UNIT_HEALTH_HEALTHY = 2;
+  UNIT_HEALTH_UNHEALTHY = 3;
+}
+
+enum InformState {
+  INFORM_STATE_UNSPECIFIED = 0;
+  // Pending adoption.
+  INFORM_STATE_DEFAULT = 1;
+  INFORM_STATE_ADOPTING = 2;
+  INFORM_STATE_CONNECTED = 3;
+  // Unhealthy, not informing.
+  INFORM_STATE_PAUSED = 4;
+}
+
+message PortMap {
+  int32 uplink = 1;
+  repeated int32 protected = 2;
+  int32 profile_port_count = 3;
+}
+
+message Unit {
+  // "<target>/<index>"
+  string id = 1;
+  string name = 2;
+  string target = 3;
+  string driver = 4;
+  string model = 5;
+  string model_display = 6;
+  string mac = 7;
+  string serial = 8;
+  UnitHealth health = 9;
+  InformState inform_state = 10;
+  bool adopted = 11;
+  google.protobuf.Timestamp last_inform = 12;
+  google.protobuf.Timestamp last_collect = 13;
+  string last_error = 14;
+  unibridge.model.v1.SwitchInfo switch_info = 15;
+  unibridge.model.v1.SwitchSnapshot snapshot = 16;
+  PortMap port_map = 17;
+  int64 held_plan_id = 18;
+  string controller_url = 19;
+}
+
+message UnhandledKey {
+  string unit_id = 1;
+  string key = 2;
+  google.protobuf.Timestamp first_seen = 3;
+  google.protobuf.Timestamp last_seen = 4;
+  int64 count = 5;
+}
+
+service UnitService {
+  rpc ListUnits(ListUnitsRequest) returns (ListUnitsResponse);
+  rpc GetUnit(GetUnitRequest) returns (GetUnitResponse);
+  rpc ListUnhandledKeys(ListUnhandledKeysRequest) returns (ListUnhandledKeysResponse);
+}
+
+message ListUnitsRequest {}
+
+message ListUnitsResponse {
+  repeated Unit units = 1;
+}
+
+message GetUnitRequest {
+  string id = 1;
+}
+
+message GetUnitResponse {
+  Unit unit = 1;
+}
+
+message ListUnhandledKeysRequest {
+  // Empty means all units.
+  string unit_id = 1;
+}
+
+message ListUnhandledKeysResponse {
+  repeated UnhandledKey keys = 1;
+}
+
+enum PlanStatus {
+  PLAN_STATUS_UNSPECIFIED = 0;
+  PLAN_STATUS_HELD = 1;
+  PLAN_STATUS_APPLIED = 2;
+  PLAN_STATUS_FAILED = 3;
+  PLAN_STATUS_SUPERSEDED = 4;
+  PLAN_STATUS_AUTO_APPLIED = 5;
+}
+
+message CommitError {
+  string key = 1;
+  string message = 2;
+}
+
+message Plan {
+  int64 id = 1;
+  string unit_id = 2;
+  string cfgversion = 3;
+  PlanStatus status = 4;
+  repeated unibridge.model.v1.Change changes = 5;
+  repeated string gate_reasons = 6;
+  repeated CommitError commit_errors = 7;
+  google.protobuf.Timestamp created_at = 8;
+  string decided_by = 9;
+  google.protobuf.Timestamp decided_at = 10;
+  unibridge.model.v1.ApplyResult result = 11;
+}
+
+service PlanService {
+  rpc ListPlans(ListPlansRequest) returns (ListPlansResponse);
+  rpc GetPlan(GetPlanRequest) returns (GetPlanResponse);
+  rpc ApprovePlan(ApprovePlanRequest) returns (ApprovePlanResponse);
+}
+
+message ListPlansRequest {
+  // PLAN_STATUS_UNSPECIFIED means any status.
+  PlanStatus status = 1;
+  // Empty means all units.
+  string unit_id = 2;
+}
+
+message ListPlansResponse {
+  repeated Plan plans = 1;
+}
+
+message GetPlanRequest {
+  int64 id = 1;
+}
+
+message GetPlanResponse {
+  Plan plan = 1;
+}
+
+message ApprovePlanRequest {
+  int64 id = 1;
+}
+
+message ApprovePlanResponse {
+  Plan plan = 1;
+}
+
+message Event {
+  int64 id = 1;
+  string unit_id = 2;
+  string kind = 3;
+  string message = 4;
+  google.protobuf.Struct data = 5;
+  google.protobuf.Timestamp at = 6;
+}
+
+service EventService {
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
+  rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse);
+}
+
+message ListEventsRequest {
+  string unit_id = 1;
+  int32 limit = 2;
+  // Return events with an id lower than this. 0 means the newest.
+  int64 before_id = 3;
+}
+
+message ListEventsResponse {
+  repeated Event events = 1;
+}
+
+message WatchEventsRequest {}
+
+message WatchEventsResponse {
+  Event event = 1;
+}

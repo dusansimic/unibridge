@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Development config: two simulated switches. Values come from mise (scripts/ports.sh).
+controller:
+  inform_url: http://127.0.0.1:${UB_CTRL_PORT}/inform
+
+admin:
+  listen: ${UB_ADMIN_ADDR}
+
+database:
+  path: ${UB_DATA_DIR}/unibridge.db
+
+targets:
+  - name: lab-8
+    driver: sim
+    options:
+      ports: "8"
+    poll: 5s
+    units:
+      - index: 1
+        model: US8
+        mac: auto
+        serial: auto
+        ports: { uplink: 1, protected: [1] }
+
+  - name: lab-5
+    driver: sim
+    options:
+      ports: "5"
+    poll: 5s
+    units:
+      - index: 1
+        model: USMINI
+        mac: auto
+        serial: auto
+        ports: { uplink: 1, protected: [1] }

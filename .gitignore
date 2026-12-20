@@ -1,0 +1,14 @@
+.data/
+dist/
+coverage.out
+coverage/
+*.db
+*.db-wal
+*.db-shm
+.env.local
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+internal/admin/webdist/dist/*
+!internal/admin/webdist/dist/.gitkeep

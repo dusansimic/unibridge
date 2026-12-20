@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/dusansimic/unibridge/internal/config"
+	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/store"
+)
+
+func loadConfig(fs *flag.FlagSet, configPath *string, args []string) (*config.Config, error) {
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if *configPath == "" {
+		return nil, errors.New("--config is required")
+	}
+	return config.Load(*configPath)
+}
+
+func cmdRun(ctx context.Context, args []string) error {
+	fs := newFlagSet("run")
+	path := fs.String("config", "", "path to the config file")
+	cfg, err := loadConfig(fs, path, args)
+	if err != nil {
+		return err
+	}
+
+	st, err := store.OpenSQLite(ctx, cfg.Database.Path)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	slog.Info("unibridge starting", "version", version, "commit", commit, "targets", len(cfg.Targets))
+	slog.Warn("runtime not implemented")
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "ok\n")
+	})
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	ln, err := net.Listen("tcp", cfg.Admin.Listen)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.Admin.Listen, err)
+	}
+	slog.Info("admin server listening", "addr", ln.Addr().String())
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+
+	select {
+	case err := <-errc:
+		return fmt.Errorf("admin server: %w", err)
+	case <-ctx.Done():
+	}
+	slog.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	return nil
+}
+
+func cmdConfigCheck(args []string, stdout io.Writer) error {
+	fs := newFlagSet("config check")
+	path := fs.String("config", "", "path to the config file")
+	cfg, err := loadConfig(fs, path, args)
+	if err != nil {
+		return err
+	}
+	units := 0
+	for _, t := range cfg.Targets {
+		units += len(t.Units)
+	}
+	_, _ = fmt.Fprintf(stdout, "config ok: %d targets, %d units, inform_url %s, admin %s\n",
+		len(cfg.Targets), units, cfg.Controller.InformURL, cfg.Admin.Listen)
+	return nil
+}
+
+func cmdDriverList(stdout io.Writer) error {
+	list := driver.List()
+	if len(list) == 0 {
+		_, _ = fmt.Fprintln(stdout, "no drivers registered")
+		return nil
+	}
+	for _, d := range list {
+		_, _ = fmt.Fprintf(stdout, "%-16s %s\n", d.Name, d.Description)
+	}
+	return nil
+}

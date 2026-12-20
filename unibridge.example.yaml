@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Example unibridge configuration. Environment variables are written as ${VAR}
+# or ${VAR:-default}. An undefined variable without a default is an error.
+
+controller:
+  # Inform URL of the UniFi controller. The host MUST be an IP literal.
+  inform_url: http://10.0.0.1:8080/inform
+
+admin:
+  listen: 127.0.0.1:8088   # admin API and web UI
+  session_ttl: 168h        # absolute session lifetime
+  idle_ttl: 24h            # idle session lifetime
+
+database:
+  path: /data/unibridge.db
+
+events:
+  retention: 720h          # keep events for 30 days
+
+targets:
+  - name: office-sw
+    driver: tplink-ess     # TP-Link TL-SG108E (V6) via ESCP
+    address: 10.0.99.11
+    credentials:           # names of environment variables, never the secrets themselves
+      username_env: OFFICE_SW_USER
+      password_env: OFFICE_SW_PASS
+    poll: 15s              # collect interval
+    unhealthy_after: 3     # consecutive collect failures before the unit stops informing
+    units:
+      - index: 1
+        model: US8         # UniFi model profile; must have at least as many ports as the device
+        mac: auto          # "auto" or a MAC address
+        serial: auto       # "auto" or at most 12 characters
+        ports:
+          uplink: 1        # UniFi port number of the uplink
+          protected: [1]   # ports that unibridge never changes (keep management reachable)
+          # map: { 1: 1 }  # UniFi port -> device port, identity by default
+        gate:
+          enabled: true
+          max_ports: 2     # hold plans that change more ports than this
+          # auto_approve: [first-push]   # rules to skip (experts only)

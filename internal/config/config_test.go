@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package config
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func env(m map[string]string) Lookup {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+const minimal = `
+controller:
+  inform_url: http://127.0.0.1:8080/inform
+targets:
+  - name: sw
+    driver: sim
+    units:
+      - model: US8
+`
+
+func TestDefaults(t *testing.T) {
+	c, err := Parse([]byte(minimal), env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Admin.Listen != DefaultListen || c.Admin.SessionTTL != DefaultSessionTTL || c.Admin.IdleTTL != DefaultIdleTTL {
+		t.Errorf("admin defaults: %+v", c.Admin)
+	}
+	if c.Database.Path != DefaultDatabasePath || c.Events.Retention != DefaultEventRetention {
+		t.Errorf("db/events defaults: %+v %+v", c.Database, c.Events)
+	}
+	tg := c.Targets[0]
+	if tg.Poll != 15*time.Second || tg.UnhealthyAfter != 3 {
+		t.Errorf("target defaults: %+v", tg)
+	}
+	u := tg.Units[0]
+	if u.Index != 1 || u.MAC != Auto || u.Serial != Auto || !u.Gate.GateEnabled() || u.Gate.MaxPorts != 2 {
+		t.Errorf("unit defaults: %+v", u)
+	}
+}
+
+func TestExpansion(t *testing.T) {
+	src := `
+controller:
+  inform_url: http://127.0.0.1:${PORT}/inform
+admin:
+  listen: ${ADDR:-127.0.0.1:9000}
+database:
+  path: ${DATA}/x.db
+targets:
+  - name: sw
+    driver: sim
+    poll: ${POLL}
+    units:
+      - index: ${IDX}
+        ports: { uplink: 1 }
+# comment with ${UNDEFINED_IN_COMMENT}
+`
+	c, err := Parse([]byte(src), env(map[string]string{"PORT": "18080", "DATA": "/tmp/d", "POLL": "5s", "IDX": "3"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Controller.InformURL != "http://127.0.0.1:18080/inform" || c.Admin.Listen != "127.0.0.1:9000" ||
+		c.Database.Path != "/tmp/d/x.db" || c.Targets[0].Poll != 5*time.Second || c.Targets[0].Units[0].Index != 3 {
+		t.Errorf("unexpected: %+v", c)
+	}
+}
+
+func TestMissingEnv(t *testing.T) {
+	_, err := Parse([]byte(strings.Replace(minimal, "8080", "${PORT}", 1)), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "PORT") {
+		t.Fatalf("want undefined variable error, got %v", err)
+	}
+}
+
+func TestValidation(t *testing.T) {
+	tests := []struct {
+		name, mutate, with, wantErr string
+	}{
+		{"hostname inform", "127.0.0.1:8080", "controller.local:8080", "IP literal"},
+		{"https inform", "http://127.0.0.1", "https://127.0.0.1", "http scheme"},
+		{"long serial", "model: US8", "model: US8\n        serial: ABCDEFGHIJKLM", "serial"},
+		{"bad mac", "model: US8", "model: US8\n        mac: nope", "mac"},
+		{"missing driver", "driver: sim", "driver: \"\"", "driver is required"},
+		{"bad rule", "model: US8", "model: US8\n        gate: { auto_approve: [bogus] }", "unknown rule"},
+		{"bad listen", "controller:", "admin: { listen: nope }\ncontroller:", "admin.listen"},
+		{"unknown field", "driver: sim", "driver: sim\n    bogus: 1", "bogus"},
+		{"empty units", "units:\n      - model: US8", "units: []", "units must not be empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := strings.Replace(minimal, tt.mutate, tt.with, 1)
+			if src == minimal {
+				t.Fatal("mutation did not apply")
+			}
+			_, err := Parse([]byte(src), env(nil))
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("want error containing %q, got %v", tt.wantErr, err)
+			}
+		})
+	}
+}
+
+func TestUniqueTargetNames(t *testing.T) {
+	src := minimal + `
+  - name: sw
+    driver: sim
+    units:
+      - model: US8
+`
+	if _, err := Parse([]byte(src), env(nil)); err == nil || !strings.Contains(err.Error(), "not unique") {
+		t.Fatalf("want uniqueness error, got %v", err)
+	}
+}
+
+func TestSerialMaxLenOK(t *testing.T) {
+	src := strings.Replace(minimal, "model: US8", "model: US8\n        serial: ABCDEFGHIJKL", 1)
+	if _, err := Parse([]byte(src), env(nil)); err != nil {
+		t.Fatalf("12 char serial must be valid: %v", err)
+	}
+}
+
+func TestCredentials(t *testing.T) {
+	cr := Credentials{UsernameEnv: "U", PasswordEnv: "P"}
+	u, p, err := cr.Resolve(env(map[string]string{"U": "admin", "P": "pw"}))
+	if err != nil || u != "admin" || p != "pw" {
+		t.Fatalf("got %q %q %v", u, p, err)
+	}
+	if _, _, err := cr.Resolve(env(map[string]string{"U": "admin"})); err == nil {
+		t.Fatal("want error for missing password variable")
+	}
+	if u, p, err := (Credentials{}).Resolve(env(nil)); err != nil || u != "" || p != "" {
+		t.Fatalf("empty credentials: %q %q %v", u, p, err)
+	}
+}
+
+func TestShippedConfigs(t *testing.T) {
+	vars := env(map[string]string{
+		"UB_CTRL_PORT": "18080", "UB_ADMIN_ADDR": "127.0.0.1:18000", "UB_DATA_DIR": "/tmp/ub",
+	})
+	for _, f := range []string{"../../config/dev.yaml", "../../unibridge.example.yaml"} {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := Parse(data, vars)
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if f == "../../config/dev.yaml" && (len(c.Targets) != 2 || c.Targets[1].Units[0].Model != "USMINI") {
+			t.Errorf("dev.yaml unexpected: %+v", c.Targets)
+		}
+	}
+}

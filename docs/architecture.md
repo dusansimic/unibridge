@@ -1,0 +1,87 @@
+# Architecture
+
+unibridge is one static Go binary with an embedded web UI. It talks to a UniFi Network controller
+by the inform protocol and to real devices through drivers.
+
+```
+UniFi Network  <--inform (HTTP, AES-GCM)--  unit session  <-- reconciler --> driver --> device
+                                              |  ^                              ^
+                                              v  |                              |
+                                          snapshot cache <-- collector ---------+
+Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
+```
+
+## Packages
+
+| Path | Purpose |
+| --- | --- |
+| `cmd/unibridge` | CLI: `run`, `config check`, `user create`, `db backup`, `driver`, `dev`, `version` |
+| `internal/config` | YAML config, `${VAR}` expansion, defaults, validation |
+| `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet` interfaces |
+| `internal/driver/{sim,tplinkess,remote,serve}` | Drivers and the remote driver adapter and server |
+| `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
+| `internal/gate` | Safety gate rules |
+| `internal/model/diff` | Diff helpers: current config to desired config as `Change` list |
+| `internal/core` | Runtime: units, collector, reconciler, health, events |
+| `internal/frontend/inform` | Inform session runner on `oddparts.dev/unifi-emu` |
+| `internal/store` | Store interface and SQLite implementation (sqlc, goose) |
+| `internal/admin` | ConnectRPC handlers, auth, sessions, SPA embed |
+| `internal/redact` | Secret masking for logs, events, fixtures and the API |
+| `proto/unibridge` | Protobuf contracts: `model`, `driver`, `admin` (v1) |
+| `web/` | Vite React SPA |
+
+## Unit runtime
+
+Each unit has three loops.
+
+- **collector**: every `poll` it reads the device through the driver and stores a snapshot.
+  After `unhealthy_after` failures the unit is unhealthy. One success makes it healthy again.
+- **inform**: a session on `inform.NewSessionWith`. It reads only cached data. It stops while the unit is unhealthy,
+  so the controller shows the unit as disconnected.
+- **reconciler**: on a pending config push it parses `system_cfg`, removes protected ports, asks the driver for a plan,
+  runs the safety gate, then applies the plan or holds it. It saves every plan and its result.
+
+## Safety gate
+
+| Rule | Hold when |
+| --- | --- |
+| `first-push` | The first `system_cfg` after adoption |
+| `wide-change` | The plan changes more than `gate.max_ports` ports (default 2) |
+| `mgmt-path` | The plan changes PVID or membership of the management VLAN, or the management VLAN itself |
+| `vlan-removal` | The plan deletes a VLAN that a port uses |
+
+A change to a protected port is refused and reported in `commit_errors`. Unsupported keys are refused and
+saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
+Rules in `gate.auto_approve` are skipped.
+
+## Unit identity
+
+- `model`: UniFi model profile, for example `US8`. The profile needs at least as many ports as the device.
+- `mac: auto`: the device MAC with the locally-administered bit set. Fallback: first 6 bytes of SHA-256 of `target/index`.
+- `serial: auto`: 12 upper-case hex characters of the unit MAC. A serial must have 12 characters or less.
+- `inform_url` must be an IP literal. unibridge does not send UniFi L2 discovery packets.
+
+## Drivers
+
+In-process drivers register with `driver.Register` and implement `Target` plus the facets they support.
+`Plan*` methods never write. `Apply*` methods are idempotent and refuse changes to protected ports.
+A remote driver is a `Target` that forwards calls over ConnectRPC (`unibridge.driver.v1`) to a driver server
+(`unibridge driver serve`).
+
+## Data
+
+SQLite (`modernc.org/sqlite`, no cgo) with WAL mode, one writer connection and a reader pool.
+Migrations are goose files in `db/migrations/sqlite`, embedded in the binary and run on start.
+Queries are sqlc files in `db/queries/sqlite`. Timestamps are Unix milliseconds. JSON is stored as text.
+Device credentials come from environment variables. The inform auth key is a secret and is redacted in the API.
+
+## Admin
+
+Passwords use argon2id. A session is a random 32-byte id; the database stores only its SHA-256.
+The cookie is `HttpOnly`, `Secure`, `SameSite=Strict`. Sessions have an absolute and an idle lifetime.
+An admin can revoke any session.
+
+## Worktrees
+
+`scripts/ports.sh` derives all ports, the instance id and the data directory from the worktree path,
+so several worktrees run at the same time without collisions.

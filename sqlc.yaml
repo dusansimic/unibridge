@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-2-Clause
+version: "2"
+sql:
+  - engine: sqlite
+    schema: db/migrations/sqlite
+    queries: db/queries/sqlite
+    gen:
+      go:
+        package: sqlitedb
+        out: internal/store/sqlitedb
+        emit_interface: false
+        emit_empty_slices: true

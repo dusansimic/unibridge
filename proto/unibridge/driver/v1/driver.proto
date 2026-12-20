@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: BSD-2-Clause
+syntax = "proto3";
+
+package unibridge.driver.v1;
+
+import "unibridge/model/v1/model.proto";
+
+option go_package = "github.com/dusansimic/unibridge/internal/gen/unibridge/driver/v1;driverv1";
+
+service TargetService {
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+message DescribeRequest {}
+
+message DescribeResponse {
+  unibridge.model.v1.TargetInfo info = 1;
+}
+
+message HealthRequest {}
+
+message HealthResponse {}
+
+service SwitchService {
+  rpc GetSwitchInfo(GetSwitchInfoRequest) returns (GetSwitchInfoResponse);
+  rpc CollectPorts(CollectPortsRequest) returns (CollectPortsResponse);
+  rpc PlanPorts(PlanPortsRequest) returns (PlanPortsResponse);
+  rpc ApplyPorts(ApplyPortsRequest) returns (ApplyPortsResponse);
+}
+
+message GetSwitchInfoRequest {
+  int32 unit = 1;
+}
+
+message GetSwitchInfoResponse {
+  unibridge.model.v1.SwitchInfo info = 1;
+}
+
+message CollectPortsRequest {
+  int32 unit = 1;
+}
+
+message CollectPortsResponse {
+  unibridge.model.v1.SwitchSnapshot snapshot = 1;
+}
+
+message PlanPortsRequest {
+  int32 unit = 1;
+  unibridge.model.v1.SwitchConfig desired = 2;
+}
+
+message PlanPortsResponse {
+  unibridge.model.v1.SwitchPlan plan = 1;
+}
+
+message ApplyPortsRequest {
+  int32 unit = 1;
+  unibridge.model.v1.SwitchPlan plan = 2;
+}
+
+message ApplyPortsResponse {
+  unibridge.model.v1.ApplyResult result = 1;
+}
+
+service SystemService {
+  rpc PlanSystem(PlanSystemRequest) returns (PlanSystemResponse);
+  rpc ApplySystem(ApplySystemRequest) returns (ApplySystemResponse);
+}
+
+message PlanSystemRequest {
+  int32 unit = 1;
+  unibridge.model.v1.SystemConfig desired = 2;
+}
+
+message PlanSystemResponse {
+  unibridge.model.v1.SystemPlan plan = 1;
+}
+
+message ApplySystemRequest {
+  int32 unit = 1;
+  unibridge.model.v1.SystemPlan plan = 2;
+}
+
+message ApplySystemResponse {
+  unibridge.model.v1.ApplyResult result = 1;
+}
