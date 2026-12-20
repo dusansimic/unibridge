@@ -127,7 +127,7 @@ export function PortStrip({
               {p.isUplink && (
                 <ArrowUpToLine
                   aria-hidden
-                  className="absolute -top-2 -right-2 size-3.5 ring-1 ring-border rounded-full bg-card p-px text-primary"
+                  className="absolute -top-2 -right-2 size-3.5 ring-1 ring-border rounded-full bg-card p-px text-link"
                 />
               )}
               {p.isProtected && (
@@ -193,7 +193,7 @@ export function PortLegend({ className }: { className?: string }) {
         </li>
       ))}
       <li className="flex items-center gap-1.5">
-        <ArrowUpToLine className="size-3.5 text-primary" aria-hidden /> Uplink
+        <ArrowUpToLine className="size-3.5 text-link" aria-hidden /> Uplink
       </li>
       <li className="flex items-center gap-1.5">
         <Lock className="size-3.5" aria-hidden /> Protected

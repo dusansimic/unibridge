@@ -58,7 +58,7 @@ export function PlanDetailPage() {
           <>
             <Link
               to={unitPath(plan.unitId)}
-              className="font-mono text-xs text-primary hover:underline"
+              className="font-mono text-xs text-link hover:underline"
             >
               {plan.unitId}
             </Link>{" "}
