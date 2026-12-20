@@ -45,7 +45,12 @@ jobs:
       - run: mise run lint
       - name: Check proto breaking changes
         if: ${{ github.event_name == 'pull_request' }}
-        run: mise exec -- buf breaking --against ".git#branch=origin/${{ github.base_ref }}"
+        # buf clones .git with SHA-1 objects and the repository uses SHA-256, so compare against a worktree.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/buf-base" "origin/$BASE_REF"
+          mise exec -- buf breaking --against "$RUNNER_TEMP/buf-base"
 
   test-go:
     name: test-go (${{ matrix.arch }})
