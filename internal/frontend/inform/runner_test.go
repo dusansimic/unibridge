@@ -269,6 +269,9 @@ func TestForgetReturnsToDefault(t *testing.T) {
 	rec := &recorder{}
 	r := startRunner(t, rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL()}))
 	waitFor(t, "connected", func() bool { return r.State() == StateConnected })
+	// A forgotten device waits for adoption again. Without this the kicked
+	// default-key inform gets set-adopt and re-adopts before the check below.
+	c.Fallback(informtest.JSON(`{"_type":"noop","interval":10}`))
 	c.Forget(informtest.ForgetNetwork11())
 	r.Kick()
 	waitFor(t, "forgotten", func() bool { return rec.has(EventForgotten) })
