@@ -166,6 +166,12 @@ func (u *userService) ListSessions(ctx context.Context, req *connect.Request[adm
 	if err != nil {
 		return nil, err
 	}
+	if req.Msg.GetAllUsers() {
+		if req.Msg.GetUserId() != 0 {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("all_users and user_id cannot be used together"))
+		}
+		return u.listAllSessions(ctx, me)
+	}
 	uid := req.Msg.GetUserId()
 	if uid == 0 {
 		uid = me.User.ID
@@ -188,6 +194,30 @@ func (u *userService) ListSessions(ctx context.Context, req *connect.Request[adm
 	out := make([]*adminv1.Session, 0, len(list))
 	for _, s := range list {
 		out = append(out, sessionToProto(s, username, s.IDHash == me.Session.IDHash))
+	}
+	return connect.NewResponse(&adminv1.ListSessionsResponse{Sessions: out}), nil
+}
+
+// listAllSessions lists the sessions of every user. Admin only.
+func (u *userService) listAllSessions(ctx context.Context, me identity) (*connect.Response[adminv1.ListSessionsResponse], error) {
+	if _, err := requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	users, err := u.s.store.ListUsers(ctx)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	names := make(map[int64]string, len(users))
+	for _, usr := range users {
+		names[usr.ID] = usr.Username
+	}
+	list, err := u.s.store.ListSessions(ctx)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	out := make([]*adminv1.Session, 0, len(list))
+	for _, s := range list {
+		out = append(out, sessionToProto(s, names[s.UserID], s.IDHash == me.Session.IDHash))
 	}
 	return connect.NewResponse(&adminv1.ListSessionsResponse{Sessions: out}), nil
 }

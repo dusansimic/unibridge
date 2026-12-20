@@ -20,7 +20,13 @@ const (
 	WideChange  Rule = "wide-change"
 	MgmtPath    Rule = "mgmt-path"
 	VLANRemoval Rule = "vlan-removal"
+	// VLANMode holds a plan that switches the device VLAN mode (for example to 802.1Q).
+	// This resets the VLAN table of the device. The rule cannot be skipped with AutoApprove.
+	VLANMode Rule = "vlan-mode"
 )
+
+// TagVLANModeChange is the change tag that a driver sets on a VLAN mode change.
+const TagVLANModeChange = "vlan-mode-change"
 
 // Default gate settings.
 const (
@@ -55,8 +61,8 @@ type Decision struct {
 }
 
 // Evaluate applies the gate rules. The reasons come in a fixed order:
-// first-push, wide-change, mgmt-path, vlan-removal. A rule in AutoApprove is
-// skipped. A disabled gate never holds.
+// first-push, wide-change, mgmt-path, vlan-removal, vlan-mode. A rule in AutoApprove is
+// skipped, except vlan-mode, which always holds. A disabled gate never holds.
 func Evaluate(cfg Config, in Input) Decision {
 	if !cfg.Enabled {
 		return Decision{}
@@ -71,10 +77,11 @@ func Evaluate(cfg Config, in Input) Decision {
 		{WideChange, wideChange(cfg, changes)},
 		{MgmtPath, mgmtPath(in.MgmtVLAN, changes)},
 		{VLANRemoval, vlanRemoval(changes)},
+		{VLANMode, vlanMode(changes)},
 	}
 	var d Decision
 	for _, c := range checks {
-		if c.hit && !slices.Contains(cfg.AutoApprove, c.rule) {
+		if c.hit && (c.rule == VLANMode || !slices.Contains(cfg.AutoApprove, c.rule)) {
 			d.Reasons = append(d.Reasons, c.rule)
 		}
 	}
@@ -119,6 +126,16 @@ func mgmtPath(mgmt int32, changes []*modelv1.Change) bool {
 func vlanRemoval(changes []*modelv1.Change) bool {
 	for _, ch := range changes {
 		if ch.GetKind() == modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE && slices.Contains(ch.GetTags(), diff.TagVLANInUse) {
+			return true
+		}
+	}
+	return false
+}
+
+// vlanMode is true when a change carries the vlan-mode-change tag.
+func vlanMode(changes []*modelv1.Change) bool {
+	for _, ch := range changes {
+		if slices.Contains(ch.GetTags(), TagVLANModeChange) {
 			return true
 		}
 	}

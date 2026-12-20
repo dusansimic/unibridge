@@ -271,7 +271,7 @@ func protectedDevicePorts(t *config.Target) []int32 {
 	seen := map[int32]bool{}
 	var out []int32
 	for i := range t.Units {
-		for _, p := range t.Units[i].Ports.Protected {
+		for _, p := range t.Units[i].Ports.EffectiveProtected() {
 			d := p
 			if m, ok := t.Units[i].Ports.Map[p]; ok {
 				d = m

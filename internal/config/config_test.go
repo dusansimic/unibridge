@@ -4,6 +4,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,5 +156,54 @@ func TestShippedConfigs(t *testing.T) {
 		if f == "../../config/dev.yaml" && (len(c.Targets) != 2 || c.Targets[1].Units[0].Model != "USMINI") {
 			t.Errorf("dev.yaml unexpected: %+v", c.Targets)
 		}
+	}
+}
+
+func TestUplinkIsAlwaysProtected(t *testing.T) {
+	cases := []struct {
+		name  string
+		ports string
+		up    int32
+		prot  []int32
+	}{
+		{"unset", "", 1, []int32{1}},
+		{"uplink only", "{ uplink: 3 }", 3, []int32{3}},
+		{"protected without uplink", "{ uplink: 3, protected: [5, 2] }", 3, []int32{2, 3, 5}},
+		{"protected with uplink", "{ uplink: 3, protected: [3, 4] }", 3, []int32{3, 4}},
+		{"empty list cannot opt out", "{ uplink: 2, protected: [] }", 2, []int32{2}},
+		{"default uplink", "{ protected: [4] }", 1, []int32{1, 4}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ports := ""
+			if tc.ports != "" {
+				ports = "        ports: " + tc.ports + "\n"
+			}
+			src := strings.Replace(minimal, "      - model: US8\n", "      - model: US8\n"+ports, 1)
+			c, err := Parse([]byte(src), env(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			u := c.Targets[0].Units[0]
+			if u.Ports.Uplink != tc.up || !slices.Equal(u.Ports.Protected, tc.prot) {
+				t.Fatalf("uplink %d protected %v, want %d %v", u.Ports.Uplink, u.Ports.Protected, tc.up, tc.prot)
+			}
+			// The helper gives the same answer on a config that did not go through Parse.
+			raw := Ports{Uplink: u.Ports.Uplink}
+			if !slices.Equal(raw.EffectiveProtected(), []int32{tc.up}) {
+				t.Fatalf("EffectiveProtected = %v", raw.EffectiveProtected())
+			}
+		})
+	}
+}
+
+func TestSecureCookiesDefault(t *testing.T) {
+	c, err := Parse([]byte(minimal), env(nil))
+	if err != nil || c.Admin.SecureCookies {
+		t.Fatalf("default must be false: %v %v", c.Admin.SecureCookies, err)
+	}
+	c, err = Parse([]byte("admin: { secure_cookies: true }\n"+minimal), env(nil))
+	if err != nil || !c.Admin.SecureCookies {
+		t.Fatalf("secure_cookies not read: %v", err)
 	}
 }

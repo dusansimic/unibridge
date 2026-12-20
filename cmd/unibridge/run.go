@@ -11,8 +11,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"strconv"
 	"time"
 
 	"github.com/dusansimic/unibridge/internal/admin"
@@ -61,7 +59,7 @@ func cmdRun(ctx context.Context, args []string) error {
 		Runtime:       eng,
 		SessionTTL:    cfg.Admin.SessionTTL,
 		IdleTTL:       cfg.Admin.IdleTTL,
-		SecureCookies: secureCookies(),
+		SecureCookies: cfg.Admin.SecureCookies,
 		Logger:        slog.Default(),
 		Version:       version,
 	})
@@ -102,13 +100,6 @@ func cmdRun(ctx context.Context, args []string) error {
 		return fmt.Errorf("stop runtime: %w", err)
 	}
 	return <-engDone
-}
-
-// secureCookies reports whether the admin session cookie gets the Secure flag. Set
-// UNIBRIDGE_SECURE_COOKIES=true when a TLS proxy serves the admin UI.
-func secureCookies() bool {
-	v, _ := strconv.ParseBool(os.Getenv("UNIBRIDGE_SECURE_COOKIES"))
-	return v
 }
 
 func cmdConfigCheck(args []string, stdout io.Writer) error {

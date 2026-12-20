@@ -123,6 +123,16 @@ func TestEvaluate(t *testing.T) {
 		}), in: Input{FirstPush: true, MgmtVLAN: 10, Switch: sw(append(enables(1, 2, 3), ch(kDelete, 0, 20, "20", "", "vlan-in-use"))...), System: sys(ch(kMgmt, 0, 1, "", "1"))}},
 		{name: "unknown rule in auto approve is harmless", cfg: with(func(c *Config) { c.AutoApprove = []Rule{"nonsense"} }), in: Input{FirstPush: true}, want: []Rule{FirstPush}},
 
+		{name: "vlan mode change holds", cfg: def, in: Input{System: sys(ch(kOther, 0, 0, "mtu", "802.1q", "vlan-mode-change"))}, want: []Rule{VLANMode}},
+		{name: "vlan mode change in the switch plan holds", cfg: def, in: Input{Switch: sw(ch(kOther, 0, 0, "mtu", "802.1q", TagVLANModeChange))}, want: []Rule{VLANMode}},
+		{name: "vlan mode change cannot be auto approved", cfg: with(func(c *Config) {
+			c.AutoApprove = []Rule{FirstPush, WideChange, MgmtPath, VLANRemoval, VLANMode}
+		}), in: Input{System: sys(ch(kOther, 0, 0, "mtu", "802.1q", TagVLANModeChange))}, want: []Rule{VLANMode}},
+		{name: "vlan mode comes after the other rules", cfg: def, in: Input{
+			FirstPush: true, System: sys(ch(kOther, 0, 0, "mtu", "802.1q", TagVLANModeChange)),
+		}, want: []Rule{FirstPush, VLANMode}},
+		{name: "other system change without the tag", cfg: def, in: Input{System: sys(ch(kOther, 0, 0, "a", "b", "other"))}},
+
 		{name: "disabled gate never holds", cfg: Config{Enabled: false, MaxPorts: 0}, in: Input{
 			FirstPush: true, MgmtVLAN: 10, Switch: sw(append(enables(1, 2, 3), ch(kDelete, 0, 20, "20", "", "vlan-in-use"))...), System: sys(ch(kMgmt, 0, 1, "", "1")),
 		}},

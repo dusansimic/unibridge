@@ -10,6 +10,7 @@ admin:
   listen: 127.0.0.1:8088   # admin API and web UI
   session_ttl: 168h        # absolute session lifetime
   idle_ttl: 24h            # idle session lifetime
+  secure_cookies: false    # set true when a TLS proxy serves the admin UI (Secure cookie flag)
 
 database:
   path: /data/unibridge.db
@@ -32,8 +33,9 @@ targets:
         mac: auto          # "auto" or a MAC address
         serial: auto       # "auto" or at most 12 characters
         ports:
-          uplink: 1        # UniFi port number of the uplink
-          protected: [1]   # ports that unibridge never changes (keep management reachable)
+          uplink: 1        # UniFi port number of the uplink (default 1)
+          protected: [1]   # ports that unibridge never changes (keep management reachable).
+                           # The uplink is ALWAYS protected, even if not listed; unset means [uplink].
           # map: { 1: 1 }  # UniFi port -> device port, identity by default
         gate:
           enabled: true

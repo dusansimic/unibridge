@@ -87,10 +87,14 @@ func planStatusFromProto(s adminv1.PlanStatus) (store.PlanStatus, bool) {
 }
 
 func planToProto(p store.Plan) *adminv1.Plan {
+	var errs []*adminv1.CommitError
+	for _, ce := range p.CommitErrors {
+		errs = append(errs, &adminv1.CommitError{Key: ce.Key, Message: ce.Message})
+	}
 	return &adminv1.Plan{
 		Id: p.ID, UnitId: p.UnitID, Cfgversion: p.CfgVersion,
 		Status:  planStatusToProto[p.Status],
-		Changes: p.Changes, GateReasons: p.GateReasons,
+		Changes: p.Changes, GateReasons: p.GateReasons, CommitErrors: errs,
 		CreatedAt: ts(p.CreatedAt), DecidedBy: p.DecidedBy, DecidedAt: ts(p.DecidedAt), Result: p.Result,
 	}
 }

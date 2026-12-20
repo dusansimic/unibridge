@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -42,6 +43,9 @@ type Admin struct {
 	Listen     string        `yaml:"listen"`
 	SessionTTL time.Duration `yaml:"session_ttl"`
 	IdleTTL    time.Duration `yaml:"idle_ttl"`
+	// SecureCookies sets the Secure flag on the session cookie. Turn it on when a
+	// TLS proxy serves the admin UI. Default false.
+	SecureCookies bool `yaml:"secure_cookies"`
 }
 
 // Database configures storage.
@@ -84,9 +88,29 @@ type Unit struct {
 
 // Ports maps UniFi ports to device ports.
 type Ports struct {
-	Uplink    int32           `yaml:"uplink"`
-	Protected []int32         `yaml:"protected"`
-	Map       map[int32]int32 `yaml:"map"` // UniFi port -> device port
+	Uplink    int32           `yaml:"uplink"`    // default 1
+	Protected []int32         `yaml:"protected"` // the uplink is always added; default [uplink]
+	Map       map[int32]int32 `yaml:"map"`       // UniFi port -> device port
+}
+
+// DefaultUplink is the uplink port when ports.uplink is not set.
+const DefaultUplink int32 = 1
+
+// UplinkPort returns the uplink port, DefaultUplink when unset.
+func (p Ports) UplinkPort() int32 {
+	if p.Uplink == 0 {
+		return DefaultUplink
+	}
+	return p.Uplink
+}
+
+// EffectiveProtected returns the protected UniFi ports: the listed ones plus the uplink,
+// which is always protected. Without a list it is just the uplink. The result is sorted
+// and has no duplicates.
+func (p Ports) EffectiveProtected() []int32 {
+	out := append([]int32{p.UplinkPort()}, p.Protected...)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // GateCfg configures the safety gate of a unit.
@@ -222,6 +246,8 @@ func (c *Config) applyDefaults() {
 			if u.Model == "" {
 				u.Model = DefaultModel
 			}
+			u.Ports.Uplink = u.Ports.UplinkPort()
+			u.Ports.Protected = u.Ports.EffectiveProtected()
 			if u.MAC == "" {
 				u.MAC = Auto
 			}

@@ -5,39 +5,61 @@ software below. Each project keeps its own license and copyright. The full licen
 text of each Go module is in its source repository and in the module cache
 (`go-licenses save ./...` collects them).
 
-This list holds direct dependencies only. Versions are in `go.mod` and `web/pnpm-lock.yaml`.
+The Go list comes from `go-licenses report ./...` and covers every module linked into the binary
+(direct and indirect). The web list holds the production dependencies of `web/package.json`; their own
+dependencies are installed by pnpm (see `web/pnpm-lock.yaml`) and are permissively licensed (MIT, ISC, Apache-2.0, BSD).
+`mise run licenses` fails the build for a forbidden or restricted Go license.
 
 ## Go modules (linked into the binary)
 
 | Module | Version | License | Copyright |
 | --- | --- | --- | --- |
-| `oddparts.dev/unifi-emu` | v0.7.0 | MIT | Copyright (c) 2026 James Braid |
+| `connectrpc.com/connect` | v1.21.1 | Apache-2.0 | Copyright Buf Technologies, Inc |
 | `github.com/davidlukac/escp-go` | v0.11.0 | MIT | Copyright (c) 2026 David Lukac |
-| `connectrpc.com/connect` | v1.21.1 | Apache-2.0 | Copyright Buf Technologies, Inc. |
-| `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause | Copyright (c) 2018 The Go Authors |
-| `modernc.org/sqlite` | v1.64.0 | BSD-3-Clause | Copyright (c) 2017 The Sqlite Authors |
+| `github.com/dustin/go-humanize` | v1.1.0 | MIT | Copyright (c) 2005-2008  Dustin Sallings <dustin@spy.net> |
+| `github.com/golang/snappy` | v1.0.0 | BSD-3-Clause | Copyright (c) 2011 The Snappy-Go Authors |
+| `github.com/google/uuid` | v1.6.0 | BSD-3-Clause | Copyright (c) 2009,2014 Google Inc |
+| `github.com/mfridman/interpolate` | v0.2.0 | MIT | Copyright (c) 2014-2017 Buildkite Pty Ltd |
 | `github.com/pressly/goose/v3` | v3.30.2 | MIT | Copyright (c) 2012 Liam Staskawicz, (c) 2016 Vojtech Vitek |
+| `github.com/remyoudompheng/bigfft` | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause | Copyright (c) 2012 The Go Authors |
+| `go.uber.org/multierr` | v1.11.0 | MIT | Copyright (c) 2017-2021 Uber Technologies, Inc |
 | `go.yaml.in/yaml/v3` | v3.0.6 | MIT and Apache-2.0 | Copyright (c) 2006-2011 Kirill Simonov, (c) 2011-2019 Canonical Ltd |
 | `golang.org/x/crypto` | v0.62.0 | BSD-3-Clause | Copyright 2009 The Go Authors |
+| `golang.org/x/sync` | v0.25.0 | BSD-3-Clause | Copyright 2009 The Go Authors |
+| `golang.org/x/sys` | v0.51.0 | BSD-3-Clause | Copyright 2009 The Go Authors |
 | `golang.org/x/term` | v0.49.0 | BSD-3-Clause | Copyright 2009 The Go Authors |
+| `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause | Copyright (c) 2018 The Go Authors |
+| `modernc.org/libc` | v1.80.2 | BSD-3-Clause | Copyright (c) 2017 The Libc Authors |
+| `modernc.org/mathutil` | v1.7.1 | BSD-3-Clause | Copyright (c) 2014 The mathutil Authors |
+| `modernc.org/memory` | v1.12.1 | BSD-3-Clause | Copyright (c) 2017 The Memory Authors |
+| `modernc.org/sqlite` | v1.64.0 | BSD-3-Clause | Copyright (c) 2017 The Sqlite Authors |
+| `oddparts.dev/unifi-emu` | v0.7.0 | MIT | Copyright (c) 2026 James Braid |
 
-## Web UI (bundled into the binary)
+## Web UI production dependencies (bundled into the binary)
 
-| Package | License |
-| --- | --- |
-| `react`, `react-dom` | MIT |
-| `react-router` | MIT |
-| `zustand` | MIT |
-| `@tanstack/react-form`, `@tanstack/react-query` | MIT |
-| `@connectrpc/connect`, `@connectrpc/connect-web`, `@connectrpc/connect-query` | Apache-2.0 |
-| `@bufbuild/protobuf` | Apache-2.0 AND BSD-3-Clause |
-| `date-fns` | MIT |
-| `radix-ui` | MIT |
-| `lucide-react` | ISC |
-| `class-variance-authority` | Apache-2.0 |
-| `clsx`, `tailwind-merge`, `sonner`, `tw-animate-css` | MIT |
-| shadcn/ui components (copied into `web/src/components/ui`) | MIT |
+| Package | Version | License |
+| --- | --- | --- |
+| `@bufbuild/protobuf` | 2.17.0 | Apache-2.0 AND BSD-3-Clause |
+| `@connectrpc/connect` | 2.4.2 | Apache-2.0 |
+| `@connectrpc/connect-query` | 2.3.1 | Apache-2.0 |
+| `@connectrpc/connect-web` | 2.4.2 | Apache-2.0 |
+| `@tanstack/react-form` | 1.33.6 | MIT |
+| `@tanstack/react-query` | 5.108.9 | MIT |
+| `class-variance-authority` | 0.7.1 | Apache-2.0 |
+| `clsx` | 2.1.1 | MIT |
+| `date-fns` | 4.4.0 | MIT |
+| `lucide-react` | 1.94.0 | ISC |
+| `radix-ui` | 1.9.1 | MIT |
+| `react` | 19.3.1 | MIT |
+| `react-dom` | 19.3.1 | MIT |
+| `react-router` | 8.5.5 | MIT |
+| `shadcn` | 4.24.1 | MIT |
+| `sonner` | 2.0.8 | MIT |
+| `tailwind-merge` | 3.7.3 | MIT |
+| `tw-animate-css` | 1.5.0 | MIT |
+| `zustand` | 5.1.0 | MIT |
 
+shadcn/ui components (copied into `web/src/components/ui`) are MIT licensed.
 Development-only tools (Vite, Vitest, TypeScript, ESLint, Prettier, Playwright, Tailwind CSS, Testing Library)
 are not part of the shipped binary.
 

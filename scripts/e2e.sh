@@ -53,7 +53,7 @@ step "controller status"
 step "controller setup"
 "$here/controller-setup.sh"
 
-step "start unibridge with one sim unit"
+step "create an admin user and start unibridge with one sim unit"
 cat > "$work/unibridge.yaml" <<YAML
 controller:
   inform_url: $CTL_INFORM_URL
@@ -73,21 +73,56 @@ targets:
         serial: auto
         ports: { uplink: 1, protected: [1] }
 YAML
+E2E_ADMIN_USER=e2e-admin
+E2E_ADMIN_PASS=e2e-admin-pass-1234 # dev only
+printf '%s\n' "$E2E_ADMIN_PASS" | "$work/unibridge" user create --config "$work/unibridge.yaml" --username "$E2E_ADMIN_USER" --admin
 "$work/unibridge" run --config "$work/unibridge.yaml" > "$work/unibridge.log" 2>&1 &
 ub_pid=$!
 
 step "wait for the pending device and adopt it"
 pending_seen() { ctl_login && [ "$(ctl_api GET "/api/s/$CTL_SITE/stat/device" | jq '.data | length' 2> /dev/null)" -ge 1 ]; }
 ctl_wait 120 "unibridge unit to show up in the controller" pending_seen
-# State 5 (provisioning) is expected until the held first push is approved, see the TODO below.
+# State 5 (provisioning) is expected until the held first push is approved: wait for adoption only.
 ADOPT_OK_STATES="1 5" "$here/controller-adopt.sh" --wait 120
-
-step "controller reports the device"
-ctl_api GET "/api/s/$CTL_SITE/stat/device" | jq -r '.data[] | "\(.mac) model=\(.model) adopted=\(.adopted) state=\(.state)"'
-ctl_api GET "/api/s/$CTL_SITE/stat/device" | jq -e '.data | map(select(.adopted == true)) | length >= 1' > /dev/null
 kill -0 "$ub_pid" # unibridge must still run
 grep -q 'kind=adopted' "$work/unibridge.log"
 
-# TODO(e2e): when the admin API client exists: create an admin (unibridge user create), log in, approve the
-# held first-push plan, wait for state 1, change a VLAN in the controller, expect a held plan, approve it,
-# check the sim device config, then "forget" the device in the controller and expect re-adoption.
+step "log in to the unibridge admin API"
+ub_base="http://${UB_ADMIN_ADDR}"
+ub_jar="$work/ub-cookies"
+ub_rpc() { # ub_rpc Service/Method JSON
+  curl -fsS -b "$ub_jar" -c "$ub_jar" -H 'Content-Type: application/json' -H 'Connect-Protocol-Version: 1' \
+    -d "$2" "$ub_base/unibridge.admin.v1.$1"
+}
+ub_rpc AuthService/Login "$(jq -nc --arg u "$E2E_ADMIN_USER" --arg p "$E2E_ADMIN_PASS" '{username:$u,password:$p}')" | jq -c '.user | {username, isAdmin}'
+
+step "find the held first-push plan"
+unit_id="e2e-sw/1"
+held_plan() {
+  ub_rpc PlanService/ListPlans "$(jq -nc --arg u "$unit_id" '{status:"PLAN_STATUS_HELD",unitId:$u}')" 2> /dev/null \
+    | jq -e '.plans[0]' 2> /dev/null
+}
+held_plan_up() { held_plan > /dev/null; }
+ctl_wait 120 "a held plan for $unit_id" held_plan_up
+plan="$(held_plan)"
+plan_id="$(jq -r '.id' <<< "$plan")"
+echo "held plan $plan_id: reasons=$(jq -c '.gateReasons' <<< "$plan") changes=$(jq '.changes | length' <<< "$plan") commitErrors=$(jq -c '.commitErrors // []' <<< "$plan")"
+jq -r '.changes[] | "  \(.kind) port=\(.port // "-") vlan=\(.vlan // "-") \(.oldValue // "") -> \(.newValue // "")"' <<< "$plan" | tee "$logs/held-plan.txt" | head -40
+jq -e '.gateReasons | index("first-push")' <<< "$plan" > /dev/null
+
+step "approve the plan"
+ub_rpc PlanService/ApprovePlan "$(jq -nc --argjson id "$plan_id" '{id:$id}')" | jq -c '.plan | {id, status, decidedBy}'
+ub_rpc PlanService/GetPlan "$(jq -nc --argjson id "$plan_id" '{id:$id}')" | jq -e '.plan.status == "PLAN_STATUS_APPLIED" or .plan.status == "PLAN_STATUS_FAILED"' > /dev/null
+
+step "wait until the controller reports the device as connected (state 1)"
+dev_state() { ctl_login && ctl_api GET "/api/s/$CTL_SITE/stat/device" | jq -r '[.data[] | select(.adopted == true) | .state] | first // empty'; }
+connected() { [ "$(dev_state)" = 1 ]; }
+ctl_wait 180 "the controller to report state 1" connected
+
+step "controller reports the device"
+ctl_api GET "/api/s/$CTL_SITE/stat/device" | jq -r '.data[] | "\(.mac) model=\(.model) adopted=\(.adopted) state=\(.state)"'
+ctl_api GET "/api/s/$CTL_SITE/stat/device" | jq -e '.data | map(select(.adopted == true and .state == 1)) | length >= 1' > /dev/null
+kill -0 "$ub_pid" # unibridge must still run
+
+# Not covered yet: change a VLAN in the controller and approve the resulting plan, "forget" the device in the
+# controller and expect re-adoption. The core engine tests cover both against a fake controller.

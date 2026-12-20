@@ -31,7 +31,8 @@ Usage:
   unibridge db backup --config FILE --out FILE
   unibridge db migrate --config FILE
   unibridge driver list
-  unibridge driver serve
+  unibridge driver serve --driver NAME --listen unix:///PATH.sock|HOST:PORT [--address A] [--username-env V] [--password-env V]
+                         [--option K=V]... [--protected 1,2] [--token-env V] [--tls-cert F --tls-key F]
   unibridge dev fake-controller [--listen ADDR] [--scenario demo|none|FILE] [--interval DURATION]
   unibridge version
 `
@@ -73,7 +74,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout io.Wri
 	case "driver":
 		return sub(rest, map[string]func([]string) error{
 			"list":  func([]string) error { return cmdDriverList(stdout) },
-			"serve": func([]string) error { return errors.New("driver serve: not implemented yet") },
+			"serve": func(a []string) error { return cmdDriverServe(ctx, a) },
 		})
 	case "dev":
 		return sub(rest, map[string]func([]string) error{

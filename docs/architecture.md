@@ -49,10 +49,15 @@ Each unit has three loops.
 | `wide-change` | The plan changes more than `gate.max_ports` ports (default 2) |
 | `mgmt-path` | The plan changes PVID or membership of the management VLAN, or the management VLAN itself |
 | `vlan-removal` | The plan deletes a VLAN that a port uses |
+| `vlan-mode` | A change has the tag `vlan-mode-change` (the device is not in 802.1Q mode; the switch resets its VLAN table). `gate.auto_approve` cannot skip this rule |
+
+The uplink port is always protected: unibridge adds it to `ports.protected` when it is not listed, and
+`protected` defaults to `[uplink]`. A target without a system facet (for example `tplink-ess`) accepts the NTP,
+timezone and syslog keys as no-ops. It refuses only a management VLAN other than 1 or the current one.
 
 A change to a protected port is refused and reported in `commit_errors`. Unsupported keys are refused and
 saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
-Rules in `gate.auto_approve` are skipped.
+Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
 
 ## Unit identity
 

@@ -96,6 +96,7 @@ run = '''
 set -e
 if [ -f web/package.json ]; then
   mise run web:build
+  mkdir -p internal/admin/webdist/dist
   find internal/admin/webdist/dist -mindepth 1 ! -name .gitkeep -delete
   cp -r web/dist/. internal/admin/webdist/dist/
 fi
@@ -107,6 +108,7 @@ description = "Build static linux/amd64 and linux/arm64 binaries"
 run = '''
 set -e
 if [ -f web/package.json ] && [ -d web/dist ]; then
+  mkdir -p internal/admin/webdist/dist
   find internal/admin/webdist/dist -mindepth 1 ! -name .gitkeep -delete
   cp -r web/dist/. internal/admin/webdist/dist/
 fi

@@ -394,6 +394,9 @@ func TestAuthz(t *testing.T) {
 	_, err = usr.users.ListSessions(e.ctx, connect.NewRequest(&adminv1.ListSessionsRequest{UserId: e.admin.ID}))
 	wantCode(t, err, connect.CodePermissionDenied)
 
+	_, err = usr.users.ListSessions(e.ctx, connect.NewRequest(&adminv1.ListSessionsRequest{AllUsers: true}))
+	wantCode(t, err, connect.CodePermissionDenied)
+
 	// Own sessions are fine.
 	ls, err := usr.users.ListSessions(e.ctx, connect.NewRequest(&adminv1.ListSessionsRequest{}))
 	if err != nil || len(ls.Msg.Sessions) != 1 || !ls.Msg.Sessions[0].Current || ls.Msg.Sessions[0].Username != "bob" {
@@ -406,6 +409,24 @@ func TestAuthz(t *testing.T) {
 	}
 	_, err = usr.users.RevokeSession(e.ctx, connect.NewRequest(&adminv1.RevokeSessionRequest{Id: als.Msg.Sessions[0].Id}))
 	wantCode(t, err, connect.CodeNotFound)
+
+	// The admin sees the sessions of all users, with user names.
+	all, err := adm.users.ListSessions(e.ctx, connect.NewRequest(&adminv1.ListSessionsRequest{AllUsers: true}))
+	if err != nil || len(all.Msg.Sessions) != 2 {
+		t.Fatalf("all users: %v %v", all, err)
+	}
+	seen := map[string]bool{}
+	for _, s := range all.Msg.Sessions {
+		seen[s.Username] = true
+		if s.Current != (s.Username == "admin") {
+			t.Fatalf("current flag wrong: %v", s)
+		}
+	}
+	if !seen["admin"] || !seen["bob"] {
+		t.Fatalf("missing users: %v", seen)
+	}
+	_, err = adm.users.ListSessions(e.ctx, connect.NewRequest(&adminv1.ListSessionsRequest{AllUsers: true, UserId: bob.ID}))
+	wantCode(t, err, connect.CodeInvalidArgument)
 
 	// Admin CRUD.
 	cu, err := adm.users.CreateUser(e.ctx, connect.NewRequest(&adminv1.CreateUserRequest{Username: "carol", Password: "longenough1"}))
@@ -542,7 +563,8 @@ func (e *env) heldPlan(unit string) store.Plan {
 	}
 	p, err := e.st.CreatePlan(e.ctx, store.Plan{
 		UnitID: unit, CfgVersion: "abc", Status: store.PlanHeld, GateReasons: []string{"first-push"},
-		Changes: []*modelv1.Change{{Kind: modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, Vlan: 10}},
+		Changes:      []*modelv1.Change{{Kind: modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, Vlan: 10}},
+		CommitErrors: []store.CommitError{{Key: "switch.port.1.pvid", Message: "protected port"}},
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -557,6 +579,12 @@ func TestPlans(t *testing.T) {
 
 	l, err := c.plans.ListPlans(e.ctx, connect.NewRequest(&adminv1.ListPlansRequest{Status: adminv1.PlanStatus_PLAN_STATUS_HELD, UnitId: "sw/0"}))
 	if err != nil || len(l.Msg.Plans) != 1 || l.Msg.Plans[0].Id != p.ID || len(l.Msg.Plans[0].Changes) != 1 || l.Msg.Plans[0].GateReasons[0] != "first-push" {
+		t.Fatalf("%v %v", l, err)
+	}
+	if ce := l.Msg.Plans[0].CommitErrors; len(ce) != 1 || ce[0].Key != "switch.port.1.pvid" || ce[0].Message != "protected port" {
+		t.Fatalf("commit errors not mapped: %v", ce)
+	}
+	if err != nil {
 		t.Fatalf("%v %v", l, err)
 	}
 	l, _ = c.plans.ListPlans(e.ctx, connect.NewRequest(&adminv1.ListPlansRequest{Status: adminv1.PlanStatus_PLAN_STATUS_APPLIED}))

@@ -7,34 +7,80 @@ and applies the configuration pushed by UniFi to the real device through a drive
 The first driver is `tplink-ess` for the TP-Link TL-SG108E (V6) switch. A `sim` driver is available for development.
 An admin API (ConnectRPC) and a web UI show units, held plans, events and users.
 
-**Status: early development.** Nothing here is ready for production use.
+**Status: early development.** Do not use it on a network you cannot reach without it.
+unibridge is not affiliated with, endorsed by or sponsored by Ubiquiti Inc. or TP-Link.
+"UniFi" and "Ubiquiti" are trademarks of Ubiquiti Inc. "TP-Link" is a trademark of TP-Link Corporation Limited.
 
-unibridge is not affiliated with Ubiquiti or TP-Link.
+## Quick start (demo with simulated switches)
 
-## Quick start
-
-All tools come from [mise](https://mise.jdx.dev). Install mise, then:
-
-```sh
-mise install            # install the pinned tools
-mise run web:install    # install web dependencies
-mise run gen            # generate code (buf, sqlc)
-mise run dev            # run with the simulated targets in config/dev.yaml
-```
-
-Create the first admin user:
+All tools come from [mise](https://mise.jdx.dev). No real switch and no real controller is needed.
 
 ```sh
-go run ./cmd/unibridge user create --config config/dev.yaml --username admin --admin
+mise install                      # install the pinned tools
+mise run web:install              # install web dependencies
+mise run build                    # build the web UI into the binary: dist/unibridge
 ```
 
-Other tasks: `mise tasks` lists them. Common ones are `lint`, `test`, `build` and `build:all`.
-Ports and the data directory depend on the worktree path (see `scripts/ports.sh`), so several worktrees can run together.
+Create the first admin user (the password is read from a terminal prompt, or one line from stdin).
+The demo uses `config/dev.yaml`:
 
-## Configuration
+```sh
+mise exec -- dist/unibridge user create --config config/dev.yaml --username admin --admin
+```
 
-See `unibridge.example.yaml` for a commented example and `docs/architecture.md` for the design.
-Hardware notes are in `docs/hardware.md`.
+Start the fake controller and two simulated switches:
+
+```sh
+mise run dev:demo
+```
+
+Open the admin UI at the address that the task prints (`http://127.0.0.1:<port>`, the port depends on the
+worktree path, see `scripts/ports.sh`). Log in, then look at the unit list. The fake controller adopts the
+units and pushes a demo config. The first push is held: open the plan and approve it.
+
+For UI development run `mise run web:dev` (Vite dev server with a proxy to the admin API).
+`mise tasks` lists all tasks. Common ones are `lint`, `test`, `build`, `build:all`, `e2e`.
+
+## Feature status
+
+| Area | Status |
+| --- | --- |
+| Inform session, adoption, state report (UniFi Network 10.6 and 11.1) | works, tested with real controllers in containers (`mise run e2e`) |
+| `sim` driver | works |
+| `tplink-ess` driver (TL-SG108E V6): VLAN, PVID, port enable, speed, mirror, static LAG | works in unit tests and on the author's switch; read `docs/drivers/tplink-ess.md` first |
+| Safety gate: plans are held for approval (first push, wide change, management VLAN path, VLAN removal, VLAN mode change) | works |
+| Protected ports (the uplink is always protected) | works |
+| Admin API, sessions, users, event stream | works |
+| Web UI (units, plans, events, users) | works, still changing |
+| Remote driver and `unibridge driver serve` (unix socket or TCP with token and TLS) | works |
+| SQLite storage with migrations, backup command | works |
+| Container image (amd64 and arm64) | works, see `docs/deploy.md` |
+| Other drivers (any non-TP-Link device) | not yet; see `docs/adding-a-driver.md` |
+| Routers, access points, PoE, port statistics beyond packet counters | not yet |
+| OAuth login, Postgres storage | not yet |
+| Re-adoption flow tested end to end against a real controller | not yet |
+
+## Safety notes
+
+- unibridge changes the configuration of a real switch. A wrong VLAN setting can cut the management path.
+- The uplink port is always protected. unibridge refuses any change to a protected port, even if you do not list it.
+- The first config push after adoption is always held. Read the plan before you approve it.
+- A plan that changes many ports, the management VLAN, removes a used VLAN or switches the VLAN mode
+  of the switch is held too. The VLAN mode rule cannot be switched off.
+- Credentials are names of environment variables in the config, never the secrets themselves.
+- Keep the admin listener on `127.0.0.1`. Use a TLS reverse proxy for remote access and set
+  `admin.secure_cookies: true`.
+- Try new things against the simulator and the dev controller first (`mise run e2e`).
+
+## Documentation
+
+- Architecture: [`docs/architecture.md`](docs/architecture.md)
+- Configuration: [`unibridge.example.yaml`](unibridge.example.yaml)
+- Deploy with a container: [`docs/deploy.md`](docs/deploy.md)
+- Dev controller and e2e test: [`docs/dev-controller.md`](docs/dev-controller.md)
+- Hardware notes: [`docs/hardware.md`](docs/hardware.md), driver: [`docs/drivers/tplink-ess.md`](docs/drivers/tplink-ess.md)
+- Write a driver: [`docs/adding-a-driver.md`](docs/adding-a-driver.md)
+- Upgrade the controller: [`docs/upgrade-unifi.md`](docs/upgrade-unifi.md)
 
 ## License
 

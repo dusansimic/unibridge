@@ -90,7 +90,15 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 	}
 	if parsed.System != nil {
 		if u.sys == nil {
-			out.rejected = append(out.rejected, class.CommitError{Key: "system", Message: "this target has no system support"})
+			// The controller always pushes NTP, timezone and syslog keys. A target without a
+			// system facet accepts them as no-ops, so they never make a plan or a commit error.
+			// Only a management VLAN other than the current one (or 1) is a real request.
+			if mv := parsed.System.GetMgmtVlan(); mv != 0 && mv != 1 && mv != uc.MgmtVLAN {
+				out.rejected = append(out.rejected, class.CommitError{
+					Key:     "switch.managementvlan",
+					Message: fmt.Sprintf("this target cannot change the management VLAN (requested %d)", mv),
+				})
+			}
 		} else {
 			p, err := u.sys.PlanSystem(pctx, u.index, parsed.System)
 			if err != nil {

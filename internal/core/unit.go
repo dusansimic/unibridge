@@ -128,11 +128,8 @@ func buildPortMap(cfg *config.Unit, prof catalog.ModelProfile, info *modelv1.Swi
 	pm := class.PortMap{
 		ProfilePorts: int32(len(prof.Ports)),
 		ToDevice:     map[int32]int32{},
-		Uplink:       cfg.Ports.Uplink,
-		Protected:    append([]int32(nil), cfg.Ports.Protected...),
-	}
-	if pm.Uplink == 0 {
-		pm.Uplink = 1
+		Uplink:       cfg.Ports.UplinkPort(),
+		Protected:    cfg.Ports.EffectiveProtected(), // the uplink is always protected
 	}
 	if len(cfg.Ports.Map) > 0 {
 		for k, v := range cfg.Ports.Map {
