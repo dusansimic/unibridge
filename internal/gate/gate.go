@@ -4,7 +4,11 @@
 package gate
 
 import (
+	"slices"
+	"strconv"
+
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/model/diff"
 )
 
 // Rule names a safety gate rule.
@@ -18,11 +22,22 @@ const (
 	VLANRemoval Rule = "vlan-removal"
 )
 
+// Default gate settings.
+const (
+	DefaultMaxPorts = 2
+)
+
 // Config configures the gate of one unit. Defaults: Enabled=true, MaxPorts=2.
 type Config struct {
 	Enabled     bool
 	MaxPorts    int
 	AutoApprove []Rule
+}
+
+// DefaultConfig returns the default gate configuration: enabled, hold a plan
+// that changes more than 2 ports, no rule skipped.
+func DefaultConfig() Config {
+	return Config{Enabled: true, MaxPorts: DefaultMaxPorts}
 }
 
 // Input is what the gate evaluates.
@@ -39,9 +54,73 @@ type Decision struct {
 	Reasons []Rule
 }
 
-// Evaluate applies the gate rules.
+// Evaluate applies the gate rules. The reasons come in a fixed order:
+// first-push, wide-change, mgmt-path, vlan-removal. A rule in AutoApprove is
+// skipped. A disabled gate never holds.
 func Evaluate(cfg Config, in Input) Decision {
-	// TODO(stage2): implement the rules from the spec.
-	_, _ = cfg, in
-	return Decision{}
+	if !cfg.Enabled {
+		return Decision{}
+	}
+	changes := append(slices.Clone(in.Switch.GetChanges()), in.System.GetChanges()...)
+
+	checks := []struct {
+		rule Rule
+		hit  bool
+	}{
+		{FirstPush, in.FirstPush},
+		{WideChange, wideChange(cfg, changes)},
+		{MgmtPath, mgmtPath(in.MgmtVLAN, changes)},
+		{VLANRemoval, vlanRemoval(changes)},
+	}
+	var d Decision
+	for _, c := range checks {
+		if c.hit && !slices.Contains(cfg.AutoApprove, c.rule) {
+			d.Reasons = append(d.Reasons, c.rule)
+		}
+	}
+	d.Hold = len(d.Reasons) > 0
+	return d
+}
+
+// wideChange is true when the changes touch more than cfg.MaxPorts distinct
+// ports. System changes touch no port.
+func wideChange(cfg Config, changes []*modelv1.Change) bool {
+	ports := map[int32]bool{}
+	for _, ch := range changes {
+		for _, p := range diff.PortsTouched(ch) {
+			ports[p] = true
+		}
+	}
+	return len(ports) > cfg.MaxPorts
+}
+
+// mgmtPath is true when a change moves the management VLAN, or changes how
+// any port carries it (PVID or membership).
+func mgmtPath(mgmt int32, changes []*modelv1.Change) bool {
+	for _, ch := range changes {
+		switch ch.GetKind() {
+		case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN:
+			return true
+		case modelv1.ChangeKind_CHANGE_KIND_PORT_PVID:
+			if mgmt != 0 && (ch.GetVlan() == mgmt || ch.GetOldValue() == strconv.Itoa(int(mgmt)) || ch.GetNewValue() == strconv.Itoa(int(mgmt))) {
+				return true
+			}
+		case modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP:
+			if mgmt != 0 && (ch.GetVlan() == mgmt || diff.ParseMembership(ch.GetOldValue(), mgmt) != diff.ParseMembership(ch.GetNewValue(), mgmt)) {
+				return true
+			}
+		default:
+		}
+	}
+	return false
+}
+
+// vlanRemoval is true when a change deletes a VLAN that a port uses now.
+func vlanRemoval(changes []*modelv1.Change) bool {
+	for _, ch := range changes {
+		if ch.GetKind() == modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE && slices.Contains(ch.GetTags(), diff.TagVLANInUse) {
+			return true
+		}
+	}
+	return false
 }

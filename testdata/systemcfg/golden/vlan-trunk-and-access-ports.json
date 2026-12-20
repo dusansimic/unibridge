@@ -1,0 +1,121 @@
+{
+  "switch": {
+    "mirror": {},
+    "ports": [
+      {
+        "enabled": true,
+        "index": 1,
+        "name": "Uplink",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagged": [
+          10,
+          20,
+          30
+        ],
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 2,
+        "name": "Server A",
+        "pvid": 10,
+        "speedMbps": 0,
+        "untagged": [
+          10
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 3,
+        "name": "Server B",
+        "pvid": 10,
+        "speedMbps": 0,
+        "untagged": [
+          10
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 4,
+        "name": "Camera",
+        "pvid": 20,
+        "speedMbps": 0,
+        "untagged": [
+          20
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 5,
+        "name": "AP",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagged": [
+          20,
+          30
+        ],
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 6,
+        "name": "Port 6",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 7,
+        "name": "Port 7",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 8,
+        "name": "Port 8",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      }
+    ],
+    "vlans": [
+      {
+        "id": 1
+      },
+      {
+        "id": 10
+      },
+      {
+        "id": 20
+      },
+      {
+        "id": 30
+      }
+    ]
+  },
+  "system": {
+    "mgmtVlan": 1,
+    "ntpServers": [
+      "192.0.2.1",
+      "0.ubnt.pool.ntp.org"
+    ],
+    "timezone": "CET-1CEST,M3.5.0,M10.5.0/3"
+  }
+}

@@ -43,6 +43,13 @@ are not part of the shipped binary.
 
 ## Code copied from other projects
 
+- `testdata/systemcfg/*.txt`: sample `system_cfg` pushes adapted from the captures in
+  `disunified` (`docs/fixtures/controller-10.6.*`). Secrets are redacted. MIT, Copyright (c) 2026 Clint Goudie-Nice (TechBlueprints).
+- `internal/class`: the key semantics (VLAN matrix, Allow All, mirror and aggregate keys, `speed_caps` bits, port_table fields)
+  were learned from `disunified` (`internal/unificfg`, `internal/device`) and `unifi-emu`. The code is new, not copied.
+
+Other entries:
+
 None yet. Code adapted from MIT projects (for example `disunified`) keeps its original
 copyright header in the copied file and gets an entry here.
 

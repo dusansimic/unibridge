@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# unifi
+unifi.version=10.6.106
+unifi.anonymous_controller_id=<redacted>
+unifi.anonymous_site_id=<redacted>
+unifi.reporterid=<redacted>
+unifi.siteid=<redacted>
+unifi.idp=enabled
+unifi.mcip=239.254.127.63
+unifi.key=<redacted>
+unifi.feature.always_send_crash_logs=enabled
+# system
+system.analytics.status=enabled
+system.timezone=CET-1CEST,M3.5.0,M10.5.0/3
+locale.timezone=CET-1CEST,M3.5.0,M10.5.0/3
+# users
+users.status=enabled
+users.1.name=admin
+users.1.password=<redacted>
+users.1.status=enabled
+users.2.name=nobody
+users.2.password=<redacted>
+users.2.shell=/bin/false
+users.2.status=enabled
+# vlan
+vlan.status=disabled
+# bridge
+bridge.status=disabled
+# netconf
+netconf.status=enabled
+netconf.1.status=enabled
+netconf.1.devname=br1
+netconf.1.ip=0.0.0.0
+netconf.1.autoip.status=disabled
+netconf.1.up=enabled
+# dhcpc
+dhcpc.status=enabled
+dhcpc.1.status=enabled
+dhcpc.1.devname=br1
+# route
+route.status=enabled
+# resolv
+resolv.status=enabled
+resolv.nameserver.1.status=disabled
+resolv.nameserver.2.status=disabled
+# switch
+switch.power_source.status=disabled
+switch.managementvlan=1
+switch.wevent.idp=enabled
+switch.wevent.mcip=239.254.127.63
+switch.wevent.key=<redacted>
+switch.jumboframes=disabled
+switch.mtu=9216
+switch.vlan.1.id=1
+switch.vlan.1.mode=untagged
+switch.vlan.1.status=enabled
+switch.vlan.2.id=10
+switch.vlan.2.mode=tagged
+switch.vlan.2.status=enabled
+switch.vlan.3.id=20
+switch.vlan.3.mode=tagged
+switch.vlan.3.status=enabled
+switch.vlan.4.id=30
+switch.vlan.4.mode=tagged
+switch.vlan.4.status=enabled
+switch.routing_enabled=false
+switch.port.1.name=Uplink
+switch.port.1.opmode=switch
+switch.vlan.1.port.1.mode=untagged
+switch.vlan.2.port.1.mode=tagged
+switch.vlan.3.port.1.mode=tagged
+switch.vlan.4.port.1.mode=tagged
+switch.port.2.name=Server A
+switch.port.2.opmode=switch
+switch.vlan.1.port.2.mode=exclude
+switch.vlan.2.port.2.mode=untagged
+switch.vlan.3.port.2.mode=exclude
+switch.vlan.4.port.2.mode=exclude
+switch.port.3.name=Server B
+switch.port.3.opmode=switch
+switch.vlan.1.port.3.mode=exclude
+switch.vlan.2.port.3.mode=untagged
+switch.vlan.3.port.3.mode=exclude
+switch.vlan.4.port.3.mode=exclude
+switch.port.4.name=Camera
+switch.port.4.opmode=switch
+switch.vlan.1.port.4.mode=exclude
+switch.vlan.2.port.4.mode=exclude
+switch.vlan.3.port.4.mode=untagged
+switch.vlan.4.port.4.mode=exclude
+switch.port.5.name=AP
+switch.port.5.opmode=switch
+switch.vlan.1.port.5.mode=untagged
+switch.vlan.2.port.5.mode=exclude
+switch.vlan.3.port.5.mode=tagged
+switch.vlan.4.port.5.mode=tagged
+switch.port.6.name=Port 6
+switch.port.6.opmode=switch
+switch.port.7.name=Port 7
+switch.port.7.opmode=switch
+switch.port.8.name=Port 8
+switch.port.8.opmode=switch
+# syslog
+syslog.status=enabled
+syslog.level=7
+# sshd
+sshd.status=enabled
+sshd.auth.passwd=enabled
+sshd.auth.key.1.status=enabled
+sshd.auth.key.1.value=<redacted>
+sshd.auth.key.1.type=ssh-rsa
+sshd.auth.key.1.comment=<redacted>
+sshd.1.status=enabled
+sshd.1.ifname=br1
+# ntpclient
+ntpclient.status=enabled
+ntpclient.1.status=enabled
+ntpclient.1.server=192.0.2.1
+ntpclient.2.status=enabled
+ntpclient.2.server=0.ubnt.pool.ntp.org
+# misc

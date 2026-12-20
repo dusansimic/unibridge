@@ -1,0 +1,611 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package class
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+)
+
+// parsedJSON renders a Parsed value as the golden JSON.
+func parsedJSON(t *testing.T, p *Parsed) []byte {
+	t.Helper()
+	out := map[string]any{}
+	if p.Switch != nil {
+		out["switch"] = normalize(t, p.Switch)
+	}
+	if p.System != nil {
+		out["system"] = normalize(t, p.System)
+	}
+	if len(p.Unhandled) > 0 {
+		out["unhandled"] = p.Unhandled
+	}
+	if len(p.Rejected) > 0 {
+		rej := make([]map[string]string, 0, len(p.Rejected))
+		for _, r := range p.Rejected {
+			rej = append(rej, map[string]string{"key": r.Key, "message": r.Message})
+		}
+		out["rejected"] = rej
+	}
+	return toJSON(t, out)
+}
+
+func TestParseSystemCfgGolden(t *testing.T) {
+	fiveOnEight := func() UnitContext {
+		uc := ctx8()
+		uc.PortMap = PortMap{ProfilePorts: 8, ToDevice: map[int32]int32{1: 1, 2: 2, 3: 3, 4: 4, 5: 5}, Uplink: 1}
+		return uc
+	}
+	cases := []struct {
+		name string
+		file string
+		ctx  func() UnitContext
+	}{
+		{"first push default", "first-push-default", ctx8},
+		{"VLAN trunk and access ports", "vlan-trunk-access", ctx8},
+		{"Allow All with an added VLAN", "allow-all", ctx8},
+		{"port disable and forced speed", "port-disable-speed", ctx8},
+		{"mirror", "mirror", ctx8},
+		{"LAG", "lag", ctx8},
+		{"protected uplink change", "protected-uplink", func() UnitContext {
+			uc := ctx8()
+			uc.PortMap.Protected = []int32{8}
+			return uc
+		}},
+		{"unsupported STP and 802.1X keys", "unsupported-features", ctx8},
+		{"VLAN over the device limit", "vlan-over-limit", func() UnitContext {
+			uc := ctx8()
+			uc.Caps.VlanMax = 4
+			return uc
+		}},
+		{"unknown keys are collapsed", "unknown-keys", ctx8},
+		{"five port device on an eight port profile", "five-port-on-eight", fiveOnEight},
+		{"management VLAN, timezone and syslog", "mgmt-vlan-syslog", ctx8},
+		{"no capabilities", "vlan-trunk-access", func() UnitContext {
+			uc := ctx8()
+			uc.Caps = &modelv1.Capabilities{}
+			return uc
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := readFile(t, "systemcfg/"+tc.file+".txt")
+			p, err := ParseSystemCfg(raw, tc.ctx())
+			if err != nil {
+				t.Fatal(err)
+			}
+			slug := strings.NewReplacer(" ", "-", ",", "", ".", "").Replace(strings.ToLower(tc.name))
+			checkGolden(t, "systemcfg/golden/"+slug+".json", parsedJSON(t, p))
+		})
+	}
+}
+
+func parse(t *testing.T, uc UnitContext, lines ...string) *Parsed {
+	t.Helper()
+	p, err := ParseSystemCfg(strings.Join(lines, "\n"), uc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func portOf(t *testing.T, cfg *modelv1.SwitchConfig, idx int32) *modelv1.PortConfig {
+	t.Helper()
+	for _, p := range cfg.GetPorts() {
+		if p.GetIndex() == idx {
+			return p
+		}
+	}
+	t.Fatalf("port %d not in desired config", idx)
+	return nil
+}
+
+func rejectedKeys(p *Parsed) []string {
+	var out []string
+	for _, r := range p.Rejected {
+		out = append(out, r.Key)
+	}
+	return out
+}
+
+func TestParseEmptyAndNoSwitchKeys(t *testing.T) {
+	p := parse(t, ctx8(), "", "# only a comment", "unifi.version=1")
+	if p.Switch != nil || p.System != nil || len(p.Unhandled) != 0 || len(p.Rejected) != 0 {
+		t.Fatalf("expected an empty result, got %+v", p)
+	}
+	p = parse(t, ctx8(), "switch.mtu=9216", "switch.jumboframes=disabled")
+	if p.Switch != nil {
+		t.Fatal("ignored switch keys must not produce a switch config")
+	}
+}
+
+func TestParseSystemCfgTooLarge(t *testing.T) {
+	if _, err := ParseSystemCfg(strings.Repeat("a=b\n", maxCfgBytes/4+10), ctx8()); err == nil {
+		t.Fatal("expected an error for an oversized input")
+	}
+}
+
+func TestParseLineHandling(t *testing.T) {
+	uc := ctx8()
+	// CRLF, duplicate key (last wins), no equals sign, empty key.
+	p := parse(t, uc,
+		"switch.vlan.1.id=1\r", "switch.vlan.1.mode=untagged", "switch.vlan.1.status=enabled",
+		"switch.port.2.status=enabled", "switch.port.2.status=disabled",
+		"garbage line", "=novalue")
+	if got := portOf(t, p.Switch, 2).GetEnabled(); got {
+		t.Fatal("last duplicate must win: port 2 should be disabled")
+	}
+	if len(p.Unhandled) != 0 {
+		t.Fatalf("unexpected unhandled %v", p.Unhandled)
+	}
+}
+
+func TestUnhandledNeverHoldsValues(t *testing.T) {
+	p := parse(t, ctx8(), "power.1.secret=hunter2", "power.2.secret=hunter3", "switch.port.4.zzz=abc")
+	want := []string{"power.*.secret", "switch.port.*.zzz"}
+	if !slices.Equal(p.Unhandled, want) {
+		t.Fatalf("unhandled = %v, want %v", p.Unhandled, want)
+	}
+	for _, u := range p.Unhandled {
+		if strings.Contains(u, "hunter") || strings.Contains(u, "abc") {
+			t.Fatalf("value leaked into %q", u)
+		}
+	}
+}
+
+func TestCollapseKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"switch.port.3.foo":                  "switch.port.*.foo",
+		"switch.vlan.12.port.3.mode":         "switch.vlan.*.port.*.mode",
+		"ntpclient.1.server":                 "ntpclient.*.server",
+		"system.timezone":                    "system.timezone",
+		"switch.port.3a.foo":                 "switch.port.3a.foo",
+		"switch.routing_interface.2.ip":      "switch.routing_interface.*.ip",
+		"":                                   "",
+		"switch.stp.status":                  "switch.stp.status",
+		"switch.port.10.port-security.mac.2": "switch.port.*.port-security.mac.*",
+	} {
+		if got := CollapseKey(in); got != want {
+			t.Errorf("CollapseKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAllowAllDefaultsAndPVIDKey(t *testing.T) {
+	uc := ctx8()
+	base := []string{
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged",
+		"switch.vlan.2.id=20", "switch.vlan.2.mode=tagged",
+	}
+	// No lines for any port: every port is Allow All with VLAN 1 untagged.
+	p := parse(t, uc, append(base, "switch.port.1.opmode=switch")...)
+	if len(p.Switch.Ports) != 8 {
+		t.Fatalf("desired must hold all 8 mapped ports, got %d", len(p.Switch.Ports))
+	}
+	for _, pc := range p.Switch.Ports {
+		if !pc.GetTagAll() || !slices.Equal(pc.GetUntagged(), []int32{1}) || pc.GetPvid() != 1 || !pc.GetEnabled() || pc.GetSpeedMbps() != 0 {
+			t.Fatalf("port %d is not the default: %+v", pc.GetIndex(), pc)
+		}
+	}
+	// The pvid key moves the native VLAN of an Allow All port.
+	p = parse(t, uc, append(base, "switch.port.3.pvid=20")...)
+	pc := portOf(t, p.Switch, 3)
+	if !pc.GetTagAll() || !slices.Equal(pc.GetUntagged(), []int32{20}) || pc.GetPvid() != 20 {
+		t.Fatalf("pvid key ignored: %+v", pc)
+	}
+	// The matrix is authoritative over a pvid key.
+	p = parse(t, uc, append(base, "switch.port.3.pvid=20", "switch.vlan.1.port.3.mode=untagged", "switch.vlan.2.port.3.mode=tagged")...)
+	pc = portOf(t, p.Switch, 3)
+	if pc.GetTagAll() || !slices.Equal(pc.GetUntagged(), []int32{1}) || pc.GetPvid() != 1 || !slices.Equal(pc.GetTagged(), []int32{20}) {
+		t.Fatalf("matrix must win over pvid: %+v", pc)
+	}
+	// A pvid for an unknown VLAN is rejected and the default stays.
+	p = parse(t, uc, append(base, "switch.port.3.pvid=99")...)
+	if !slices.Equal(rejectedKeys(p), []string{"switch.port.3.pvid"}) || portOf(t, p.Switch, 3).GetPvid() != 1 {
+		t.Fatalf("unknown pvid: rejected=%v", p.Rejected)
+	}
+}
+
+func TestMatrixAllExcludeAndInvalidMode(t *testing.T) {
+	uc := ctx8()
+	p := parse(t, uc,
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged",
+		"switch.vlan.2.id=20", "switch.vlan.2.mode=tagged",
+		"switch.vlan.1.port.2.mode=exclude", "switch.vlan.2.port.2.mode=exclude",
+		"switch.vlan.1.port.3.mode=sideways", "switch.vlan.2.port.3.mode=tagged",
+		"switch.vlan.9.port.4.mode=tagged")
+	pc := portOf(t, p.Switch, 2)
+	if pc.GetTagAll() || len(pc.GetUntagged()) != 0 || len(pc.GetTagged()) != 0 || pc.Pvid != nil {
+		t.Fatalf("all-exclude port must carry nothing: %+v", pc)
+	}
+	want := []string{"switch.vlan.1.port.3.mode", "switch.vlan.9.port.4.mode"}
+	if !slices.Equal(rejectedKeys(p), want) {
+		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
+	}
+}
+
+func TestVLANValidation(t *testing.T) {
+	uc := ctx8()
+	uc.Caps.VlanIdMax = 2000
+	p := parse(t, uc,
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged",
+		"switch.vlan.2.id=0", "switch.vlan.3.id=4095", "switch.vlan.4.id=abc",
+		"switch.vlan.5.id=3000", "switch.vlan.6.id=10", "switch.vlan.7.id=10",
+		"switch.vlan.8.id=11", "switch.vlan.8.status=disabled", "switch.vlan.9.mode=tagged")
+	var ids []int32
+	for _, v := range p.Switch.Vlans {
+		ids = append(ids, v.GetId())
+	}
+	if !slices.Equal(ids, []int32{1, 10}) {
+		t.Fatalf("vlans = %v, want [1 10]", ids)
+	}
+	want := []string{"switch.vlan.2.id", "switch.vlan.3.id", "switch.vlan.4.id", "switch.vlan.5.id", "switch.vlan.7.id"}
+	if !slices.Equal(rejectedKeys(p), want) {
+		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
+	}
+}
+
+func TestVLANMaxKeepsLowestIDs(t *testing.T) {
+	uc := ctx8()
+	uc.Caps.VlanMax = 2
+	p := parse(t, uc,
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged",
+		"switch.vlan.2.id=300", "switch.vlan.3.id=20", "switch.vlan.4.id=40")
+	var ids []int32
+	for _, v := range p.Switch.Vlans {
+		ids = append(ids, v.GetId())
+	}
+	if !slices.Equal(ids, []int32{1, 20}) {
+		t.Fatalf("vlans = %v", ids)
+	}
+	if !slices.Equal(rejectedKeys(p), []string{"switch.vlan.2.id", "switch.vlan.4.id"}) {
+		t.Fatalf("rejected = %v", rejectedKeys(p))
+	}
+	// Membership of a rejected VLAN is rejected too.
+	p = parse(t, uc, "switch.vlan.1.id=1", "switch.vlan.2.id=20", "switch.vlan.3.id=30", "switch.vlan.3.port.2.mode=tagged")
+	if !slices.Contains(rejectedKeys(p), "switch.vlan.3.port.2.mode") {
+		t.Fatalf("rejected = %v", rejectedKeys(p))
+	}
+}
+
+func TestNoVLANSupport(t *testing.T) {
+	uc := ctx8()
+	uc.Caps = &modelv1.Capabilities{PortEnable: true}
+	p := parse(t, uc,
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.vlan.2.id=10",
+		"switch.vlan.2.port.3.mode=tagged", "switch.port.3.pvid=10")
+	if len(p.Switch.Vlans) != 0 {
+		t.Fatalf("no VLANs expected: %v", p.Switch.Vlans)
+	}
+	pc := portOf(t, p.Switch, 3)
+	if pc.GetTagAll() || len(pc.GetUntagged()) != 0 || len(pc.GetTagged()) != 0 || pc.Pvid != nil {
+		t.Fatalf("membership must stay unset: %+v", pc)
+	}
+	if !slices.Equal(rejectedKeys(p), []string{"switch.vlan.2.id"}) {
+		t.Fatalf("rejected = %v", rejectedKeys(p))
+	}
+}
+
+func TestPortKeysGatedByCaps(t *testing.T) {
+	lines := []string{
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged",
+		"switch.port.1.status=disabled",
+		"switch.port.2.autoneg=disabled", "switch.port.2.speed=100",
+		"switch.port.3.opmode=mirror", "switch.port.3.mirror_port=4",
+		"switch.port.5.opmode=aggregate", "switch.port.5.lag=1",
+		"switch.port.6.opmode=aggregate", "switch.port.6.lag=1",
+		"switch.port.7.pvid=1", "switch.port.7.name=Nope",
+		"switch.managementvlan=30",
+	}
+	uc := ctx8()
+	uc.Caps = &modelv1.Capabilities{Vlan_8021Q: true, VlanMax: 4}
+	p := parse(t, uc, lines...)
+	want := []string{
+		"switch.managementvlan", "switch.port.1.status", "switch.port.2.autoneg", "switch.port.3.opmode",
+		"switch.port.5.opmode", "switch.port.6.opmode", "switch.port.7.pvid",
+	}
+	if !slices.Equal(rejectedKeys(p), want) {
+		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
+	}
+	if p.Switch.Mirror != nil || len(p.Switch.Lags) != 0 {
+		t.Fatalf("mirror/lag must not be set: %+v %+v", p.Switch.Mirror, p.Switch.Lags)
+	}
+	for _, pc := range p.Switch.Ports {
+		if pc.Enabled != nil || pc.SpeedMbps != nil || pc.GetName() != "" || pc.Pvid != nil {
+			t.Fatalf("port %d has gated fields: %+v", pc.GetIndex(), pc)
+		}
+	}
+	if p.System == nil || p.System.GetMgmtVlan() != 0 {
+		t.Fatalf("system = %+v", p.System)
+	}
+	// The default management VLAN is not an error without support.
+	uc.Caps = &modelv1.Capabilities{}
+	p = parse(t, uc, "switch.managementvlan=1")
+	if len(p.Rejected) != 0 {
+		t.Fatalf("unexpected rejection %v", p.Rejected)
+	}
+}
+
+func TestSpeedParsing(t *testing.T) {
+	uc := ctx8()
+	p := parse(t, uc,
+		"switch.port.1.autoneg=disabled", "switch.port.1.speed=100", "switch.port.1.duplex=disabled",
+		"switch.port.2.autoneg=disabled", "switch.port.2.speed=1000",
+		"switch.port.3.autoneg=disabled",
+		"switch.port.4.autoneg=maybe",
+		"switch.port.5.speed=100",
+		"switch.port.6.autoneg=disabled", "switch.port.6.speed=10", "switch.port.6.duplex=weird",
+		"switch.port.7.status=weird")
+	p1 := portOf(t, p.Switch, 1)
+	if p1.GetSpeedMbps() != 100 || p1.GetFullDuplex() {
+		t.Fatalf("port 1: %+v", p1)
+	}
+	p2 := portOf(t, p.Switch, 2)
+	if p2.GetSpeedMbps() != 1000 || !p2.GetFullDuplex() {
+		t.Fatalf("port 2: %+v", p2)
+	}
+	for _, i := range []int32{3, 4, 5, 6} {
+		pc := portOf(t, p.Switch, i)
+		if pc.SpeedMbps == nil || pc.GetSpeedMbps() != 0 || pc.FullDuplex != nil {
+			t.Fatalf("port %d must be auto: %+v", i, pc)
+		}
+	}
+	want := []string{"switch.port.3.speed", "switch.port.4.autoneg", "switch.port.6.duplex", "switch.port.7.status"}
+	if !slices.Equal(rejectedKeys(p), want) {
+		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
+	}
+}
+
+func TestMirrorAndLAGEdgeCases(t *testing.T) {
+	uc := ctx8()
+	p := parse(t, uc,
+		"switch.port.1.opmode=mirror", "switch.port.1.mirror_port=1",
+		"switch.port.2.opmode=mirror", "switch.port.2.mirror_port=99",
+		"switch.port.3.opmode=mirror",
+		"switch.port.4.opmode=mirror", "switch.port.4.mirror_port=5",
+		"switch.port.6.opmode=mirror", "switch.port.6.mirror_port=7",
+		"switch.port.8.opmode=bogus")
+	if m := p.Switch.Mirror; m.GetDestination() != 4 || !slices.Equal(m.GetSources(), []int32{5}) {
+		t.Fatalf("mirror = %+v", m)
+	}
+	want := []string{"switch.port.1.mirror_port", "switch.port.2.mirror_port", "switch.port.3.mirror_port", "switch.port.6.opmode"}
+	if !slices.Equal(rejectedKeys(p), want) {
+		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
+	}
+
+	// Supported mirroring with no mirror port means off.
+	p = parse(t, uc, "switch.port.1.opmode=switch")
+	if p.Switch.Mirror == nil || p.Switch.Mirror.GetDestination() != 0 {
+		t.Fatalf("mirror should be off: %+v", p.Switch.Mirror)
+	}
+
+	// LAGs: one valid, one with a single port, one without id.
+	p = parse(t, uc,
+		"switch.port.1.opmode=aggregate", "switch.port.1.lag=2",
+		"switch.port.2.opmode=aggregate", "switch.port.2.lag=2",
+		"switch.port.3.opmode=aggregate", "switch.port.3.lag=3",
+		"switch.port.4.opmode=aggregate")
+	if len(p.Switch.Lags) != 1 || p.Switch.Lags[0].GetId() != 2 || !slices.Equal(p.Switch.Lags[0].GetPorts(), []int32{1, 2}) {
+		t.Fatalf("lags = %+v", p.Switch.Lags)
+	}
+	want = []string{"switch.port.3.lag", "switch.port.4.lag"}
+	if !slices.Equal(rejectedKeys(p), want) {
+		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
+	}
+	// Port 3 (rejected LAG) is a normal Allow All port; port 1 (member) has no membership.
+	if !portOf(t, p.Switch, 3).GetTagAll() && portOf(t, p.Switch, 3).GetUntagged() != nil {
+		t.Fatalf("port 3 should stay default")
+	}
+	if m := portOf(t, p.Switch, 1); m.GetTagAll() || len(m.GetUntagged()) != 0 {
+		t.Fatalf("LAG member must not get Allow All: %+v", m)
+	}
+}
+
+func TestOutOfProfileAndUnmappedPorts(t *testing.T) {
+	uc := ctx8()
+	uc.PortMap = PortMap{ProfilePorts: 8, ToDevice: map[int32]int32{1: 3, 2: 4}, Uplink: 1}
+	p := parse(t, uc, "switch.port.2.status=disabled", "switch.port.7.status=disabled", "switch.port.12.status=disabled",
+		"switch.vlan.1.id=1", "switch.vlan.1.port.12.mode=tagged")
+	if len(p.Switch.Ports) != 2 || p.Switch.Ports[0].GetIndex() != 3 || p.Switch.Ports[1].GetIndex() != 4 {
+		t.Fatalf("ports must be in device indices: %+v", p.Switch.Ports)
+	}
+	if portOf(t, p.Switch, 4).GetEnabled() {
+		t.Fatal("UniFi port 2 maps to device port 4 and must be disabled")
+	}
+	want := []string{"switch.port.12", "switch.vlan.*.port.12.mode"}
+	if !slices.Equal(rejectedKeys(p), want) {
+		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
+	}
+}
+
+func TestUnsupportedFeatureValues(t *testing.T) {
+	uc := ctx8()
+	neutral := []string{
+		"switch.stp.status=disabled", "switch.port.1.stp.port_mode=enabled", "switch.port.1.stp.edge=auto",
+		"switch.port.1.stp.bpdu_guard=disabled", "switch.port.1.keepalive=disabled", "switch.port.1.fec=disabled",
+		"switch.port.1.egress_rate_limit_kbps=0", "switch.dot1x.status=disabled", "switch.port.1.dot1x.mode=force_authorized",
+		"switch.dhcp_snoop.status=disabled", "switch.routing_enabled=false", "switch.vlan.1.igmp_snooping=false",
+		"switch.port.1.lldpmed.opmode=disabled", "switch.stp.priority=4096",
+	}
+	if p := parse(t, uc, neutral...); len(p.Rejected) != 0 || len(p.Unhandled) != 0 {
+		t.Fatalf("neutral values must be silent: %+v", p)
+	}
+	active := []string{
+		"switch.stp.status=enabled", "switch.port.1.stp.port_mode=disabled", "switch.port.1.stp.edge=enabled",
+		"switch.port.1.stp.bpdu_guard=enabled", "switch.port.1.keepalive=enabled", "switch.port.1.fec=cl-91",
+		"switch.port.1.egress_rate_limit_kbps=500", "switch.dot1x.status=enabled", "switch.port.1.dot1x.mode=auto",
+		"switch.dhcp_snoop.status=enabled", "switch.routing_enabled=true", "switch.vlan.1.igmp_snooping=true",
+		"switch.jumboframes=enabled", "switch.snmp.status=enabled", "switch.port.1.isolation=enabled",
+		"switch.port.1.port-security=enabled", "switch.port.1.stormctrl.status=enabled", "switch.port.1.ld_mode=enabled",
+	}
+	p := parse(t, uc, active...)
+	if len(p.Rejected) != len(active) {
+		t.Fatalf("expected %d rejections, got %d: %v", len(active), len(p.Rejected), rejectedKeys(p))
+	}
+	for _, r := range p.Rejected {
+		if r.Message == "" || strings.Contains(r.Message, "=") {
+			t.Fatalf("bad message %q", r.Message)
+		}
+	}
+	// A device with IGMP support accepts the IGMP key as a no-op.
+	uc.Caps.IgmpGlobal = true
+	if p := parse(t, uc, "switch.vlan.1.igmp_snooping=true"); len(p.Rejected) != 0 {
+		t.Fatalf("IGMP must be accepted: %v", p.Rejected)
+	}
+}
+
+func TestSystemParsing(t *testing.T) {
+	uc := ctx8()
+	p := parse(t, uc,
+		"switch.managementvlan=20", "system.timezone= PST8PDT ", "locale.timezone=UTC",
+		"ntpclient.2.server=b.example", "ntpclient.2.status=enabled",
+		"ntpclient.1.server=a.example", "ntpclient.1.status=enabled",
+		"ntpclient.3.server=off.example", "ntpclient.3.status=disabled",
+		"ntpclient.4.status=enabled",
+		"syslog.remote.status=enabled", "syslog.remote.ip=192.0.2.9", "syslog.remote.port=514")
+	got := p.System
+	if got.GetMgmtVlan() != 20 || got.GetTimezone() != "PST8PDT" ||
+		!slices.Equal(got.GetNtpServers(), []string{"a.example", "b.example"}) ||
+		!slices.Equal(got.GetSyslogHosts(), []string{"192.0.2.9"}) {
+		t.Fatalf("system = %+v", got)
+	}
+	if p.Switch != nil {
+		t.Fatal("no switch keys, no switch config")
+	}
+	// locale.timezone is the fallback.
+	p = parse(t, uc, "locale.timezone=UTC", "syslog.remote.status=disabled", "syslog.remote.ip=192.0.2.9")
+	if p.System.GetTimezone() != "UTC" || len(p.System.GetSyslogHosts()) != 0 {
+		t.Fatalf("system = %+v", p.System)
+	}
+	// Invalid management VLAN.
+	p = parse(t, uc, "switch.managementvlan=5000")
+	if !slices.Equal(rejectedKeys(p), []string{"switch.managementvlan"}) || p.System.GetMgmtVlan() != 0 {
+		t.Fatalf("rejected = %v", p.Rejected)
+	}
+}
+
+func TestParseIsDeterministic(t *testing.T) {
+	raw := readFile(t, "systemcfg/unsupported-features.txt")
+	first, _ := ParseSystemCfg(raw, ctx8())
+	for i := 0; i < 5; i++ {
+		again, _ := ParseSystemCfg(raw, ctx8())
+		if string(parsedJSON(t, first)) != string(parsedJSON(t, again)) {
+			t.Fatal("parse is not deterministic")
+		}
+	}
+}
+
+func TestFilterProtected(t *testing.T) {
+	uc := ctx8()
+	uc.PortMap.Protected = []int32{7, 8, 42}
+	desired := &modelv1.SwitchConfig{
+		Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 10}},
+		Ports: []*modelv1.PortConfig{
+			{Index: 1, TagAll: true, Untagged: []int32{1}},
+			{Index: 7, TagAll: true, Untagged: []int32{1}, Enabled: ptr(true), SpeedMbps: ptr(int32(0)), Name: "Cosmetic"},
+			{Index: 8, Enabled: ptr(false)},
+		},
+		Lags:   []*modelv1.Lag{{Id: 1, Ports: []int32{2, 3}}, {Id: 2, Ports: []int32{4, 7}}},
+		Mirror: &modelv1.Mirror{Destination: 5, Sources: []int32{8}},
+	}
+	before := desired.String()
+	out, errs := FilterProtected(desired, uc)
+	if desired.String() != before {
+		t.Fatal("FilterProtected changed its argument")
+	}
+	if len(out.Ports) != 1 || out.Ports[0].GetIndex() != 1 {
+		t.Fatalf("ports = %+v", out.Ports)
+	}
+	if len(out.Lags) != 1 || out.Lags[0].GetId() != 1 {
+		t.Fatalf("lags = %+v", out.Lags)
+	}
+	if out.Mirror != nil {
+		t.Fatalf("mirror = %+v", out.Mirror)
+	}
+	var keys []string
+	for _, e := range errs {
+		keys = append(keys, e.Key)
+	}
+	// Port 7 is rejected through its LAG; port 8 through disable and the mirror.
+	if !slices.Equal(keys, []string{"switch.port.7", "switch.port.8"}) {
+		t.Fatalf("errs = %v", errs)
+	}
+
+	// Nothing protected: same pointer, no errors. nil desired is fine.
+	uc.PortMap.Protected = nil
+	if out2, errs2 := FilterProtected(desired, uc); out2 != desired || errs2 != nil {
+		t.Fatal("expected the input back")
+	}
+	if out3, errs3 := FilterProtected(nil, uc); out3 != nil || errs3 != nil {
+		t.Fatal("nil in, nil out")
+	}
+}
+
+func TestFilterProtectedDefaultPortIsSilent(t *testing.T) {
+	uc := ctx8()
+	uc.PortMap.Protected = []int32{8}
+	p := parse(t, uc, "switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.port.8.opmode=switch")
+	if len(p.Rejected) != 0 {
+		t.Fatalf("default config of a protected port must be silent: %v", p.Rejected)
+	}
+	for _, pc := range p.Switch.Ports {
+		if pc.GetIndex() == 8 {
+			t.Fatal("protected port 8 must not be in desired")
+		}
+	}
+}
+
+func TestFilterProtectedTouchedConditions(t *testing.T) {
+	cases := map[string]*modelv1.PortConfig{
+		"disabled":     {Enabled: ptr(false)},
+		"forced speed": {SpeedMbps: ptr(int32(100))},
+		"duplex":       {FullDuplex: ptr(false)},
+		"tagged list":  {Tagged: []int32{10}},
+		"explicit":     {Untagged: []int32{10}},
+		"two untagged": {TagAll: true, Untagged: []int32{1, 2}},
+		"allow all":    {TagAll: true, Untagged: []int32{1}, Enabled: ptr(true)},
+		"empty":        {},
+		"name only":    {Name: "x"},
+		"lag member":   {},
+	}
+	want := map[string]bool{"disabled": true, "forced speed": true, "duplex": true, "tagged list": true, "explicit": true, "two untagged": true}
+	for name, pc := range cases {
+		if got := portTouched(pc); got != want[name] {
+			t.Errorf("%s: touched = %v, want %v", name, got, want[name])
+		}
+	}
+}
+
+func TestPortNamesUseCaps(t *testing.T) {
+	p := parse(t, ctx8(), "switch.port.2.name=Server Rack", "switch.port.1.opmode=switch")
+	if portOf(t, p.Switch, 2).GetName() != "Server Rack" {
+		t.Fatal("name lost")
+	}
+	uc := ctx8()
+	uc.Caps.PortNames = false
+	p = parse(t, uc, "switch.port.2.name=Server Rack")
+	if portOf(t, p.Switch, 2).GetName() != "" || len(p.Rejected) != 0 {
+		t.Fatalf("name must be ignored silently: %+v", p.Rejected)
+	}
+}
+
+func TestNaturalLess(t *testing.T) {
+	keys := []string{"switch.port.10.x", "switch.port.2.x", "switch.port.2", "switch.port.2.a", "switch.vlan.1"}
+	got := slices.Clone(keys)
+	slices.SortFunc(got, func(a, b string) int {
+		switch {
+		case naturalLess(a, b):
+			return -1
+		case naturalLess(b, a):
+			return 1
+		}
+		return 0
+	})
+	want := []string{"switch.port.2", "switch.port.2.a", "switch.port.2.x", "switch.port.10.x", "switch.vlan.1"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}

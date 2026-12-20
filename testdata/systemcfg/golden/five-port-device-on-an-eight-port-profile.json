@@ -1,0 +1,79 @@
+{
+  "switch": {
+    "mirror": {},
+    "ports": [
+      {
+        "enabled": true,
+        "index": 1,
+        "name": "Uplink",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagged": [
+          10
+        ],
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 2,
+        "name": "Port 2",
+        "pvid": 10,
+        "speedMbps": 0,
+        "untagged": [
+          10
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 3,
+        "name": "Port 3",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 4,
+        "name": "Port 4",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 5,
+        "name": "Port 5",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      }
+    ],
+    "vlans": [
+      {
+        "id": 1
+      },
+      {
+        "id": 10
+      }
+    ]
+  },
+  "system": {
+    "mgmtVlan": 1,
+    "ntpServers": [
+      "192.0.2.1",
+      "0.ubnt.pool.ntp.org"
+    ],
+    "timezone": "CET-1CEST,M3.5.0,M10.5.0/3"
+  }
+}

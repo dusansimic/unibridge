@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package gate
+
+import (
+	"slices"
+	"testing"
+
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/model/diff"
+)
+
+func ch(kind modelv1.ChangeKind, port, vlan int32, oldV, newV string, tags ...string) *modelv1.Change {
+	return &modelv1.Change{Kind: kind, Port: port, Vlan: vlan, OldValue: oldV, NewValue: newV, Tags: tags}
+}
+
+const (
+	kEnable = modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE
+	kPVID   = modelv1.ChangeKind_CHANGE_KIND_PORT_PVID
+	kMember = modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP
+	kName   = modelv1.ChangeKind_CHANGE_KIND_PORT_NAME
+	kDelete = modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE
+	kCreate = modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE
+	kMirror = modelv1.ChangeKind_CHANGE_KIND_MIRROR
+	kLAG    = modelv1.ChangeKind_CHANGE_KIND_LAG
+	kMgmt   = modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN
+	kOther  = modelv1.ChangeKind_CHANGE_KIND_SYSTEM_OTHER
+)
+
+func sw(cs ...*modelv1.Change) *modelv1.SwitchPlan  { return &modelv1.SwitchPlan{Changes: cs} }
+func sys(cs ...*modelv1.Change) *modelv1.SystemPlan { return &modelv1.SystemPlan{Changes: cs} }
+
+func enables(ports ...int32) []*modelv1.Change {
+	var out []*modelv1.Change
+	for _, p := range ports {
+		out = append(out, ch(kEnable, p, 0, "enabled", "disabled"))
+	}
+	return out
+}
+
+func TestDefaultConfig(t *testing.T) {
+	c := DefaultConfig()
+	if !c.Enabled || c.MaxPorts != 2 || len(c.AutoApprove) != 0 {
+		t.Fatalf("defaults = %+v", c)
+	}
+}
+
+func TestEvaluate(t *testing.T) {
+	def := DefaultConfig()
+	with := func(f func(*Config)) Config {
+		c := DefaultConfig()
+		f(&c)
+		return c
+	}
+	cases := []struct {
+		name string
+		cfg  Config
+		in   Input
+		want []Rule
+	}{
+		{name: "empty plan", cfg: def, in: Input{}},
+		{name: "nil plans", cfg: def, in: Input{Switch: nil, System: nil, MgmtVLAN: 1}},
+		{name: "small change auto-applies", cfg: def, in: Input{Switch: sw(enables(1, 2)...), MgmtVLAN: 1}},
+		{name: "first push", cfg: def, in: Input{FirstPush: true}, want: []Rule{FirstPush}},
+		{name: "first push holds even a small plan", cfg: def, in: Input{FirstPush: true, Switch: sw(enables(1)...)}, want: []Rule{FirstPush}},
+		{name: "wide change over max", cfg: def, in: Input{Switch: sw(enables(1, 2, 3)...)}, want: []Rule{WideChange}},
+		{name: "wide change at max is fine", cfg: with(func(c *Config) { c.MaxPorts = 3 }), in: Input{Switch: sw(enables(1, 2, 3)...)}},
+		{name: "same port many fields is one port", cfg: def, in: Input{Switch: sw(
+			ch(kEnable, 1, 0, "enabled", "disabled"), ch(kName, 1, 0, "a", "b"), ch(kPVID, 1, 0, "5", "6"),
+			ch(kEnable, 2, 0, "enabled", "disabled"))}},
+		{name: "max ports zero holds any port change", cfg: with(func(c *Config) { c.MaxPorts = 0 }), in: Input{Switch: sw(enables(1)...)}, want: []Rule{WideChange}},
+		{name: "max ports zero ignores system changes", cfg: with(func(c *Config) { c.MaxPorts = 0 }), in: Input{System: sys(ch(kOther, 0, 0, "a", "b"))}},
+		{name: "system changes do not count as ports", cfg: def, in: Input{
+			Switch: sw(enables(1, 2)...), System: sys(ch(kOther, 0, 0, "a", "b"), ch(kOther, 0, 0, "c", "d")),
+		}},
+		{name: "mirror counts destination and sources", cfg: def, in: Input{
+			Switch: sw(ch(kMirror, 4, 0, "off", "dst=4 src=1,2")),
+		}, want: []Rule{WideChange}},
+		{name: "LAG counts members", cfg: def, in: Input{
+			Switch: sw(ch(kLAG, 2, 0, "none", "ports=2,3,4")),
+		}, want: []Rule{WideChange}},
+		{name: "ports across switch changes are distinct", cfg: def, in: Input{
+			Switch: sw(append(enables(1, 2), ch(kLAG, 2, 0, "none", "ports=2,3"))...),
+		}, want: []Rule{WideChange}},
+		{name: "VLAN create alone is quiet", cfg: def, in: Input{Switch: sw(ch(kCreate, 0, 10, "", "10")), MgmtVLAN: 1}},
+
+		{name: "mgmt pvid change (old)", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kPVID, 1, 0, "10", "20"))}, want: []Rule{MgmtPath}},
+		{name: "mgmt pvid change (new)", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kPVID, 1, 0, "1", "10"))}, want: []Rule{MgmtPath}},
+		{name: "other pvid change", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kPVID, 1, 0, "1", "20"))}},
+		{name: "pvid change by vlan field", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kPVID, 1, 10, "", ""))}, want: []Rule{MgmtPath}},
+		{name: "mgmt membership leaves", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:10", "U:1"))}, want: []Rule{MgmtPath}},
+		{name: "mgmt membership tagged to untagged", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:10", "U:10"))}, want: []Rule{MgmtPath}},
+		{name: "mgmt membership via tag all", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1", "U:1 T:*"))}, want: []Rule{MgmtPath}},
+		{name: "membership change that keeps mgmt", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:10", "U:1 T:10,20"))}},
+		{name: "membership change by vlan field", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 10, "", ""))}, want: []Rule{MgmtPath}},
+		{name: "membership with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kMember, 1, 0, "U:1", "U:2"))}},
+		{name: "system mgmt vlan change", cfg: def, in: Input{System: sys(ch(kMgmt, 0, 20, "1", "20"))}, want: []Rule{MgmtPath}},
+		{name: "system mgmt vlan change with mgmt unknown", cfg: def, in: Input{MgmtVLAN: 0, System: sys(ch(kMgmt, 0, 20, "", "20"))}, want: []Rule{MgmtPath}},
+		{name: "system other change", cfg: def, in: Input{MgmtVLAN: 1, System: sys(ch(kOther, 0, 0, "UTC", "CET"))}},
+
+		{name: "vlan removal in use", cfg: def, in: Input{Switch: sw(ch(kDelete, 0, 20, "20", "", "vlan-in-use"))}, want: []Rule{VLANRemoval}},
+		{name: "vlan removal unused", cfg: def, in: Input{Switch: sw(ch(kDelete, 0, 20, "20", ""))}},
+		{name: "vlan removal with other tag", cfg: def, in: Input{Switch: sw(ch(kDelete, 0, 20, "20", "", "protected-port"))}},
+		{name: "in-use tag on a non-delete is ignored", cfg: def, in: Input{Switch: sw(ch(kCreate, 0, 20, "", "20", "vlan-in-use"))}},
+
+		{
+			name: "all rules in a fixed order", cfg: def, in: Input{
+				FirstPush: true, MgmtVLAN: 10,
+				Switch: sw(append(enables(1, 2, 3), ch(kMember, 4, 0, "U:10", "U:1"), ch(kDelete, 0, 20, "20", "", "vlan-in-use"))...),
+			},
+			want: []Rule{FirstPush, WideChange, MgmtPath, VLANRemoval},
+		},
+
+		{name: "auto approve skips a rule", cfg: with(func(c *Config) { c.AutoApprove = []Rule{FirstPush} }), in: Input{FirstPush: true}},
+		{
+			name: "auto approve skips only listed rules", cfg: with(func(c *Config) { c.AutoApprove = []Rule{FirstPush, WideChange} }), in: Input{
+				FirstPush: true, MgmtVLAN: 10, Switch: sw(append(enables(1, 2, 3), ch(kPVID, 1, 0, "10", "1"))...),
+			},
+			want: []Rule{MgmtPath},
+		},
+		{name: "auto approve of every rule", cfg: with(func(c *Config) {
+			c.AutoApprove = []Rule{FirstPush, WideChange, MgmtPath, VLANRemoval}
+		}), in: Input{FirstPush: true, MgmtVLAN: 10, Switch: sw(append(enables(1, 2, 3), ch(kDelete, 0, 20, "20", "", "vlan-in-use"))...), System: sys(ch(kMgmt, 0, 1, "", "1"))}},
+		{name: "unknown rule in auto approve is harmless", cfg: with(func(c *Config) { c.AutoApprove = []Rule{"nonsense"} }), in: Input{FirstPush: true}, want: []Rule{FirstPush}},
+
+		{name: "disabled gate never holds", cfg: Config{Enabled: false, MaxPorts: 0}, in: Input{
+			FirstPush: true, MgmtVLAN: 10, Switch: sw(append(enables(1, 2, 3), ch(kDelete, 0, 20, "20", "", "vlan-in-use"))...), System: sys(ch(kMgmt, 0, 1, "", "1")),
+		}},
+		{name: "zero value config is disabled", cfg: Config{}, in: Input{FirstPush: true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Evaluate(tc.cfg, tc.in)
+			if !slices.Equal(got.Reasons, tc.want) {
+				t.Fatalf("reasons = %v, want %v", got.Reasons, tc.want)
+			}
+			if got.Hold != (len(tc.want) > 0) {
+				t.Fatalf("hold = %v with reasons %v", got.Hold, got.Reasons)
+			}
+		})
+	}
+}
+
+// TestEvaluateOnDiffOutput checks that the gate reads what diff.Switch writes.
+func TestEvaluateOnDiffOutput(t *testing.T) {
+	cur := &modelv1.SwitchConfig{
+		Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 10}, {Id: 20}},
+		Ports: []*modelv1.PortConfig{
+			{Index: 1, Untagged: []int32{1}, Tagged: []int32{10, 20}, Pvid: ptr(int32(1))},
+			{Index: 2, Untagged: []int32{10}, Pvid: ptr(int32(10))},
+		},
+	}
+	t.Run("removing management VLAN from a trunk", func(t *testing.T) {
+		des := &modelv1.SwitchConfig{
+			Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 10}, {Id: 20}},
+			Ports: []*modelv1.PortConfig{{Index: 1, Untagged: []int32{1}, Tagged: []int32{20}, Pvid: ptr(int32(1))}},
+		}
+		d := Evaluate(DefaultConfig(), Input{Switch: &modelv1.SwitchPlan{Changes: diff.Switch(cur, des)}, MgmtVLAN: 10})
+		if !d.Hold || !slices.Equal(d.Reasons, []Rule{MgmtPath}) {
+			t.Fatalf("decision = %+v", d)
+		}
+	})
+	t.Run("deleting a VLAN a port uses", func(t *testing.T) {
+		des := &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 10}}}
+		d := Evaluate(DefaultConfig(), Input{Switch: &modelv1.SwitchPlan{Changes: diff.Switch(cur, des)}, MgmtVLAN: 1})
+		if !slices.Equal(d.Reasons, []Rule{VLANRemoval}) {
+			t.Fatalf("decision = %+v", d)
+		}
+	})
+	t.Run("renaming ports on many ports", func(t *testing.T) {
+		des := &modelv1.SwitchConfig{Ports: []*modelv1.PortConfig{{Index: 1, Name: "a"}, {Index: 2, Name: "b"}, {Index: 3, Name: "c"}}}
+		d := Evaluate(DefaultConfig(), Input{Switch: &modelv1.SwitchPlan{Changes: diff.Switch(cur, des)}})
+		if !slices.Equal(d.Reasons, []Rule{WideChange}) {
+			t.Fatalf("decision = %+v", d)
+		}
+	})
+	t.Run("no change no hold", func(t *testing.T) {
+		d := Evaluate(DefaultConfig(), Input{Switch: &modelv1.SwitchPlan{Changes: diff.Switch(cur, cur)}, MgmtVLAN: 10})
+		if d.Hold {
+			t.Fatalf("decision = %+v", d)
+		}
+	})
+}
+
+func ptr[T any](v T) *T { return &v }

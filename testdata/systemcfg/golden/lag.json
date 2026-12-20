@@ -1,0 +1,109 @@
+{
+  "switch": {
+    "lags": [
+      {
+        "id": 1,
+        "ports": [
+          2,
+          3
+        ]
+      }
+    ],
+    "mirror": {},
+    "ports": [
+      {
+        "enabled": true,
+        "index": 1,
+        "name": "Port 1",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "fullDuplex": true,
+        "index": 2,
+        "name": "Port 2",
+        "speedMbps": 1000
+      },
+      {
+        "enabled": true,
+        "fullDuplex": true,
+        "index": 3,
+        "name": "Port 3",
+        "speedMbps": 1000
+      },
+      {
+        "enabled": true,
+        "index": 4,
+        "name": "Port 4",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 5,
+        "name": "Port 5",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 6,
+        "name": "Port 6",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 7,
+        "name": "Port 7",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      },
+      {
+        "enabled": true,
+        "index": 8,
+        "name": "Port 8",
+        "pvid": 1,
+        "speedMbps": 0,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
+      }
+    ],
+    "vlans": [
+      {
+        "id": 1
+      }
+    ]
+  },
+  "system": {
+    "mgmtVlan": 1,
+    "ntpServers": [
+      "192.0.2.1",
+      "0.ubnt.pool.ntp.org"
+    ],
+    "timezone": "CET-1CEST,M3.5.0,M10.5.0/3"
+  }
+}

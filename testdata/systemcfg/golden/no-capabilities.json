@@ -1,0 +1,51 @@
+{
+  "rejected": [
+    {
+      "key": "switch.vlan.2.id",
+      "message": "VLANs are not supported by this device"
+    },
+    {
+      "key": "switch.vlan.3.id",
+      "message": "VLANs are not supported by this device"
+    },
+    {
+      "key": "switch.vlan.4.id",
+      "message": "VLANs are not supported by this device"
+    }
+  ],
+  "switch": {
+    "ports": [
+      {
+        "index": 1
+      },
+      {
+        "index": 2
+      },
+      {
+        "index": 3
+      },
+      {
+        "index": 4
+      },
+      {
+        "index": 5
+      },
+      {
+        "index": 6
+      },
+      {
+        "index": 7
+      },
+      {
+        "index": 8
+      }
+    ]
+  },
+  "system": {
+    "ntpServers": [
+      "192.0.2.1",
+      "0.ubnt.pool.ntp.org"
+    ],
+    "timezone": "CET-1CEST,M3.5.0,M10.5.0/3"
+  }
+}
