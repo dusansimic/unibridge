@@ -29,6 +29,7 @@ type Plan struct {
 	DecidedBy       string
 	DecidedAt       sql.NullInt64
 	Result          string
+	CommitErrors    string
 }
 
 type Session struct {

@@ -1,0 +1,503 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+// Package sim is a simulated switch driver for development and tests.
+//
+// Options (TargetConfig.Options):
+//
+//	ports      number of ports (default 8)
+//	vlan_max   maximum number of VLANs (default 32)
+//	mac        device MAC (default: derived from the target name)
+//	link_flap  probability per collect that one port changes link state (default 0.05)
+//	seed       random seed (default: derived from the target name)
+//	fail       "collect" makes every collect fail, "all" makes health and collect fail
+//	fail_file  path of a file: while it exists, health and collect fail
+package sim
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net"
+	"os"
+	"slices"
+	"strconv"
+	"sync"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/dusansimic/unibridge/internal/driver"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/model/diff"
+)
+
+// Name is the registered driver name.
+const Name = "sim"
+
+// Defaults.
+const (
+	DefaultPorts    = 8
+	DefaultVLANMax  = 32
+	DefaultLinkFlap = 0.05
+	vlanIDMax       = 4094
+)
+
+// ErrFailed is returned by Health and Collect while a failure is simulated.
+var ErrFailed = errors.New("sim: simulated failure")
+
+func init() {
+	driver.Register(Name, "Simulated in-memory switch for development and tests", func(_ context.Context, cfg driver.TargetConfig) (driver.Target, error) {
+		return New(cfg)
+	})
+}
+
+type portSim struct {
+	linkUp  bool
+	speed   int32
+	counter modelv1.PortState // counters only
+}
+
+// Sim is the simulated target. It implements driver.Target, driver.SwitchFacet and driver.SystemFacet.
+type Sim struct {
+	name      string
+	mac       string
+	ports     int
+	vlanMax   int
+	flap      float64
+	failMode  string
+	failFile  string
+	protected map[int32]bool
+	log       *slog.Logger
+
+	failNow bool
+
+	mu      sync.Mutex
+	rnd     *rand.Rand
+	pstate  []*portSim
+	current *modelv1.SwitchConfig
+	system  *modelv1.SystemConfig
+	applies int
+}
+
+// New builds a simulated target from cfg.
+func New(cfg driver.TargetConfig) (*Sim, error) {
+	h := sha256.Sum256([]byte("sim/" + cfg.Name))
+	s := &Sim{
+		name:      cfg.Name,
+		ports:     DefaultPorts,
+		vlanMax:   DefaultVLANMax,
+		flap:      DefaultLinkFlap,
+		protected: map[int32]bool{},
+		log:       slog.Default().With("driver", Name, "target", cfg.Name),
+	}
+	for _, p := range cfg.ProtectedPorts {
+		s.protected[p] = true
+	}
+	mac := net.HardwareAddr(slices.Clone(h[:6]))
+	mac[0] &^= 0x03
+	s.mac = mac.String()
+	seed := binary.BigEndian.Uint64(h[8:16])
+
+	o := cfg.Options
+	var err error
+	if v := o["ports"]; v != "" {
+		if s.ports, err = strconv.Atoi(v); err != nil || s.ports < 1 || s.ports > 128 {
+			return nil, fmt.Errorf("sim: option ports %q must be 1 to 128", v)
+		}
+	}
+	if v := o["vlan_max"]; v != "" {
+		if s.vlanMax, err = strconv.Atoi(v); err != nil || s.vlanMax < 1 {
+			return nil, fmt.Errorf("sim: option vlan_max %q must be a positive number", v)
+		}
+	}
+	if v := o["mac"]; v != "" {
+		hw, err := net.ParseMAC(v)
+		if err != nil || len(hw) != 6 {
+			return nil, fmt.Errorf("sim: option mac %q is not a MAC address", v)
+		}
+		s.mac = hw.String()
+	}
+	if v := o["link_flap"]; v != "" {
+		if s.flap, err = strconv.ParseFloat(v, 64); err != nil || s.flap < 0 || s.flap > 1 {
+			return nil, fmt.Errorf("sim: option link_flap %q must be between 0 and 1", v)
+		}
+	}
+	if v := o["seed"]; v != "" {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("sim: option seed %q must be a number", v)
+		}
+		seed = n
+	}
+	switch v := o["fail"]; v {
+	case "", "collect", "all":
+		s.failMode = v
+	default:
+		return nil, fmt.Errorf("sim: option fail %q must be collect or all", v)
+	}
+	s.failFile = o["fail_file"]
+	s.rnd = rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)) //nolint:gosec // simulation only
+
+	s.reset()
+	return s, nil
+}
+
+func (s *Sim) reset() {
+	s.pstate = make([]*portSim, s.ports)
+	cfg := &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1, Name: "default"}}}
+	for i := range s.pstate {
+		idx := int32(i + 1)
+		p := &portSim{}
+		switch {
+		case idx == 1:
+			p.linkUp, p.speed = true, 1000
+		case idx%4 == 2:
+			p.linkUp, p.speed = true, 1000
+		case idx%4 == 3:
+			p.linkUp, p.speed = true, 100
+		default:
+			p.speed = 1000
+		}
+		s.pstate[i] = p
+		cfg.Ports = append(cfg.Ports, &modelv1.PortConfig{
+			Index:    idx,
+			Enabled:  proto.Bool(true),
+			Pvid:     proto.Int32(1),
+			Untagged: []int32{1},
+		})
+	}
+	s.current = cfg
+	s.system = &modelv1.SystemConfig{MgmtVlan: 1}
+}
+
+// SetFail switches a simulated failure of health and collect on or off.
+func (s *Sim) SetFail(fail bool) {
+	s.mu.Lock()
+	s.failNow = fail
+	s.mu.Unlock()
+}
+
+// Applies returns the number of Apply calls that wrote something.
+func (s *Sim) Applies() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.applies
+}
+
+// Config returns a copy of the current in-memory switch config.
+func (s *Sim) Config() *modelv1.SwitchConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return proto.Clone(s.current).(*modelv1.SwitchConfig)
+}
+
+// SystemConfig returns a copy of the current in-memory system config.
+func (s *Sim) SystemConfig() *modelv1.SystemConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return proto.Clone(s.system).(*modelv1.SystemConfig)
+}
+
+func (s *Sim) failing(forHealth bool) bool {
+	s.mu.Lock()
+	now := s.failNow
+	s.mu.Unlock()
+	if now {
+		return true
+	}
+	if s.failFile != "" {
+		if _, err := os.Stat(s.failFile); err == nil {
+			return true
+		}
+	}
+	switch s.failMode {
+	case "all":
+		return true
+	case "collect":
+		return !forHealth
+	}
+	return false
+}
+
+// Describe implements driver.Target.
+func (s *Sim) Describe(context.Context) (*modelv1.TargetInfo, error) {
+	facets := []modelv1.Facet{modelv1.Facet_FACET_SWITCH, modelv1.Facet_FACET_SYSTEM}
+	return &modelv1.TargetInfo{
+		Name:     s.name,
+		Driver:   Name,
+		Vendor:   "unibridge",
+		Model:    fmt.Sprintf("SIM-%d", s.ports),
+		Firmware: "1.0.0-sim",
+		Mac:      s.mac,
+		Facets:   facets,
+		Units:    []*modelv1.UnitInfo{{Index: 1, Mac: s.mac, Facets: facets}},
+	}, nil
+}
+
+// Health implements driver.Target.
+func (s *Sim) Health(context.Context) error {
+	if s.failing(true) {
+		return ErrFailed
+	}
+	return nil
+}
+
+// Close implements driver.Target.
+func (s *Sim) Close() error { return nil }
+
+// SwitchInfo implements driver.SwitchFacet.
+func (s *Sim) SwitchInfo(context.Context, int32) (*modelv1.SwitchInfo, error) {
+	info := &modelv1.SwitchInfo{
+		PortCount: int32(s.ports),
+		Caps: &modelv1.Capabilities{
+			Vlan_8021Q: true, VlanMax: int32(s.vlanMax), VlanIdMax: vlanIDMax,
+			Pvid: true, PortEnable: true, PortSpeed: true, Mirror: true, LagStatic: true,
+			ByteCounters: true, MgmtVlan: true, PortNames: true,
+		},
+	}
+	for i := 1; i <= s.ports; i++ {
+		info.Ports = append(info.Ports, &modelv1.PortInfo{
+			Index: int32(i), Name: fmt.Sprintf("Port %d", i), Media: "GE",
+			SpeedCapsMbps: []int32{10, 100, 1000}, IsUplinkCapable: true,
+		})
+	}
+	return info, nil
+}
+
+// CollectPorts implements driver.SwitchFacet.
+func (s *Sim) CollectPorts(context.Context, int32) (*modelv1.SwitchSnapshot, error) {
+	if s.failing(false) {
+		return nil, ErrFailed
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.flap > 0 && s.rnd.Float64() < s.flap && s.ports > 1 {
+		// Port 1 is the uplink and stays up.
+		p := s.pstate[1+s.rnd.IntN(s.ports-1)]
+		p.linkUp = !p.linkUp
+	}
+	snap := &modelv1.SwitchSnapshot{At: timestamppb.Now(), Config: proto.Clone(s.current).(*modelv1.SwitchConfig)}
+	for i, p := range s.pstate {
+		cfgPort := s.current.Ports[i]
+		enabled := cfgPort.Enabled == nil || cfgPort.GetEnabled()
+		up := p.linkUp && enabled
+		if up {
+			rx, tx := uint64(s.rnd.IntN(900)+10), uint64(s.rnd.IntN(900)+10)
+			p.counter.RxPackets += rx
+			p.counter.TxPackets += tx
+			p.counter.RxBytes += rx * uint64(s.rnd.IntN(700)+64)
+			p.counter.TxBytes += tx * uint64(s.rnd.IntN(700)+64)
+			if s.rnd.IntN(200) == 0 {
+				p.counter.RxErrors++
+			}
+		}
+		st := &modelv1.PortState{
+			Index: int32(i + 1), LinkUp: up, FullDuplex: up, Enabled: enabled,
+			RxPackets: p.counter.RxPackets, TxPackets: p.counter.TxPackets,
+			RxBytes: p.counter.RxBytes, TxBytes: p.counter.TxBytes,
+			RxErrors: p.counter.RxErrors, TxErrors: p.counter.TxErrors,
+		}
+		if up {
+			st.SpeedMbps = p.speed
+		}
+		snap.Ports = append(snap.Ports, st)
+	}
+	return snap, nil
+}
+
+// PlanPorts implements driver.SwitchFacet. It does not write.
+func (s *Sim) PlanPorts(_ context.Context, _ int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
+	if desired == nil {
+		return &modelv1.SwitchPlan{}, nil
+	}
+	s.mu.Lock()
+	changes := diff.Switch(s.current, desired)
+	s.mu.Unlock()
+	for _, c := range changes {
+		if s.protected[c.GetPort()] && !slices.Contains(c.Tags, "protected-port") {
+			c.Tags = append(c.Tags, "protected-port")
+		}
+	}
+	opaque, err := proto.Marshal(desired)
+	if err != nil {
+		return nil, fmt.Errorf("sim: encode plan: %w", err)
+	}
+	return &modelv1.SwitchPlan{Changes: changes, Opaque: opaque}, nil
+}
+
+// ApplyPorts implements driver.SwitchFacet. It is idempotent.
+func (s *Sim) ApplyPorts(_ context.Context, _ int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+	var desired modelv1.SwitchConfig
+	if err := proto.Unmarshal(plan.GetOpaque(), &desired); err != nil {
+		return nil, fmt.Errorf("sim: decode plan: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res := &modelv1.ApplyResult{}
+	wrote := false
+	for i, c := range plan.GetChanges() {
+		r := &modelv1.ChangeResult{ChangeIndex: int32(i), Ok: true}
+		if err := s.applyChange(c, &desired); err != nil {
+			r.Ok, r.Error = false, err.Error()
+		} else {
+			wrote = true
+		}
+		res.Results = append(res.Results, r)
+	}
+	if wrote {
+		s.applies++
+		s.log.Info("applied plan", "changes", len(plan.GetChanges()))
+	}
+	return res, nil
+}
+
+func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) error {
+	if c.GetPort() != 0 && s.protected[c.GetPort()] {
+		return fmt.Errorf("port %d is protected", c.GetPort())
+	}
+	cur := s.current
+	port := func() (*modelv1.PortConfig, *modelv1.PortConfig, error) {
+		if c.GetPort() < 1 || int(c.GetPort()) > s.ports {
+			return nil, nil, fmt.Errorf("port %d does not exist", c.GetPort())
+		}
+		var want *modelv1.PortConfig
+		for _, p := range desired.GetPorts() {
+			if p.GetIndex() == c.GetPort() {
+				want = p
+			}
+		}
+		if want == nil {
+			return nil, nil, fmt.Errorf("port %d is not in the desired config", c.GetPort())
+		}
+		return cur.Ports[c.GetPort()-1], want, nil
+	}
+	switch c.GetKind() {
+	case modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE:
+		id := c.GetVlan()
+		if id < 1 || id > vlanIDMax {
+			return fmt.Errorf("vlan id %d out of range", id)
+		}
+		if slices.ContainsFunc(cur.Vlans, func(v *modelv1.Vlan) bool { return v.GetId() == id }) {
+			return nil
+		}
+		if len(cur.Vlans) >= s.vlanMax {
+			return fmt.Errorf("vlan limit %d reached", s.vlanMax)
+		}
+		name := ""
+		for _, v := range desired.GetVlans() {
+			if v.GetId() == id {
+				name = v.GetName()
+			}
+		}
+		cur.Vlans = append(cur.Vlans, &modelv1.Vlan{Id: id, Name: name})
+		slices.SortFunc(cur.Vlans, func(a, b *modelv1.Vlan) int { return int(a.GetId() - b.GetId()) })
+	case modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE:
+		if c.GetVlan() == 1 {
+			return errors.New("vlan 1 cannot be deleted")
+		}
+		cur.Vlans = slices.DeleteFunc(cur.Vlans, func(v *modelv1.Vlan) bool { return v.GetId() == c.GetVlan() })
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_PVID:
+		have, want, err := port()
+		if err != nil {
+			return err
+		}
+		have.Pvid = want.Pvid
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP:
+		have, want, err := port()
+		if err != nil {
+			return err
+		}
+		have.Untagged = slices.Clone(want.Untagged)
+		have.Tagged = slices.Clone(want.Tagged)
+		have.TagAll = want.TagAll
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE:
+		have, want, err := port()
+		if err != nil {
+			return err
+		}
+		have.Enabled = want.Enabled
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_SPEED:
+		have, want, err := port()
+		if err != nil {
+			return err
+		}
+		have.SpeedMbps, have.FullDuplex = want.SpeedMbps, want.FullDuplex
+		if want.SpeedMbps != nil && want.GetSpeedMbps() > 0 {
+			s.pstate[c.GetPort()-1].speed = want.GetSpeedMbps()
+		}
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_NAME:
+		have, want, err := port()
+		if err != nil {
+			return err
+		}
+		have.Name = want.Name
+	case modelv1.ChangeKind_CHANGE_KIND_MIRROR:
+		cur.Mirror = proto.Clone(desired.GetMirror()).(*modelv1.Mirror)
+	case modelv1.ChangeKind_CHANGE_KIND_LAG:
+		cur.Lags = nil
+		for _, l := range desired.GetLags() {
+			cur.Lags = append(cur.Lags, proto.Clone(l).(*modelv1.Lag))
+		}
+	default:
+		return fmt.Errorf("unsupported change kind %s", c.GetKind())
+	}
+	return nil
+}
+
+// PlanSystem implements driver.SystemFacet. It does not write.
+func (s *Sim) PlanSystem(_ context.Context, _ int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
+	if desired == nil {
+		return &modelv1.SystemPlan{}, nil
+	}
+	s.mu.Lock()
+	changes := diff.System(s.system, desired)
+	s.mu.Unlock()
+	opaque, err := proto.Marshal(desired)
+	if err != nil {
+		return nil, fmt.Errorf("sim: encode plan: %w", err)
+	}
+	return &modelv1.SystemPlan{Changes: changes, Opaque: opaque}, nil
+}
+
+// ApplySystem implements driver.SystemFacet. It is idempotent.
+func (s *Sim) ApplySystem(_ context.Context, _ int32, plan *modelv1.SystemPlan) (*modelv1.ApplyResult, error) {
+	var desired modelv1.SystemConfig
+	if err := proto.Unmarshal(plan.GetOpaque(), &desired); err != nil {
+		return nil, fmt.Errorf("sim: decode plan: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res := &modelv1.ApplyResult{}
+	for i, c := range plan.GetChanges() {
+		r := &modelv1.ChangeResult{ChangeIndex: int32(i), Ok: true}
+		switch c.GetKind() {
+		case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN:
+			if desired.GetMgmtVlan() < 1 || desired.GetMgmtVlan() > vlanIDMax {
+				r.Ok, r.Error = false, fmt.Sprintf("management vlan %d out of range", desired.GetMgmtVlan())
+				break
+			}
+			s.system.MgmtVlan = desired.GetMgmtVlan()
+		case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_OTHER:
+			s.system.NtpServers = slices.Clone(desired.GetNtpServers())
+			s.system.Timezone = desired.GetTimezone()
+			s.system.SyslogHosts = slices.Clone(desired.GetSyslogHosts())
+		default:
+			r.Ok, r.Error = false, fmt.Sprintf("unsupported change kind %s", c.GetKind())
+		}
+		res.Results = append(res.Results, r)
+	}
+	if len(plan.GetChanges()) > 0 {
+		s.applies++
+	}
+	return res, nil
+}
+
+var (
+	_ driver.Target      = (*Sim)(nil)
+	_ driver.SwitchFacet = (*Sim)(nil)
+	_ driver.SystemFacet = (*Sim)(nil)
+)

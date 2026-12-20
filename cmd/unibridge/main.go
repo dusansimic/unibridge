@@ -32,7 +32,7 @@ Usage:
   unibridge db migrate --config FILE
   unibridge driver list
   unibridge driver serve
-  unibridge dev fake-controller
+  unibridge dev fake-controller [--listen ADDR] [--scenario demo|none|FILE] [--interval DURATION]
   unibridge version
 `
 
@@ -77,7 +77,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout io.Wri
 		})
 	case "dev":
 		return sub(rest, map[string]func([]string) error{
-			"fake-controller": func([]string) error { return errors.New("dev fake-controller: not implemented yet") },
+			"fake-controller": func(a []string) error { return cmdDevFakeController(ctx, a) },
 		})
 	case "version", "--version":
 		_, _ = fmt.Fprintf(stdout, "unibridge %s (commit %s, %s/%s, %s)\n", version, commit, runtime.GOOS, runtime.GOARCH, runtime.Version())

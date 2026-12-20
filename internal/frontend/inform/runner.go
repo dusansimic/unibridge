@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package inform
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"oddparts.dev/unifi-emu/inform"
+)
+
+// Event kinds the runner reports. They have the same values as the core event kinds.
+const (
+	EventInformState  = "inform.state"
+	EventAdopted      = "adopted"
+	EventForgotten    = "forgotten"
+	EventCfgPending   = "cfg.pending"
+	EventCmdLocate    = "cmd.locate"
+	EventCmdReboot    = "cmd.reboot"
+	EventUpgradeFaked = "upgrade.faked"
+	EventError        = "error"
+)
+
+// DefaultInterval is the inform interval until the controller sets another one.
+const DefaultInterval = 10 * time.Second
+
+// DefaultTimeout bounds one inform round trip.
+const DefaultTimeout = 30 * time.Second
+
+// State is the adoption state of the inform session.
+type State int
+
+// State values.
+const (
+	StateDefault   State = iota // pending adoption
+	StateAdopting               // key received, first adopted inform not answered yet
+	StateConnected              // adopted and the controller answers
+)
+
+func (s State) String() string {
+	switch s {
+	case StateDefault:
+		return "default"
+	case StateAdopting:
+		return "adopting"
+	case StateConnected:
+		return "connected"
+	}
+	return "unknown"
+}
+
+// Options configures a Runner.
+type Options struct {
+	Descriptor inform.Descriptor
+	InformURL  string
+	// Fill adds the device's fields to each inform payload. It runs with the session
+	// lock held: it must read cached data only and must not do I/O.
+	Fill func(m map[string]any, now time.Time)
+	// Resume is the saved session state, or nil.
+	Resume *inform.SessionState
+	// OnChange saves a changed session state.
+	OnChange func(inform.SessionState) error
+
+	// Hooks. All are optional and run on the runner goroutine (or the caller of
+	// MarkApplied for OnChange), so they must not block for long.
+	OnEvent      func(kind, message string, data map[string]any)
+	OnCfgPending func(cfgversion string)
+	OnState      func(State)
+	OnInform     func(at time.Time) // a round trip finished with an HTTP 200 reply
+
+	HTTPClient *http.Client // default: a client with DefaultTimeout
+	Interval   time.Duration
+	Now        func() time.Time
+	Logger     *slog.Logger
+}
+
+// Runner drives one inform session: it sends informs and applies the replies.
+type Runner struct {
+	o    Options
+	sess *inform.Session
+	log  *slog.Logger
+
+	paused atomic.Bool
+	kick   chan struct{}
+	done   chan struct{}
+
+	mu         sync.Mutex
+	state      State
+	interval   time.Duration
+	lastInform time.Time
+	lastErr    string
+	failStreak int
+}
+
+// NewRunner creates the session and the runner. Call Run to start informing.
+func NewRunner(o Options) *Runner {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.HTTPClient == nil {
+		o.HTTPClient = &http.Client{Timeout: DefaultTimeout}
+	}
+	if o.Interval <= 0 {
+		o.Interval = DefaultInterval
+	}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	r := &Runner{
+		o:        o,
+		log:      o.Logger.With("mac", o.Descriptor.MAC),
+		kick:     make(chan struct{}, 1),
+		done:     make(chan struct{}),
+		interval: o.Interval,
+	}
+	so := inform.SessionOptions{
+		Resume:          o.Resume,
+		OnChange:        o.OnChange,
+		DeferCfgVersion: true,
+	}
+	if o.Fill != nil {
+		so.Payload = inform.PayloadFunc(func(m map[string]any, now time.Time, _ inform.SessionState) { o.Fill(m, now) })
+	}
+	r.sess = inform.NewSessionWith(o.Descriptor, o.InformURL, o.Now(), so)
+	if r.sess.Adopted() {
+		r.state = StateAdopting // a resumed session is connected after the first answered inform
+	}
+	return r
+}
+
+// Run informs until ctx ends. It returns after the last in-flight request ended.
+func (r *Runner) Run(ctx context.Context) {
+	defer close(r.done)
+	for {
+		if r.paused.Load() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-r.kick:
+				continue
+			}
+		}
+		r.informOnce(ctx)
+		r.mu.Lock()
+		interval := r.interval
+		r.mu.Unlock()
+		t := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-r.kick:
+			t.Stop()
+		case <-t.C:
+		}
+	}
+}
+
+// Done is closed when Run has returned.
+func (r *Runner) Done() <-chan struct{} { return r.done }
+
+// Kick makes the runner send an inform now instead of waiting for the interval.
+func (r *Runner) Kick() {
+	select {
+	case r.kick <- struct{}{}:
+	default:
+	}
+}
+
+// Pause stops informing until Resume. An inform in flight still completes.
+func (r *Runner) Pause() { r.paused.Store(true) }
+
+// Resume continues informing at once.
+func (r *Runner) Resume() {
+	r.paused.Store(false)
+	r.Kick()
+}
+
+// Paused reports whether informing is paused.
+func (r *Runner) Paused() bool { return r.paused.Load() }
+
+// State returns the adoption state.
+func (r *Runner) State() State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.state
+}
+
+// LastInform returns the time of the last inform that got an HTTP 200 reply.
+func (r *Runner) LastInform() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastInform
+}
+
+// LastError returns the last transport or protocol error, "" after a good round trip.
+func (r *Runner) LastError() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastErr
+}
+
+// Interval returns the current inform interval.
+func (r *Runner) Interval() time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.interval
+}
+
+// Adopted reports whether the session holds an adoption.
+func (r *Runner) Adopted() bool { return r.sess.Adopted() }
+
+// InformURL returns the URL the session informs now.
+func (r *Runner) InformURL() string { return r.sess.InformURL() }
+
+// SessionState returns a copy of the session state.
+func (r *Runner) SessionState() inform.SessionState { return r.sess.State() }
+
+// Pending returns the config push that waits for MarkApplied.
+func (r *Runner) Pending() (cfgversion, systemCfg string, ok bool) { return r.sess.Pending() }
+
+// MarkApplied reports the pending push as live; the next inform carries its cfgversion.
+func (r *Runner) MarkApplied(cfgversion string) error {
+	if err := r.sess.MarkApplied(cfgversion); err != nil {
+		return fmt.Errorf("inform: save session state: %w", err)
+	}
+	return nil
+}
+
+func (r *Runner) setState(s State) {
+	r.mu.Lock()
+	changed := r.state != s
+	r.state = s
+	r.mu.Unlock()
+	if !changed {
+		return
+	}
+	if r.o.OnState != nil {
+		r.o.OnState(s)
+	}
+	r.event(EventInformState, "inform state "+s.String(), map[string]any{"state": s.String()})
+}
+
+func (r *Runner) event(kind, msg string, data map[string]any) {
+	if r.o.OnEvent != nil {
+		r.o.OnEvent(kind, msg, data)
+	}
+}
+
+func (r *Runner) fail(err error) {
+	r.mu.Lock()
+	r.failStreak++
+	first := r.failStreak == 1
+	r.lastErr = err.Error()
+	r.mu.Unlock()
+	r.log.Warn("inform failed", "error", err)
+	if first {
+		r.event(EventError, "inform failed: "+err.Error(), nil)
+	}
+}
+
+func (r *Runner) informOnce(ctx context.Context) {
+	if r.paused.Load() {
+		return
+	}
+	now := r.o.Now()
+	enc, err := r.sess.EncodeInform(now)
+	url, key := r.sess.InformURL(), r.sess.AuthKey()
+	wasAdopted := r.sess.Adopted()
+	if err != nil {
+		r.fail(fmt.Errorf("encode inform: %w", err))
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(enc))
+	if err != nil {
+		r.fail(fmt.Errorf("build request: %w", err))
+		return
+	}
+	req.Header.Set("Content-Type", "application/x-binary")
+	req.Header.Set("User-Agent", "AirControl Agent v1.0")
+	resp, err := r.o.HTTPClient.Do(req)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.fail(fmt.Errorf("POST %s: %w", url, err))
+		}
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		r.fail(fmt.Errorf("read reply: %w", err))
+		return
+	}
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		// Nothing queued: the normal answer to a device that is not adopted.
+		r.good(now, false)
+		return
+	case resp.StatusCode != http.StatusOK:
+		r.fail(fmt.Errorf("controller answered %s", resp.Status))
+		return
+	}
+	r.good(now, true)
+	if wasAdopted && r.State() == StateAdopting {
+		r.setState(StateConnected)
+	}
+	if len(body) == 0 {
+		return
+	}
+	pkt, err := inform.Decode(body, key)
+	if err != nil {
+		r.fail(fmt.Errorf("decode reply: %w", err))
+		return
+	}
+	r.handle(r.sess.Apply(r.o.Now(), pkt.Payload))
+}
+
+// good records a finished round trip. ok is false for a 404.
+func (r *Runner) good(at time.Time, ok bool) {
+	r.mu.Lock()
+	r.failStreak, r.lastErr = 0, ""
+	if ok {
+		r.lastInform = at
+	}
+	r.mu.Unlock()
+	if ok && r.o.OnInform != nil {
+		r.o.OnInform(at)
+	}
+}
+
+func (r *Runner) handle(effects []inform.Effect) {
+	kick := false
+	for _, e := range effects {
+		switch e.Kind {
+		case inform.EffectAdoptingViaSetAdopt, inform.EffectAdoptingViaMgmtCfg:
+			r.setState(StateAdopting)
+			r.event(EventAdopted, "adoption accepted by the controller", nil)
+			kick = true
+		case inform.EffectFactoryReset:
+			r.setState(StateDefault)
+			r.event(EventForgotten, "forgotten by the controller, back to pending adoption", nil)
+			kick = true
+		case inform.EffectRebooted:
+			r.event(EventCmdReboot, "reboot requested by the controller (emulated, the device is not restarted)", nil)
+			kick = true
+		case inform.EffectUpgraded:
+			r.event(EventUpgradeFaked, "firmware upgrade accepted without flashing: "+e.Text, map[string]any{"version": e.Text})
+			kick = true
+		case inform.EffectLocate:
+			r.event(EventCmdLocate, "locate "+e.Text, map[string]any{"state": e.Text})
+			kick = true
+		case inform.EffectInterval:
+			if e.Interval > 0 {
+				r.mu.Lock()
+				r.interval = e.Interval
+				r.mu.Unlock()
+			}
+		case inform.EffectCfgPending:
+			r.event(EventCfgPending, "config push received, cfgversion "+e.Text, map[string]any{"cfgversion": e.Text})
+			if r.o.OnCfgPending != nil {
+				r.o.OnCfgPending(e.Text)
+			}
+		case inform.EffectDecodeError:
+			r.event(EventError, "undecodable reply: "+e.Text, nil)
+		case inform.EffectStateSaveFailed:
+			r.event(EventError, "saving session state failed: "+e.Text, nil)
+		case inform.EffectUnknownCmd, inform.EffectUnknownType:
+			r.log.Warn("ignored controller request", "kind", e.Kind, "text", e.Text)
+		default:
+			r.log.Debug("ignored effect", "kind", e.Kind, "text", e.Text)
+		}
+	}
+	if kick {
+		r.Kick()
+	}
+}

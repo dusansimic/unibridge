@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package sim
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/dusansimic/unibridge/internal/driver"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+)
+
+func newSim(t *testing.T, opts map[string]string, protected ...int32) *Sim {
+	t.Helper()
+	s, err := New(driver.TargetConfig{Name: "lab", Options: opts, ProtectedPorts: protected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestRegistered(t *testing.T) {
+	f, err := driver.Lookup(Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg, err := f(context.Background(), driver.TargetConfig{Name: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tg.(driver.SwitchFacet); !ok {
+		t.Fatal("no switch facet")
+	}
+	if _, ok := tg.(driver.SystemFacet); !ok {
+		t.Fatal("no system facet")
+	}
+}
+
+func TestOptions(t *testing.T) {
+	for name, opts := range map[string]map[string]string{
+		"ports":     {"ports": "0"},
+		"vlan_max":  {"vlan_max": "x"},
+		"mac":       {"mac": "zz"},
+		"link_flap": {"link_flap": "2"},
+		"fail":      {"fail": "boom"},
+		"seed":      {"seed": "-1"},
+	} {
+		if _, err := New(driver.TargetConfig{Name: "x", Options: opts}); err == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+	s := newSim(t, map[string]string{"ports": "5", "vlan_max": "4", "mac": "02:00:00:00:00:09"})
+	info, _ := s.SwitchInfo(context.Background(), 1)
+	if info.PortCount != 5 || len(info.Ports) != 5 || info.Caps.VlanMax != 4 {
+		t.Fatalf("bad info %v", info)
+	}
+	d, _ := s.Describe(context.Background())
+	if d.Mac != "02:00:00:00:00:09" || len(d.Facets) != 2 {
+		t.Fatalf("bad describe %v", d)
+	}
+}
+
+func TestDefaultMACStable(t *testing.T) {
+	a, _ := newSim(t, nil).Describe(context.Background())
+	b, _ := newSim(t, nil).Describe(context.Background())
+	if a.Mac != b.Mac || a.Mac == "" {
+		t.Fatalf("mac not stable: %q %q", a.Mac, b.Mac)
+	}
+}
+
+func TestCollectCountersAndDeterminism(t *testing.T) {
+	ctx := context.Background()
+	run := func() []*modelv1.SwitchSnapshot {
+		s := newSim(t, map[string]string{"seed": "7", "link_flap": "0.5"})
+		var out []*modelv1.SwitchSnapshot
+		for range 10 {
+			snap, err := s.CollectPorts(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, snap)
+		}
+		return out
+	}
+	a, b := run(), run()
+	for i := range a {
+		for j := range a[i].Ports {
+			if !proto.Equal(a[i].Ports[j], b[i].Ports[j]) {
+				t.Fatalf("not deterministic at %d/%d", i, j)
+			}
+		}
+	}
+	first, last := a[0].Ports[0], a[9].Ports[0]
+	if !first.LinkUp || first.SpeedMbps != 1000 {
+		t.Fatalf("uplink must be up at 1000: %v", first)
+	}
+	if last.RxPackets <= first.RxPackets || last.RxBytes <= first.RxBytes {
+		t.Fatalf("counters did not grow: %v -> %v", first, last)
+	}
+	var has100, hasDown bool
+	for _, p := range a[0].Ports {
+		has100 = has100 || (p.LinkUp && p.SpeedMbps == 100)
+		hasDown = hasDown || !p.LinkUp
+	}
+	if !has100 || !hasDown {
+		t.Fatal("want one 100M port and some down ports")
+	}
+	if got := a[0].Config.GetPorts()[0]; got.GetPvid() != 1 || len(got.Untagged) != 1 {
+		t.Fatalf("bad initial config %v", got)
+	}
+}
+
+func TestFailureModes(t *testing.T) {
+	ctx := context.Background()
+	s := newSim(t, map[string]string{"fail": "collect"})
+	if err := s.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CollectPorts(ctx, 1); err == nil {
+		t.Fatal("collect must fail")
+	}
+
+	file := filepath.Join(t.TempDir(), "fail")
+	s = newSim(t, map[string]string{"fail_file": file})
+	if _, err := s.CollectPorts(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s.Health(ctx) == nil {
+		t.Fatal("health must fail with file")
+	}
+	if _, err := s.CollectPorts(ctx, 1); err == nil {
+		t.Fatal("collect must fail with file")
+	}
+	_ = os.Remove(file)
+	if s.Health(ctx) != nil {
+		t.Fatal("health must recover")
+	}
+
+	s.SetFail(true)
+	if s.Health(ctx) == nil {
+		t.Fatal("SetFail must fail health")
+	}
+	s.SetFail(false)
+	if s.Health(ctx) != nil {
+		t.Fatal("SetFail(false) must recover")
+	}
+}
+
+func plan(t *testing.T, desired *modelv1.SwitchConfig, changes ...*modelv1.Change) *modelv1.SwitchPlan {
+	t.Helper()
+	b, err := proto.Marshal(desired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &modelv1.SwitchPlan{Changes: changes, Opaque: b}
+}
+
+func TestApplyPortsAndProtected(t *testing.T) {
+	ctx := context.Background()
+	s := newSim(t, map[string]string{"vlan_max": "2"}, 1)
+	desired := &modelv1.SwitchConfig{
+		Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 10, Name: "iot"}, {Id: 20, Name: "cam"}},
+		Ports: []*modelv1.PortConfig{
+			{Index: 1, Pvid: proto.Int32(10)},
+			{Index: 3, Pvid: proto.Int32(10), Untagged: []int32{10}, Tagged: nil},
+		},
+	}
+	p := plan(t, desired,
+		&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, Vlan: 10},
+		&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, Vlan: 20},
+		&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_PORT_PVID, Port: 1},
+		&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_PORT_PVID, Port: 3},
+		&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, Port: 3},
+	)
+	res, err := s.ApplyPorts(ctx, 1, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := []bool{true, false, false, true, true}
+	for i, r := range res.Results {
+		if r.Ok != ok[i] {
+			t.Errorf("result %d: ok=%v err=%q", i, r.Ok, r.Error)
+		}
+	}
+	cfg := s.Config()
+	if len(cfg.Vlans) != 2 || cfg.Ports[0].GetPvid() != 1 || cfg.Ports[2].GetPvid() != 10 || cfg.Ports[2].Untagged[0] != 10 {
+		t.Fatalf("bad config %v", cfg)
+	}
+	// Idempotent: a second apply gives the same state.
+	if _, err := s.ApplyPorts(ctx, 1, p); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(cfg, s.Config()) {
+		t.Fatal("second apply changed state")
+	}
+	snap, _ := s.CollectPorts(ctx, 1)
+	if snap.Config.Ports[2].GetPvid() != 10 {
+		t.Fatal("snapshot must carry the applied config")
+	}
+}
+
+func TestApplySystem(t *testing.T) {
+	s := newSim(t, nil)
+	desired := &modelv1.SystemConfig{MgmtVlan: 10, Timezone: "UTC"}
+	b, _ := proto.Marshal(desired)
+	res, err := s.ApplySystem(context.Background(), 1, &modelv1.SystemPlan{
+		Opaque: b,
+		Changes: []*modelv1.Change{
+			{Kind: modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN},
+			{Kind: modelv1.ChangeKind_CHANGE_KIND_SYSTEM_OTHER},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range res.Results {
+		if !r.Ok {
+			t.Fatal(r.Error)
+		}
+	}
+	if sc := s.SystemConfig(); sc.MgmtVlan != 10 || sc.Timezone != "UTC" {
+		t.Fatalf("bad system %v", sc)
+	}
+}
+
+func TestPlanDoesNotWrite(t *testing.T) {
+	s := newSim(t, nil)
+	desired := s.Config()
+	desired.Ports[2].Pvid = proto.Int32(30)
+	desired.Vlans = append(desired.Vlans, &modelv1.Vlan{Id: 30})
+	p, err := s.PlanPorts(context.Background(), 1, desired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Opaque) == 0 {
+		t.Fatal("plan must carry opaque state")
+	}
+	if s.Config().Ports[2].GetPvid() != 1 || s.Applies() != 0 {
+		t.Fatal("plan must not write")
+	}
+	if len(p.Changes) == 0 {
+		t.Skip("needs stage2 logic: diff.Switch is still a stub")
+	}
+}

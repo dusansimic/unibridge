@@ -66,6 +66,12 @@ const (
 	PlanAutoApplied PlanStatus = "auto_applied"
 )
 
+// CommitError is a rejected or failed system_cfg key, reported to the controller in commit_errors.
+type CommitError struct {
+	Key     string
+	Message string
+}
+
 // Plan records a computed change set for a config push.
 type Plan struct {
 	ID              int64
@@ -79,6 +85,7 @@ type Plan struct {
 	DecidedBy       string
 	DecidedAt       time.Time // zero when undecided
 	Result          *modelv1.ApplyResult
+	CommitErrors    []CommitError
 }
 
 // PlanFilter selects plans. Zero values match everything. Limit 0 means 100.
@@ -147,6 +154,8 @@ type PlanStore interface {
 	GetPlan(ctx context.Context, id int64) (Plan, error)
 	ListPlans(ctx context.Context, f PlanFilter) ([]Plan, error)
 	SetPlanStatus(ctx context.Context, id int64, status PlanStatus, decidedBy string, result *modelv1.ApplyResult) error
+	// SetPlanCommitErrors replaces the commit errors of a plan.
+	SetPlanCommitErrors(ctx context.Context, id int64, errs []CommitError) error
 	// SupersedeHeld marks all held plans of a unit as superseded and returns their count.
 	SupersedeHeld(ctx context.Context, unitID string) (int64, error)
 }

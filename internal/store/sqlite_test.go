@@ -242,6 +242,30 @@ func TestPlans(t *testing.T) {
 	}
 }
 
+func TestPlanCommitErrors(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	_ = s.UpsertUnit(ctx, Unit{ID: "lab/1", Target: "lab", Index: 1, MAC: "m", Serial: "s", Model: "US8"})
+	want := []CommitError{{Key: "switch.port.1.pvid", Message: "port 1 is protected"}}
+	p, err := s.CreatePlan(ctx, Plan{UnitID: "lab/1", CfgVersion: "v", Status: PlanHeld, CommitErrors: want})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.CommitErrors) != 1 || p.CommitErrors[0] != want[0] {
+		t.Fatalf("commit errors lost: %+v", p.CommitErrors)
+	}
+	if err := s.SetPlanCommitErrors(ctx, p.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetPlan(ctx, p.ID)
+	if len(got.CommitErrors) != 0 {
+		t.Fatalf("commit errors not cleared: %+v", got.CommitErrors)
+	}
+	if err := s.SetPlanCommitErrors(ctx, 999, want); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+}
+
 func TestEvents(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)

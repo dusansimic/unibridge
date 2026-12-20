@@ -441,11 +441,34 @@ func toPlan(r sqlitedb.Plan) (Plan, error) {
 			return Plan{}, fmt.Errorf("store: decode plan result: %w", err)
 		}
 	}
+	var commitErrs []CommitError
+	if err := json.Unmarshal([]byte(r.CommitErrors), &commitErrs); err != nil {
+		return Plan{}, fmt.Errorf("store: decode commit errors: %w", err)
+	}
 	return Plan{
 		ID: r.ID, UnitID: r.UnitID, CfgVersion: r.Cfgversion, SystemCfgSHA256: r.SystemCfgSha256,
 		Changes: changes, GateReasons: reasons, Status: PlanStatus(r.Status), CreatedAt: fromMs(r.CreatedAt),
-		DecidedBy: r.DecidedBy, DecidedAt: fromNullMs(r.DecidedAt), Result: result,
+		DecidedBy: r.DecidedBy, DecidedAt: fromNullMs(r.DecidedAt), Result: result, CommitErrors: commitErrs,
 	}, nil
+}
+
+func marshalCommitErrors(errs []CommitError) (string, error) {
+	if errs == nil {
+		errs = []CommitError{}
+	}
+	b, err := json.Marshal(errs)
+	return string(b), err
+}
+
+func (s *SQLite) SetPlanCommitErrors(ctx context.Context, id int64, errs []CommitError) error {
+	v, err := marshalCommitErrors(errs)
+	if err != nil {
+		return fmt.Errorf("store: encode commit errors: %w", err)
+	}
+	if err := needRows(s.wq.SetPlanCommitErrors(ctx, sqlitedb.SetPlanCommitErrorsParams{CommitErrors: v, ID: id})); err != nil {
+		return fmt.Errorf("store: set plan commit errors: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLite) CreatePlan(ctx context.Context, p Plan) (Plan, error) {
@@ -465,6 +488,10 @@ func (s *SQLite) CreatePlan(ctx context.Context, p Plan) (Plan, error) {
 	if err != nil {
 		return Plan{}, fmt.Errorf("store: encode plan result: %w", err)
 	}
+	ce, err := marshalCommitErrors(p.CommitErrors)
+	if err != nil {
+		return Plan{}, fmt.Errorf("store: encode commit errors: %w", err)
+	}
 	created := p.CreatedAt
 	if created.IsZero() {
 		created = time.Now()
@@ -472,7 +499,7 @@ func (s *SQLite) CreatePlan(ctx context.Context, p Plan) (Plan, error) {
 	r, err := s.wq.CreatePlan(ctx, sqlitedb.CreatePlanParams{
 		UnitID: p.UnitID, Cfgversion: p.CfgVersion, SystemCfgSha256: p.SystemCfgSHA256, Changes: changes,
 		GateReasons: string(rb), Status: string(p.Status), CreatedAt: ms(created), DecidedBy: p.DecidedBy,
-		DecidedAt: nullMs(p.DecidedAt), Result: result,
+		DecidedAt: nullMs(p.DecidedAt), Result: result, CommitErrors: ce,
 	})
 	if err != nil {
 		return Plan{}, fmt.Errorf("store: create plan: %w", mapErr(err))

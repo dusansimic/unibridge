@@ -12,9 +12,9 @@ import (
 
 const createPlan = `-- name: CreatePlan :one
 
-INSERT INTO plans (unit_id, cfgversion, system_cfg_sha256, changes, gate_reasons, status, created_at, decided_by, decided_at, result)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, unit_id, cfgversion, system_cfg_sha256, changes, gate_reasons, status, created_at, decided_by, decided_at, result
+INSERT INTO plans (unit_id, cfgversion, system_cfg_sha256, changes, gate_reasons, status, created_at, decided_by, decided_at, result, commit_errors)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, unit_id, cfgversion, system_cfg_sha256, changes, gate_reasons, status, created_at, decided_by, decided_at, result, commit_errors
 `
 
 type CreatePlanParams struct {
@@ -28,6 +28,7 @@ type CreatePlanParams struct {
 	DecidedBy       string
 	DecidedAt       sql.NullInt64
 	Result          string
+	CommitErrors    string
 }
 
 // SPDX-License-Identifier: BSD-2-Clause
@@ -43,6 +44,7 @@ func (q *Queries) CreatePlan(ctx context.Context, arg CreatePlanParams) (Plan, e
 		arg.DecidedBy,
 		arg.DecidedAt,
 		arg.Result,
+		arg.CommitErrors,
 	)
 	var i Plan
 	err := row.Scan(
@@ -57,12 +59,13 @@ func (q *Queries) CreatePlan(ctx context.Context, arg CreatePlanParams) (Plan, e
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.Result,
+		&i.CommitErrors,
 	)
 	return i, err
 }
 
 const getPlan = `-- name: GetPlan :one
-SELECT id, unit_id, cfgversion, system_cfg_sha256, changes, gate_reasons, status, created_at, decided_by, decided_at, result FROM plans WHERE id = ?
+SELECT id, unit_id, cfgversion, system_cfg_sha256, changes, gate_reasons, status, created_at, decided_by, decided_at, result, commit_errors FROM plans WHERE id = ?
 `
 
 func (q *Queries) GetPlan(ctx context.Context, id int64) (Plan, error) {
@@ -80,12 +83,13 @@ func (q *Queries) GetPlan(ctx context.Context, id int64) (Plan, error) {
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.Result,
+		&i.CommitErrors,
 	)
 	return i, err
 }
 
 const listPlans = `-- name: ListPlans :many
-SELECT id, unit_id, cfgversion, system_cfg_sha256, changes, gate_reasons, status, created_at, decided_by, decided_at, result FROM plans
+SELECT id, unit_id, cfgversion, system_cfg_sha256, changes, gate_reasons, status, created_at, decided_by, decided_at, result, commit_errors FROM plans
 WHERE (CAST(?1 AS TEXT) = '' OR status = ?1)
   AND (CAST(?2 AS TEXT) = '' OR unit_id = ?2)
 ORDER BY id DESC
@@ -119,6 +123,7 @@ func (q *Queries) ListPlans(ctx context.Context, arg ListPlansParams) ([]Plan, e
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.Result,
+			&i.CommitErrors,
 		); err != nil {
 			return nil, err
 		}
@@ -131,6 +136,23 @@ func (q *Queries) ListPlans(ctx context.Context, arg ListPlansParams) ([]Plan, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const setPlanCommitErrors = `-- name: SetPlanCommitErrors :execrows
+UPDATE plans SET commit_errors = ? WHERE id = ?
+`
+
+type SetPlanCommitErrorsParams struct {
+	CommitErrors string
+	ID           int64
+}
+
+func (q *Queries) SetPlanCommitErrors(ctx context.Context, arg SetPlanCommitErrorsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setPlanCommitErrors, arg.CommitErrors, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setPlanStatus = `-- name: SetPlanStatus :execrows

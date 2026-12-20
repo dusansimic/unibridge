@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/dusansimic/unibridge/internal/class"
+	"github.com/dusansimic/unibridge/internal/gate"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/store"
+)
+
+// planSet is the driver plans for one config push. Result indexes refer to changes:
+// the switch changes first, then the system changes.
+type planSet struct {
+	sw      *modelv1.SwitchPlan
+	sys     *modelv1.SystemPlan
+	changes []*modelv1.Change
+	mgmt    int32 // the management VLAN the push sets, 0 when it sets none
+}
+
+// heldPlan is a plan that waits for approval. It lives in memory next to its database row.
+type heldPlan struct {
+	id       int64
+	cfgver   string
+	ps       *planSet
+	rejected []class.CommitError
+}
+
+// planned is the result of planning a push.
+type planned struct {
+	ps        *planSet
+	rejected  []class.CommitError
+	unhandled []string
+}
+
+// parseError means the whole push could not be parsed.
+type parseError struct{ err error }
+
+func (e *parseError) Error() string { return "parse system_cfg: " + e.err.Error() }
+func (e *parseError) Unwrap() error { return e.err }
+
+func (u *unitRT) reconcileLoop(ctx context.Context) {
+	if _, _, ok := u.runner.Pending(); ok {
+		u.wakeUp() // a push that was pending when the process stopped
+	}
+	var retry <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-u.wake:
+		case <-retry:
+		}
+		if u.reconcile(ctx) {
+			retry = time.After(u.e.tun.retryDelay)
+		} else {
+			retry = nil
+		}
+	}
+}
+
+// plan parses raw and asks the drivers for plans. It does not write.
+func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
+	uc := *u.uc.Load()
+	parsed, err := class.ParseSystemCfg(raw, uc)
+	if err != nil {
+		return nil, &parseError{err}
+	}
+	out := &planned{ps: &planSet{}, rejected: slices.Clone(parsed.Rejected), unhandled: parsed.Unhandled}
+	pctx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
+	defer cancel()
+	if parsed.Switch != nil {
+		if u.sw == nil {
+			out.rejected = append(out.rejected, class.CommitError{Key: "switch", Message: "this target has no switch support"})
+		} else {
+			p, err := u.sw.PlanPorts(pctx, u.index, parsed.Switch)
+			if err != nil {
+				return nil, fmt.Errorf("plan ports: %w", err)
+			}
+			out.ps.sw = p
+		}
+	}
+	if parsed.System != nil {
+		if u.sys == nil {
+			out.rejected = append(out.rejected, class.CommitError{Key: "system", Message: "this target has no system support"})
+		} else {
+			p, err := u.sys.PlanSystem(pctx, u.index, parsed.System)
+			if err != nil {
+				return nil, fmt.Errorf("plan system: %w", err)
+			}
+			out.ps.sys = p
+			out.ps.mgmt = parsed.System.GetMgmtVlan()
+		}
+	}
+	out.ps.changes = append(slices.Clone(out.ps.sw.GetChanges()), out.ps.sys.GetChanges()...)
+	return out, nil
+}
+
+// reconcile handles the pending config push, if any. It returns true when it should be tried again later.
+func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
+	u.applyMu.Lock()
+	defer u.applyMu.Unlock()
+	ver, raw, ok := u.runner.Pending()
+	if !ok {
+		return false
+	}
+	pl, err := u.plan(ctx, raw)
+	if err != nil {
+		var pe *parseError
+		if errors.As(err, &pe) {
+			u.rejectWhole(ctx, ver, err)
+			return false
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+		u.e.log.Warn("planning failed, will retry", "unit", u.id, "error", err)
+		u.emit(EventError, "planning the config push failed: "+err.Error(), map[string]any{"cfgversion": ver})
+		return true
+	}
+	u.noteUnhandled(ctx, pl.unhandled)
+
+	ps := pl.ps
+	if len(ps.changes) == 0 {
+		u.supersedeHeld(ctx, "the newest push needs no changes")
+		u.setCommitErrors(pl.rejected)
+		u.markFirstPush()
+		if err := u.runner.MarkApplied(ver); err != nil {
+			u.e.log.Warn("mark applied failed", "unit", u.id, "error", err)
+		}
+		u.emit(EventPlanApplied, "config push needs no changes", map[string]any{"cfgversion": ver, "changes": 0})
+		u.runner.Kick()
+		return false
+	}
+
+	uc := *u.uc.Load()
+	u.mu.RLock()
+	first := !u.firstPush
+	u.mu.RUnlock()
+	dec := gate.Evaluate(u.gateCfg, gate.Input{Switch: ps.sw, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN})
+	reasons := make([]string, 0, len(dec.Reasons))
+	for _, r := range dec.Reasons {
+		reasons = append(reasons, string(r))
+	}
+	sum := sha256.Sum256([]byte(raw))
+	sha := hex.EncodeToString(sum[:])
+
+	if dec.Hold {
+		u.holdPlan(ctx, ver, sha, ps, pl.rejected, reasons)
+		return false
+	}
+	u.supersedeHeld(ctx, "a newer push replaced it")
+	res := u.execute(ctx, ps)
+	if err := u.conclude(ctx, ver, sha, ps, res, pl.rejected, nil, "auto", reasons); err != nil {
+		u.e.log.Warn("recording the applied plan failed", "unit", u.id, "error", err)
+	}
+	return false
+}
+
+// holdPlan stores a held plan. A held plan for the same push and changes is kept as it is.
+func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rejected []class.CommitError, reasons []string) {
+	if u.held != nil && u.held.cfgver == ver && sameChanges(u.held.ps.changes, ps.changes) {
+		u.held.ps, u.held.rejected = ps, rejected
+		return
+	}
+	// After a restart the memory is empty but the database may still hold the plan.
+	if u.held == nil {
+		if rows, err := u.e.st.ListPlans(ctx, store.PlanFilter{Status: store.PlanHeld, UnitID: u.id}); err == nil && len(rows) == 1 &&
+			rows[0].CfgVersion == ver && sameChanges(rows[0].Changes, ps.changes) {
+			u.held = &heldPlan{id: rows[0].ID, cfgver: ver, ps: ps, rejected: rejected}
+			u.setHeldID(rows[0].ID)
+			return
+		}
+	}
+	u.supersedeHeld(ctx, "a newer push replaced it")
+	p, err := u.e.st.CreatePlan(ctx, store.Plan{
+		UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: sha, Changes: ps.changes, GateReasons: reasons,
+		Status: store.PlanHeld, CommitErrors: toStoreErrors(rejected),
+	})
+	if err != nil {
+		u.e.log.Error("storing the held plan failed", "unit", u.id, "error", err)
+		u.emit(EventError, "storing the held plan failed: "+err.Error(), nil)
+		return
+	}
+	u.held = &heldPlan{id: p.ID, cfgver: ver, ps: ps, rejected: rejected}
+	u.setHeldID(p.ID)
+	u.emit(EventPlanHeld, fmt.Sprintf("config push held for approval (%d changes): %v", len(ps.changes), reasons),
+		map[string]any{"plan_id": p.ID, "cfgversion": ver, "changes": len(ps.changes), "reasons": reasons})
+}
+
+func (u *unitRT) setHeldID(id int64) {
+	u.mu.Lock()
+	u.heldPlanID = id
+	u.mu.Unlock()
+}
+
+// supersedeHeld marks held plans of the unit as superseded.
+func (u *unitRT) supersedeHeld(ctx context.Context, why string) {
+	had := u.held != nil
+	u.held = nil
+	u.setHeldID(0)
+	n, err := u.e.st.SupersedeHeld(ctx, u.id)
+	if err != nil {
+		u.e.log.Warn("supersede held plans failed", "unit", u.id, "error", err)
+		return
+	}
+	if n > 0 || had {
+		u.emit(EventPlanSuperseded, "held plan superseded: "+why, map[string]any{"count": n})
+	}
+}
+
+// approve applies a held plan on request of a user.
+func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
+	u.applyMu.Lock()
+	defer u.applyMu.Unlock()
+	u.mu.RLock()
+	r := u.runner
+	u.mu.RUnlock()
+	if r == nil {
+		return fmt.Errorf("core: unit %s is not ready (target not open yet)", u.id)
+	}
+	cur, err := u.e.st.GetPlan(ctx, p.ID)
+	if err != nil {
+		return fmt.Errorf("core: approve plan %d: %w", p.ID, err)
+	}
+	if cur.Status != store.PlanHeld {
+		return fmt.Errorf("core: plan %d is %s, not held: %w", p.ID, cur.Status, store.ErrConflict)
+	}
+	ver, raw, ok := r.Pending()
+	if !ok || ver != cur.CfgVersion {
+		return fmt.Errorf("%w: the controller has pushed another config since", ErrStalePlan)
+	}
+	h := u.held
+	if h == nil || h.id != cur.ID {
+		// The plan was loaded from the database after a restart: plan again and compare.
+		pl, err := u.plan(ctx, raw)
+		if err != nil {
+			return fmt.Errorf("core: plan again: %w", err)
+		}
+		if !sameChanges(pl.ps.changes, cur.Changes) {
+			return fmt.Errorf("%w: the device changed since the plan was made", ErrStalePlan)
+		}
+		h = &heldPlan{id: cur.ID, cfgver: ver, ps: pl.ps, rejected: pl.rejected}
+	}
+	res := u.execute(ctx, h.ps)
+	sum := sha256.Sum256([]byte(raw))
+	return u.conclude(ctx, ver, hex.EncodeToString(sum[:]), h.ps, res, h.rejected, &cur, user, nil)
+}
+
+// execute applies the plans to the device. A hard driver error fails every change of that plan.
+func (u *unitRT) execute(ctx context.Context, ps *planSet) *modelv1.ApplyResult {
+	actx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
+	defer cancel()
+	out := &modelv1.ApplyResult{}
+	add := func(r *modelv1.ApplyResult, err error, n, offset int) {
+		if err != nil {
+			for i := range n {
+				out.Results = append(out.Results, &modelv1.ChangeResult{ChangeIndex: int32(offset + i), Error: err.Error()})
+			}
+			return
+		}
+		for _, cr := range r.GetResults() {
+			out.Results = append(out.Results, &modelv1.ChangeResult{
+				ChangeIndex: cr.GetChangeIndex() + int32(offset), Ok: cr.GetOk(), Error: cr.GetError(),
+			})
+		}
+	}
+	nsw := len(ps.sw.GetChanges())
+	if nsw > 0 {
+		r, err := u.sw.ApplyPorts(actx, u.index, ps.sw)
+		add(r, err, nsw, 0)
+	}
+	if n := len(ps.sys.GetChanges()); n > 0 {
+		r, err := u.sys.ApplySystem(actx, u.index, ps.sys)
+		add(r, err, n, nsw)
+	}
+	return out
+}
+
+// conclude records the result of an applied plan and reports the push as done.
+// held is the stored plan being approved, nil for an automatic apply.
+func (u *unitRT) conclude(ctx context.Context, ver, sha string, ps *planSet, res *modelv1.ApplyResult,
+	rejected []class.CommitError, held *store.Plan, by string, reasons []string,
+) error {
+	errs := slices.Clone(rejected)
+	failed := 0
+	for _, cr := range res.GetResults() {
+		if cr.GetOk() {
+			continue
+		}
+		failed++
+		if i := int(cr.GetChangeIndex()); i >= 0 && i < len(ps.changes) {
+			errs = append(errs, class.CommitError{Key: u.changeKey(ps.changes[i]), Message: cr.GetError()})
+		}
+	}
+	status := store.PlanApplied
+	if held == nil {
+		status = store.PlanAutoApplied
+	}
+	if failed > 0 {
+		status = store.PlanFailed
+	}
+
+	var planID int64
+	var storeErr error
+	if held == nil {
+		p, err := u.e.st.CreatePlan(ctx, store.Plan{
+			UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: sha, Changes: ps.changes, GateReasons: reasons,
+			Status: status, DecidedBy: by, DecidedAt: u.e.tun.now(), Result: res, CommitErrors: toStoreErrors(errs),
+		})
+		planID, storeErr = p.ID, err
+	} else {
+		planID = held.ID
+		storeErr = u.e.st.SetPlanStatus(ctx, held.ID, status, by, res)
+		if storeErr == nil {
+			storeErr = u.e.st.SetPlanCommitErrors(ctx, held.ID, toStoreErrors(errs))
+		}
+	}
+
+	u.held = nil
+	u.setHeldID(0)
+	u.setCommitErrors(errs)
+	if failed == 0 {
+		u.markFirstPush()
+		if ps.mgmt > 0 && ps.sys != nil {
+			uc := *u.uc.Load()
+			uc.MgmtVLAN = ps.mgmt
+			u.uc.Store(&uc)
+		}
+	}
+	if err := u.runner.MarkApplied(ver); err != nil {
+		u.e.log.Warn("mark applied failed", "unit", u.id, "error", err)
+	}
+	data := map[string]any{"plan_id": planID, "cfgversion": ver, "changes": len(ps.changes), "failed": failed, "by": by}
+	if failed > 0 {
+		u.emit(EventPlanFailed, fmt.Sprintf("config push applied with %d failed changes", failed), data)
+	} else {
+		u.emit(EventPlanApplied, fmt.Sprintf("config push applied (%d changes) by %s", len(ps.changes), by), data)
+	}
+	u.collectSoon()
+	u.runner.Kick()
+	if storeErr != nil {
+		return fmt.Errorf("core: record plan %d: %w", planID, storeErr)
+	}
+	return nil
+}
+
+// rejectWhole answers a push that cannot be parsed: report it as a commit error and stop the resend.
+func (u *unitRT) rejectWhole(ctx context.Context, ver string, err error) {
+	u.e.log.Warn("config push rejected", "unit", u.id, "error", err)
+	u.supersedeHeld(ctx, "the newest push could not be parsed")
+	u.setCommitErrors([]class.CommitError{{Key: "system_cfg", Message: err.Error()}})
+	if merr := u.runner.MarkApplied(ver); merr != nil {
+		u.e.log.Warn("mark applied failed", "unit", u.id, "error", merr)
+	}
+	u.emit(EventError, "config push rejected: "+err.Error(), map[string]any{"cfgversion": ver})
+	u.runner.Kick()
+}
+
+func (u *unitRT) markFirstPush() {
+	u.mu.Lock()
+	changed := !u.firstPush
+	u.firstPush = true
+	u.mu.Unlock()
+	if changed {
+		u.persistRuntime()
+	}
+}
+
+func (u *unitRT) setCommitErrors(errs []class.CommitError) {
+	if len(errs) == 0 {
+		u.commit.Store(nil)
+		return
+	}
+	u.commit.Store(&errs)
+}
+
+// noteUnhandled counts keys no class module handles and reports each key once.
+func (u *unitRT) noteUnhandled(ctx context.Context, keys []string) {
+	for _, k := range keys {
+		if err := u.e.st.TouchUnhandledKey(ctx, u.id, k, u.e.tun.now()); err != nil {
+			u.e.log.Warn("saving an unhandled key failed", "unit", u.id, "error", err)
+		}
+		if !u.unhandledSeen[k] {
+			u.unhandledSeen[k] = true
+			u.emit(EventUnhandledKey, "system_cfg key not handled: "+k, map[string]any{"key": k})
+		}
+	}
+}
+
+// unifiPort maps a device port back to the UniFi port.
+func (u *unitRT) unifiPort(devPort int32) int32 {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	for uni, dev := range u.portMap.ToDevice {
+		if dev == devPort {
+			return uni
+		}
+	}
+	return devPort
+}
+
+// changeKey names the UniFi system_cfg key a change came from, as well as it can be told.
+func (u *unitRT) changeKey(c *modelv1.Change) string {
+	port := u.unifiPort(c.GetPort())
+	switch c.GetKind() {
+	case modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE:
+		return fmt.Sprintf("switch.vlan.%d", c.GetVlan())
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_PVID:
+		return fmt.Sprintf("switch.port.%d.pvid", port)
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP:
+		return fmt.Sprintf("switch.port.%d.vlan", port)
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE:
+		return fmt.Sprintf("switch.port.%d.status", port)
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_SPEED:
+		return fmt.Sprintf("switch.port.%d.speed", port)
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_NAME:
+		return fmt.Sprintf("switch.port.%d.name", port)
+	case modelv1.ChangeKind_CHANGE_KIND_MIRROR:
+		return "switch.mirror"
+	case modelv1.ChangeKind_CHANGE_KIND_LAG:
+		return "switch.lag"
+	case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN:
+		return "switch.managementvlan"
+	}
+	if c.GetPort() > 0 {
+		return fmt.Sprintf("switch.port.%d", port)
+	}
+	return "system"
+}
+
+func toStoreErrors(errs []class.CommitError) []store.CommitError {
+	out := make([]store.CommitError, 0, len(errs))
+	for _, e := range errs {
+		out = append(out, store.CommitError{Key: e.Key, Message: e.Message})
+	}
+	return out
+}
+
+// sameChanges reports whether two change lists describe the same work.
+func sameChanges(a, b []*modelv1.Change) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.GetKind() != y.GetKind() || x.GetPort() != y.GetPort() || x.GetVlan() != y.GetVlan() ||
+			x.GetField() != y.GetField() || x.GetNewValue() != y.GetNewValue() {
+			return false
+		}
+	}
+	return true
+}

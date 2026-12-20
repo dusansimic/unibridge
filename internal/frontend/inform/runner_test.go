@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package inform
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"oddparts.dev/unifi-emu/inform"
+	"oddparts.dev/unifi-emu/informtest"
+)
+
+const testKey = "00112233445566778899aabbccddeeff"
+
+func adoptReply(cfgversion string) string {
+	return fmt.Sprintf(`{"_type":"setparam","cfgversion":%q,"mgmt_cfg":"authkey=%s\nuse_aes_gcm=true\ncfgversion=%s"}`, cfgversion, testKey, cfgversion)
+}
+
+// adoptingController adopts on the first default-key inform and answers noop afterwards.
+func adoptingController(t *testing.T) *informtest.Controller {
+	t.Helper()
+	c := informtest.New(t)
+	c.FallbackFunc(func(in informtest.Inform) informtest.Reply {
+		if in.Key == inform.DefaultKey {
+			return informtest.JSON(adoptReply("c0"))
+		}
+		return informtest.JSON(`{"_type":"noop","interval":10}`)
+	})
+	return c
+}
+
+type recorder struct {
+	mu     sync.Mutex
+	events []string
+	states []State
+	cfgs   []string
+}
+
+func (r *recorder) opts(o Options) Options {
+	o.OnEvent = func(kind, _ string, _ map[string]any) {
+		r.mu.Lock()
+		r.events = append(r.events, kind)
+		r.mu.Unlock()
+	}
+	o.OnState = func(s State) {
+		r.mu.Lock()
+		r.states = append(r.states, s)
+		r.mu.Unlock()
+	}
+	o.OnCfgPending = func(v string) {
+		r.mu.Lock()
+		r.cfgs = append(r.cfgs, v)
+		r.mu.Unlock()
+	}
+	return o
+}
+
+func (r *recorder) has(kind string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, k := range r.events {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func testIdentity(t *testing.T) Identity {
+	t.Helper()
+	id, err := ResolveIdentity(IdentityInput{Target: "lab", Index: 1, Hostname: "lab-1", Model: "US8", MAC: "02:aa:bb:cc:dd:01", Serial: "auto", IP: "10.0.0.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func startRunner(t *testing.T, o Options) *Runner {
+	t.Helper()
+	if o.Interval == 0 {
+		o.Interval = 10 * time.Millisecond
+	}
+	r := NewRunner(o)
+	go r.Run(t.Context())
+	return r
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timeout waiting for %s", what)
+}
+
+func TestAdoptionEndToEnd(t *testing.T) {
+	c := adoptingController(t)
+	rec := &recorder{}
+	id := testIdentity(t)
+	var filled atomic.Int32
+	var saved atomic.Value
+	r := startRunner(t, rec.opts(Options{
+		Descriptor: id.Descriptor,
+		InformURL:  c.URL(),
+		Fill: func(m map[string]any, _ time.Time) {
+			filled.Add(1)
+			m["unibridge_test"] = "yes"
+		},
+		OnChange: func(st inform.SessionState) error { saved.Store(st); return nil },
+	}))
+	waitFor(t, "connected", func() bool { return r.State() == StateConnected })
+
+	if !r.Adopted() || r.SessionState().Key != testKey || !r.SessionState().UseAESGCM {
+		t.Fatalf("session not adopted: %+v", r.SessionState())
+	}
+	st, ok := saved.Load().(inform.SessionState)
+	if !ok || st.Key != testKey || !st.Adopted {
+		t.Fatalf("state was not saved: %+v", st)
+	}
+	informs := c.Informs()
+	first, last := informs[0], informs[len(informs)-1]
+	if first.Key != inform.DefaultKey || first.GCM || first.Fields["default"] != true {
+		t.Fatalf("first inform must be pending on the default key: %+v", first.Fields)
+	}
+	waitFor(t, "adopted informs", func() bool {
+		l, _ := c.LastInform()
+		return l.Key == testKey && l.GCM && l.Fields["state"] == float64(4)
+	})
+	_ = last
+	l, _ := c.LastInform()
+	if l.Fields["default"] != false || l.Fields["unibridge_test"] != "yes" || l.Fields["serial"] != "02AABBCCDD01" || l.Fields["ip"] != "10.0.0.2" {
+		t.Fatalf("bad adopted payload %v", l.Fields)
+	}
+	if filled.Load() == 0 {
+		t.Fatal("Fill was not called")
+	}
+	if !rec.has(EventAdopted) || !rec.has(EventInformState) {
+		t.Fatalf("missing events %v", rec.events)
+	}
+	if r.LastInform().IsZero() || r.LastError() != "" {
+		t.Fatalf("lastInform=%v lastErr=%q", r.LastInform(), r.LastError())
+	}
+	if r.Interval() != 10*time.Second {
+		t.Fatalf("interval from noop not applied: %v", r.Interval())
+	}
+}
+
+func TestPauseResume(t *testing.T) {
+	c := adoptingController(t)
+	r := startRunner(t, Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL()})
+	waitFor(t, "connected", func() bool { return r.State() == StateConnected })
+	// The noop reply set the interval to 10s; kick to keep informing quickly.
+	r.Pause()
+	time.Sleep(50 * time.Millisecond) // let an in-flight inform finish
+	n := c.Count()
+	r.Kick()
+	time.Sleep(150 * time.Millisecond)
+	if c.Count() != n || !r.Paused() {
+		t.Fatalf("informs while paused: %d -> %d", n, c.Count())
+	}
+	r.Resume()
+	waitFor(t, "inform after resume", func() bool { return c.Count() > n })
+}
+
+func TestStartsPausedWhenPausedBeforeRun(t *testing.T) {
+	c := adoptingController(t)
+	r := NewRunner(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Interval: 10 * time.Millisecond})
+	r.Pause()
+	go r.Run(t.Context())
+	time.Sleep(100 * time.Millisecond)
+	if c.Count() != 0 {
+		t.Fatalf("got %d informs while paused", c.Count())
+	}
+	r.Resume()
+	waitFor(t, "first inform", func() bool { return c.Count() > 0 })
+}
+
+func TestConfigPushPendingAndMarkApplied(t *testing.T) {
+	c := informtest.New(t)
+	push := `{"_type":"setparam","cfgversion":"v2","system_cfg":"switch.port.1.status=enabled\n","mgmt_cfg":"cfgversion=v2"}`
+	c.FallbackFunc(func(in informtest.Inform) informtest.Reply {
+		switch {
+		case in.Key == inform.DefaultKey:
+			return informtest.JSON(adoptReply("c0"))
+		case in.Fields["cfgversion"] == "c0":
+			return informtest.JSON(push)
+		default:
+			return informtest.JSON(`{"_type":"noop"}`)
+		}
+	})
+	rec := &recorder{}
+	r := startRunner(t, rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL()}))
+	waitFor(t, "pending", func() bool {
+		_, _, ok := r.Pending()
+		return ok
+	})
+	v, cfg, _ := r.Pending()
+	if v != "v2" || !strings.Contains(cfg, "switch.port.1.status") {
+		t.Fatalf("pending %q %q", v, cfg)
+	}
+	rec.mu.Lock()
+	if len(rec.cfgs) != 1 || rec.cfgs[0] != "v2" {
+		t.Fatalf("OnCfgPending calls: %v", rec.cfgs)
+	}
+	rec.mu.Unlock()
+	// Still the old cfgversion while the push is held: the controller keeps re-sending it.
+	time.Sleep(60 * time.Millisecond)
+	if l, _ := c.LastInform(); l.Fields["cfgversion"] != "c0" {
+		t.Fatalf("cfgversion moved before MarkApplied: %v", l.Fields["cfgversion"])
+	}
+	if err := r.MarkApplied("v2"); err != nil {
+		t.Fatal(err)
+	}
+	r.Kick()
+	waitFor(t, "cfgversion v2", func() bool {
+		l, _ := c.LastInform()
+		return l.Fields["cfgversion"] == "v2"
+	})
+	if _, _, ok := r.Pending(); ok {
+		t.Fatal("pending must be cleared")
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.cfgs) != 1 {
+		t.Fatalf("re-sent push must not trigger again: %v", rec.cfgs)
+	}
+}
+
+func TestCommandsKickAndEmitEvents(t *testing.T) {
+	c := informtest.New(t)
+	var sent atomic.Int32
+	c.FallbackFunc(func(in informtest.Inform) informtest.Reply {
+		if in.Key == inform.DefaultKey {
+			return informtest.JSON(adoptReply("c0"))
+		}
+		switch sent.Add(1) {
+		case 1:
+			return informtest.JSON(`{"_type":"cmd","cmd":"set-locate"}`)
+		case 2:
+			return informtest.JSON(`{"_type":"cmd","cmd":"reboot"}`)
+		case 3:
+			return informtest.JSON(`{"_type":"upgrade","version":"9.9.9"}`)
+		}
+		return informtest.JSON(`{"_type":"noop","interval":3600}`)
+	})
+	rec := &recorder{}
+	// Interval 1h: only kicks (adoption, effects) can drive the informs in time.
+	r := startRunner(t, rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Interval: time.Hour}))
+	waitFor(t, "all command events", func() bool {
+		return rec.has(EventCmdLocate) && rec.has(EventCmdReboot) && rec.has(EventUpgradeFaked)
+	})
+	waitFor(t, "locating reported", func() bool {
+		l, _ := c.LastInform()
+		return l.Fields["locating"] == true && l.Fields["version"] == "9.9.9"
+	})
+	_ = r
+}
+
+func TestForgetReturnsToDefault(t *testing.T) {
+	c := adoptingController(t)
+	rec := &recorder{}
+	r := startRunner(t, rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL()}))
+	waitFor(t, "connected", func() bool { return r.State() == StateConnected })
+	c.Forget(informtest.ForgetNetwork11())
+	r.Kick()
+	waitFor(t, "forgotten", func() bool { return rec.has(EventForgotten) })
+	if r.Adopted() || r.SessionState().Key != inform.DefaultKey {
+		t.Fatalf("session must be reset: %+v", r.SessionState())
+	}
+}
+
+func TestResumeKeepsAdoption(t *testing.T) {
+	c := informtest.New(t)
+	// The controller already holds the key; the resumed session must inform with it.
+	c.Reply(informtest.JSON(adoptReply("c0")))
+	st := inform.SessionState{Key: testKey, CfgVersion: "c0", Adopted: true, UseAESGCM: true}
+	c.FallbackFunc(func(informtest.Inform) informtest.Reply { return informtest.JSON(`{"_type":"noop"}`) })
+	// Put the controller on the key first through a throwaway default-key inform.
+	first := NewRunner(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL()})
+	first.informOnce(t.Context())
+	if c.Key() != testKey {
+		t.Fatalf("controller key %q", c.Key())
+	}
+	r := startRunner(t, Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Resume: &st})
+	waitFor(t, "connected without re-adoption", func() bool { return r.State() == StateConnected })
+	l, _ := c.LastInform()
+	if l.Key != testKey || !l.GCM || l.Fields["cfgversion"] != "c0" {
+		t.Fatalf("bad resumed inform %+v", l.Fields)
+	}
+}
+
+func TestTransportErrorIsReportedAndRecovers(t *testing.T) {
+	rec := &recorder{}
+	r := NewRunner(rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: "http://127.0.0.1:1/inform", HTTPClient: nil}))
+	r.informOnce(t.Context())
+	if r.LastError() == "" || !rec.has(EventError) {
+		t.Fatal("want an error")
+	}
+	n := len(rec.events)
+	r.informOnce(t.Context())
+	if len(rec.events) != n {
+		t.Fatal("repeated failure must not repeat the event")
+	}
+}

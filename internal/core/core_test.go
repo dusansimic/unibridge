@@ -1,0 +1,551 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package core_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"oddparts.dev/unifi-emu/inform"
+	"oddparts.dev/unifi-emu/informtest"
+
+	"github.com/dusansimic/unibridge/internal/config"
+	"github.com/dusansimic/unibridge/internal/core"
+	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/driver/sim"
+	"github.com/dusansimic/unibridge/internal/store"
+	devctldata "github.com/dusansimic/unibridge/testdata/devctl"
+)
+
+const (
+	testKey  = "00112233445566778899aabbccddeeff"
+	testKey2 = "ffeeddccbbaa99887766554433221100"
+)
+
+// pushController is a fake controller for one device: it adopts the device, then pushes the
+// current system_cfg until the device reports the push's cfgversion.
+type pushController struct {
+	*informtest.Controller
+	mu     sync.Mutex
+	ver    string
+	cfg    string
+	adopts int
+}
+
+func newPushController(t *testing.T) *pushController {
+	t.Helper()
+	pc := &pushController{Controller: informtest.New(t)}
+	pc.FallbackFunc(func(in informtest.Inform) informtest.Reply {
+		pc.mu.Lock()
+		if in.Key == inform.DefaultKey {
+			key := testKey
+			if pc.adopts++; pc.adopts > 1 {
+				key = testKey2 // a re-adoption gets a new key
+			}
+			pc.mu.Unlock()
+			return informtest.JSON(fmt.Sprintf(`{"_type":"setparam","cfgversion":"c0","mgmt_cfg":"authkey=%s\nuse_aes_gcm=true\ncfgversion=c0"}`, key))
+		}
+		ver, cfg := pc.ver, pc.cfg
+		pc.mu.Unlock()
+		if ver != "" && in.Fields["cfgversion"] != ver {
+			return informtest.JSON(fmt.Sprintf(`{"_type":"setparam","cfgversion":%q,"system_cfg":%q,"mgmt_cfg":"cfgversion=%s"}`, ver, cfg, ver))
+		}
+		return informtest.JSON(`{"_type":"noop"}`)
+	})
+	return pc
+}
+
+func (pc *pushController) push(ver, cfg string) {
+	pc.mu.Lock()
+	pc.ver, pc.cfg = ver, cfg
+	pc.mu.Unlock()
+}
+
+func (pc *pushController) reported() any {
+	l, ok := pc.LastInform()
+	if !ok {
+		return nil
+	}
+	return l.Fields["cfgversion"]
+}
+
+func demoCfg(t *testing.T) string {
+	t.Helper()
+	b, err := fs.ReadFile(devctldata.FS, "demo.cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+type harness struct {
+	t     *testing.T
+	e     *core.Engine
+	st    *store.SQLite
+	ctl   *pushController
+	dir   string
+	cfg   *config.Config
+	opts  []core.Option
+	stop  context.CancelFunc
+	done  chan struct{}
+	evMu  sync.Mutex
+	evs   []core.Event
+	unsub func()
+}
+
+func testConfig(t *testing.T, informURL, failFile string) *config.Config {
+	t.Helper()
+	y := fmt.Sprintf(`
+controller:
+  inform_url: %s
+events:
+  retention: 1h
+targets:
+  - name: lab
+    driver: simcap
+    options:
+      ports: "8"
+      seed: "1"
+      link_flap: "0"
+      fail_file: %q
+    units:
+      - index: 1
+        model: US8
+        mac: auto
+        serial: auto
+        ports: { uplink: 1, protected: [1] }
+`, informURL, failFile)
+	cfg, err := config.Parse([]byte(y), func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Targets[0].Poll = 40 * time.Millisecond
+	cfg.Targets[0].UnhealthyAfter = 2
+	return cfg
+}
+
+// start builds a harness. The sim target is captured through a wrapper driver registered once.
+func start(t *testing.T) *harness {
+	t.Helper()
+	ctl := newPushController(t)
+	h := &harness{t: t, ctl: ctl, dir: t.TempDir()}
+	h.cfg = testConfig(t, ctl.URL(), filepath.Join(h.dir, "fail"))
+	st, err := store.OpenSQLite(t.Context(), filepath.Join(h.dir, "u.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	h.st = st
+	h.opts = []core.Option{
+		core.WithInformInterval(15 * time.Millisecond),
+		core.WithOpenBackoff(10*time.Millisecond, 50*time.Millisecond),
+		core.WithRetryDelay(100 * time.Millisecond),
+	}
+	h.launch()
+	return h
+}
+
+func (h *harness) launch() {
+	h.t.Helper()
+	e, err := core.New(h.t.Context(), h.cfg, h.st, slog.New(slog.DiscardHandler), h.opts...)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.e = e
+	ch, unsub := e.Subscribe()
+	h.unsub = unsub
+	go func() {
+		for ev := range ch {
+			h.evMu.Lock()
+			h.evs = append(h.evs, ev)
+			h.evMu.Unlock()
+		}
+	}()
+	ctx, cancel := context.WithCancel(h.t.Context())
+	h.stop = cancel
+	h.done = make(chan struct{})
+	go func() {
+		defer close(h.done)
+		_ = e.Run(ctx)
+	}()
+	h.t.Cleanup(h.shutdown)
+}
+
+func (h *harness) shutdown() {
+	h.stop()
+	_ = h.e.Close()
+	<-h.done
+}
+
+func (h *harness) kinds() []string {
+	h.evMu.Lock()
+	defer h.evMu.Unlock()
+	out := make([]string, 0, len(h.evs))
+	for _, e := range h.evs {
+		out = append(out, e.Kind)
+	}
+	return out
+}
+
+func (h *harness) count(kind string) int {
+	n := 0
+	for _, k := range h.kinds() {
+		if k == kind {
+			n++
+		}
+	}
+	return n
+}
+
+func (h *harness) unit() core.UnitStatus {
+	u, ok := h.e.Unit("lab/1")
+	if !ok {
+		h.t.Fatal("unit lab/1 missing")
+	}
+	return u
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timeout waiting for %s", what)
+}
+
+func (h *harness) waitConnected() {
+	h.t.Helper()
+	waitFor(h.t, "unit connected", func() bool {
+		u := h.unit()
+		return u.Health == core.HealthHealthy && u.Inform == core.InformConnected && u.Snapshot != nil
+	})
+}
+
+func (h *harness) plans(status store.PlanStatus) []store.Plan {
+	h.t.Helper()
+	p, err := h.st.ListPlans(h.t.Context(), store.PlanFilter{Status: status})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return p
+}
+
+// simTarget returns the sim instance of the target. The driver wrapper keeps the last one.
+var (
+	simMu   sync.Mutex
+	simLast *sim.Sim
+)
+
+func init() {
+	// A wrapper around the sim driver that exposes the created instance to the tests.
+	driver.Register("simcap", "sim driver that exposes its instance to tests", func(_ context.Context, cfg driver.TargetConfig) (driver.Target, error) {
+		s, err := sim.New(cfg)
+		if err != nil {
+			return nil, err
+		}
+		simMu.Lock()
+		simLast = s
+		simMu.Unlock()
+		return s, nil
+	})
+}
+
+func lastSim() *sim.Sim {
+	simMu.Lock()
+	defer simMu.Unlock()
+	return simLast
+}
+
+func TestAdoptionHealthAndPayload(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	u := h.unit()
+	if !u.Adopted || u.MAC == "" || u.Serial == "" || u.Model != "US8" || u.SwitchInfo.GetPortCount() != 8 || u.PortMap.Uplink != 1 {
+		t.Fatalf("bad status %+v", u)
+	}
+	if u.ControllerURL != h.ctl.URL() || u.LastInform.IsZero() || u.LastCollect.IsZero() {
+		t.Fatalf("bad status times/url %+v", u)
+	}
+	l, _ := h.ctl.LastInform()
+	pt, ok := l.Fields["port_table"].([]any)
+	if !ok || len(pt) == 0 {
+		t.Fatalf("no port_table in the payload: %v", l.Fields["port_table"])
+	}
+	row, err := h.st.GetUnit(t.Context(), "lab/1")
+	if err != nil || row.SessionState == "" || row.Adopted == nil || !*row.Adopted {
+		t.Fatalf("unit not persisted: %+v %v", row, err)
+	}
+	if h.count(core.EventAdopted) == 0 || h.count(core.EventHealth) == 0 {
+		t.Fatalf("missing events %v", h.kinds())
+	}
+	if len(h.e.Units()) != 1 {
+		t.Fatal("Units() must list the unit")
+	}
+	if _, ok := h.e.Unit("nope/1"); ok {
+		t.Fatal("unknown unit")
+	}
+}
+
+func TestUnhealthyPausesInformAndRecovers(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	fail := filepath.Join(h.dir, "fail")
+	if err := os.WriteFile(fail, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "unhealthy", func() bool { return h.unit().Health == core.HealthUnhealthy })
+	waitFor(t, "paused", func() bool { return h.unit().Inform == core.InformPaused })
+	time.Sleep(80 * time.Millisecond) // an inform in flight may still finish
+	n := h.ctl.Count()
+	time.Sleep(250 * time.Millisecond)
+	if h.ctl.Count() != n {
+		t.Fatalf("informs while unhealthy: %d -> %d", n, h.ctl.Count())
+	}
+	if h.unit().LastError == "" {
+		t.Fatal("want last error")
+	}
+	_ = os.Remove(fail)
+	waitFor(t, "healthy again", func() bool { return h.unit().Health == core.HealthHealthy })
+	waitFor(t, "informing again", func() bool { return h.ctl.Count() > n })
+	if h.count(core.EventHealth) < 3 {
+		t.Fatalf("want healthy, unhealthy, healthy events: %v", h.kinds())
+	}
+}
+
+func TestFirstPushHeldThenApproved(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	h.ctl.push("v1", demoCfg(t))
+
+	waitFor(t, "held plan", func() bool { return h.unit().HeldPlanID != 0 })
+	held := h.plans(store.PlanHeld)
+	if len(held) != 1 || held[0].CfgVersion != "v1" || !contains(held[0].GateReasons, "first-push") || len(held[0].Changes) == 0 {
+		t.Fatalf("bad held plan %+v", held)
+	}
+	if h.unit().HeldPlanID != held[0].ID {
+		t.Fatal("HeldPlanID mismatch")
+	}
+	// The device keeps the old cfgversion and the device config is untouched.
+	time.Sleep(100 * time.Millisecond)
+	if h.ctl.reported() != "c0" {
+		t.Fatalf("cfgversion moved while held: %v", h.ctl.reported())
+	}
+	if lastSim().Applies() != 0 {
+		t.Fatal("nothing may be written while held")
+	}
+	if h.count(core.EventPlanHeld) != 1 || h.count(core.EventCfgPending) == 0 {
+		t.Fatalf("events %v", h.kinds())
+	}
+
+	if err := h.e.ApprovePlan(t.Context(), held[0].ID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	cfg := lastSim().Config()
+	if len(cfg.Vlans) != 3 || cfg.Ports[2].GetPvid() != 10 || cfg.Ports[4].GetPvid() != 20 || cfg.Ports[6].GetEnabled() {
+		t.Fatalf("approved config not applied: %v", cfg)
+	}
+	// Port 1 is protected: the uplink stays as it was.
+	if cfg.Ports[0].GetPvid() != 1 || len(cfg.Ports[0].Tagged) != 0 {
+		t.Fatalf("protected port changed: %v", cfg.Ports[0])
+	}
+	got, err := h.st.GetPlan(t.Context(), held[0].ID)
+	if err != nil || got.Status != store.PlanApplied || got.DecidedBy != "alice" || got.Result == nil {
+		t.Fatalf("plan not recorded: %+v %v", got, err)
+	}
+	waitFor(t, "cfgversion v1 reported", func() bool { return h.ctl.reported() == "v1" })
+	if h.unit().HeldPlanID != 0 {
+		t.Fatal("held plan id must clear")
+	}
+	row, _ := h.st.GetUnit(t.Context(), "lab/1")
+	if !row.FirstPushDone {
+		t.Fatal("first push flag must persist")
+	}
+	// The protected-port rejection reaches the next inform as commit_errors.
+	waitFor(t, "commit_errors", func() bool {
+		l, _ := h.ctl.LastInform()
+		return l.Fields["commit_errors"] != nil
+	})
+	l, _ := h.ctl.LastInform()
+	if !strings.Contains(fmt.Sprint(l.Fields["commit_errors"]), "port.1") {
+		t.Fatalf("commit_errors should name port 1: %v", l.Fields["commit_errors"])
+	}
+	if len(got.CommitErrors) == 0 {
+		t.Fatal("plan must keep the commit errors")
+	}
+	if h.count(core.EventPlanApplied) != 1 {
+		t.Fatalf("events %v", h.kinds())
+	}
+	// A second approve fails: the plan is no longer held.
+	if err := h.e.ApprovePlan(t.Context(), held[0].ID, "alice"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("want ErrConflict, got %v", err)
+	}
+	if err := h.e.ApprovePlan(t.Context(), 9999, "alice"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+}
+
+func TestNewPushSupersedesHeldPlan(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	h.ctl.push("v1", demoCfg(t))
+	waitFor(t, "first held", func() bool { return h.unit().HeldPlanID != 0 })
+	first := h.unit().HeldPlanID
+
+	other := strings.ReplaceAll(demoCfg(t), "switch.port.7.status=disabled", "switch.port.7.status=enabled")
+	h.ctl.push("v2", other)
+	waitFor(t, "second held", func() bool { id := h.unit().HeldPlanID; return id != 0 && id != first })
+
+	old, _ := h.st.GetPlan(t.Context(), first)
+	if old.Status != store.PlanSuperseded {
+		t.Fatalf("first plan: %s", old.Status)
+	}
+	held := h.plans(store.PlanHeld)
+	if len(held) != 1 || held[0].CfgVersion != "v2" {
+		t.Fatalf("held %+v", held)
+	}
+	if h.count(core.EventPlanSuperseded) != 1 {
+		t.Fatalf("events %v", h.kinds())
+	}
+	if err := h.e.ApprovePlan(t.Context(), first, "bob"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("approving a superseded plan: %v", err)
+	}
+	if err := h.e.ApprovePlan(t.Context(), held[0].ID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if !lastSim().Config().Ports[6].GetEnabled() {
+		t.Fatal("the newer plan must be applied")
+	}
+}
+
+func TestSmallChangeAutoApplies(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	// First push: approve it so the flag is set.
+	h.ctl.push("v1", demoCfg(t))
+	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
+	if err := h.e.ApprovePlan(t.Context(), h.unit().HeldPlanID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "v1 reported", func() bool { return h.ctl.reported() == "v1" })
+
+	// One port changes: below the wide-change limit, not the management VLAN.
+	h.ctl.push("v2", strings.ReplaceAll(demoCfg(t), "switch.port.4.status=enabled", "switch.port.4.status=disabled"))
+	waitFor(t, "v2 reported", func() bool { return h.ctl.reported() == "v2" })
+	if h.unit().HeldPlanID != 0 {
+		t.Fatal("a small change must not be held")
+	}
+	auto := h.plans(store.PlanAutoApplied)
+	if len(auto) != 1 || auto[0].CfgVersion != "v2" || auto[0].DecidedBy != "auto" {
+		t.Fatalf("auto plans %+v", auto)
+	}
+	if lastSim().Config().Ports[3].GetEnabled() {
+		t.Fatal("port 4 must be disabled")
+	}
+}
+
+func TestUnhandledKeyReportedOnce(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	cfg := "weird.thing.1=on\n" + demoCfg(t)
+	h.ctl.push("v1", cfg)
+	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
+	h.ctl.push("v2", cfg+"# again\n")
+	waitFor(t, "v2 held", func() bool {
+		p := h.plans(store.PlanHeld)
+		return len(p) == 1 && p[0].CfgVersion == "v2"
+	})
+	keys, err := h.st.ListUnhandledKeys(t.Context(), "lab/1")
+	if err != nil || len(keys) == 0 {
+		t.Fatalf("no unhandled keys: %v %v", keys, err)
+	}
+	waitFor(t, "touched twice", func() bool {
+		k, _ := h.st.ListUnhandledKeys(t.Context(), "lab/1")
+		return len(k) > 0 && k[0].Count >= 2
+	})
+	if n := h.count(core.EventUnhandledKey); n != len(keys) {
+		t.Fatalf("want one event per key (%d), got %d", len(keys), n)
+	}
+}
+
+func TestResumeKeepsAdoptionAndHeldPlan(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	h.ctl.push("v1", demoCfg(t))
+	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
+	id := h.unit().HeldPlanID
+	h.shutdown()
+	before := h.ctl.Count()
+
+	h2 := &harness{t: t, ctl: h.ctl, dir: h.dir, cfg: h.cfg, st: h.st, opts: h.opts}
+	h2.launch()
+	h2.waitConnected()
+	for _, in := range h.ctl.Informs()[before:] {
+		if in.Key == inform.DefaultKey {
+			t.Fatal("a resumed unit must not inform on the default key")
+		}
+	}
+	waitFor(t, "held plan restored", func() bool { return h2.unit().HeldPlanID == id })
+	if n := len(h2.plans(store.PlanHeld)); n != 1 {
+		t.Fatalf("the held plan must be reused, got %d held plans", n)
+	}
+	if err := h2.e.ApprovePlan(t.Context(), id, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "v1 reported", func() bool { return h.ctl.reported() == "v1" })
+}
+
+func TestForgetClearsHeldAndFirstPush(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	h.ctl.push("v1", demoCfg(t))
+	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
+	id := h.unit().HeldPlanID
+	h.ctl.push("", "")
+	h.ctl.Forget(informtest.ForgetNetwork11())
+	waitFor(t, "forgotten", func() bool { return h.count(core.EventForgotten) > 0 })
+	waitFor(t, "plan superseded", func() bool {
+		p, _ := h.st.GetPlan(t.Context(), id)
+		return p.Status == store.PlanSuperseded
+	})
+	waitFor(t, "re-adopted", func() bool { return h.unit().Inform == core.InformConnected })
+	if h.unit().HeldPlanID != 0 {
+		t.Fatal("held id must clear")
+	}
+}
+
+func TestNewRejectsBadConfig(t *testing.T) {
+	h := start(t)
+	cfg := *h.cfg
+	cfg.Targets = append([]config.Target(nil), h.cfg.Targets...)
+	cfg.Targets[0].Driver = "nonexistent"
+	if _, err := core.New(t.Context(), &cfg, h.st, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "nonexistent") {
+		t.Fatalf("want unknown driver error, got %v", err)
+	}
+	cfg.Targets[0].Driver = "sim"
+	cfg.Targets[0].Units = []config.Unit{{Index: 1, Model: "NO-SUCH-MODEL", MAC: "auto", Serial: "auto", Gate: config.GateCfg{MaxPorts: 2}}}
+	if _, err := core.New(t.Context(), &cfg, h.st, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "NO-SUCH-MODEL") {
+		t.Fatalf("want unknown model error, got %v", err)
+	}
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}

@@ -11,9 +11,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"strconv"
 	"time"
 
+	"github.com/dusansimic/unibridge/internal/admin"
 	"github.com/dusansimic/unibridge/internal/config"
+	"github.com/dusansimic/unibridge/internal/core"
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/store"
 )
@@ -43,14 +47,37 @@ func cmdRun(ctx context.Context, args []string) error {
 	defer func() { _ = st.Close() }()
 
 	slog.Info("unibridge starting", "version", version, "commit", commit, "targets", len(cfg.Targets))
-	slog.Warn("runtime not implemented")
 
+	eng, err := core.New(ctx, cfg, st, slog.Default())
+	if err != nil {
+		return fmt.Errorf("start runtime: %w", err)
+	}
+	engDone := make(chan error, 1)
+	go func() { engDone <- eng.Run(ctx) }()
+	defer func() { _ = eng.Close() }()
+
+	adm, err := admin.New(admin.Options{
+		Store:         st,
+		Runtime:       eng,
+		SessionTTL:    cfg.Admin.SessionTTL,
+		IdleTTL:       cfg.Admin.IdleTTL,
+		SecureCookies: secureCookies(),
+		Logger:        slog.Default(),
+		Version:       version,
+	})
+	if err != nil {
+		return fmt.Errorf("admin server: %w", err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "ok\n")
 	})
+	mux.Handle("/", adm.Handler())
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv.Protocols = new(http.Protocols)
+	srv.Protocols.SetHTTP1(true)
+	srv.Protocols.SetUnencryptedHTTP2(true)
 	ln, err := net.Listen("tcp", cfg.Admin.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Admin.Listen, err)
@@ -71,7 +98,17 @@ func cmdRun(ctx context.Context, args []string) error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
-	return nil
+	if err := eng.Close(); err != nil {
+		return fmt.Errorf("stop runtime: %w", err)
+	}
+	return <-engDone
+}
+
+// secureCookies reports whether the admin session cookie gets the Secure flag. Set
+// UNIBRIDGE_SECURE_COOKIES=true when a TLS proxy serves the admin UI.
+func secureCookies() bool {
+	v, _ := strconv.ParseBool(os.Getenv("UNIBRIDGE_SECURE_COOKIES"))
+	return v
 }
 
 func cmdConfigCheck(args []string, stdout io.Writer) error {
