@@ -1,0 +1,242 @@
+# Adding a driver
+
+A driver connects unibridge to one kind of real device. It reads the device state and writes planned changes.
+unibridge core knows the UniFi side only. The driver knows the device side only. Two kinds exist:
+
+- an **in-process driver**: a Go package in this module, registered in `init()`;
+- an **out-of-process driver**: a separate program that speaks the ConnectRPC driver services. unibridge reaches it with
+  the `remote` driver.
+
+Existing examples: `internal/driver/sim` (simulated switch), `internal/driver/tplinkess` (real switch, see
+[drivers/tplink-ess.md](drivers/tplink-ess.md)), `internal/driver/remote` and `internal/driver/serve`.
+
+## 1. In-process driver
+
+### Registry
+
+```go
+package mydriver
+
+import (
+	"context"
+
+	"github.com/dusansimic/unibridge/internal/driver"
+)
+
+func init() { driver.Register("my-driver", "Short description", Open) }
+
+// Open is a driver.Factory.
+func Open(ctx context.Context, cfg driver.TargetConfig) (driver.Target, error) { /* ... */ }
+```
+
+`driver.Register` panics on a duplicate name. Import the package with a blank import in `cmd/unibridge` so that
+`init()` runs. `TargetConfig` has: `Name`, `Driver`, `Address`, `Username`, `Password` (already resolved from the
+environment), `Options` (driver-specific strings) and `ProtectedPorts` (device port indices).
+Validate the options in `Open` and return a clear error for a bad value. Do not log credentials.
+
+### Target and facets
+
+A `Target` has `Describe`, `Health` and `Close`. Facets are extra interfaces that core finds with a type assertion:
+
+| Interface | Methods | List in `Describe` as |
+| --- | --- | --- |
+| `driver.SwitchFacet` | `SwitchInfo`, `CollectPorts`, `PlanPorts`, `ApplyPorts` | `FACET_SWITCH` |
+| `driver.SystemFacet` | `PlanSystem`, `ApplySystem` | `FACET_SYSTEM` |
+
+Rules:
+
+- Implement a facet only if the device supports it. Core uses only the facets that `Describe` lists.
+- `Describe` returns `TargetInfo`: vendor, model, firmware, MAC (lower-case, colons) and the units. Most devices have
+  one unit with index 0. Every method that takes a `unit` must refuse a unit that does not exist.
+- `SwitchInfo` returns the port list and `Capabilities`. Set a capability to true only if you can read **and** write it.
+  Core refuses UniFi settings that the capabilities do not cover. Hardware facts (port count, table size) do not
+  change: read them once.
+- All device indices are **device** port numbers. Core maps UniFi port numbers.
+- `Health` must prove that the device answers and the credentials work. Keep it cheap.
+- Every method takes a `context.Context`. Respect its deadline: core polls on a timer.
+- Make `CollectPorts` fast: few round trips. Do not return fake values. Report 0 for a counter the device lacks and
+  set the capability to false (for example `byte_counters`).
+
+### Plan and Apply rules
+
+1. **`Plan*` never writes.** It reads the device, compares it with the desired state and returns a list of
+   `Change`. Use `diff.Switch(current, desired)` from `internal/model/diff` for the list, then add the limits of your
+   device. Put driver-private data (for example the desired state that Apply needs) in `SwitchPlan.Opaque`.
+2. Return an **error** from Plan only for a request that cannot work (invalid value, a table that is too small). Put
+   everything else in the plan.
+3. **`Apply*` is idempotent.** Read the device first and skip what is done. Applying the same plan twice must write
+   nothing the second time.
+4. Apply returns one `ChangeResult` per change, in order: `ok`, or `error` with a reason. A failed change must not
+   stop the other changes unless they depend on it.
+5. Use a safe order. For a VLAN switch: create VLANs, memberships, PVIDs, port settings, mirror and LAG, then delete
+   VLANs. Do not remove something that is in use.
+6. **Read back at the end** and mark a change as failed when it is not in effect.
+7. Check that a plan belongs to this device (for example, store the MAC in `Opaque`).
+8. If the device replaces whole tables (as ESCP does), compute the full new table from the current one and change only the
+   entries in the plan.
+
+### Protected ports
+
+`TargetConfig.ProtectedPorts` are ports that must not change (uplink, management path). The driver **must refuse
+writes to them** and must do it even if core is wrong:
+
+- tag changes for a protected port with `protected-port` in `Plan`;
+- return an error `ChangeResult` for them in `Apply` and never put them in a write;
+- if the device library has a write gate (escp-go has), set it up with the same ports as a second guard.
+
+Core removes protected ports from the desired state before it calls the driver. The driver check is defence in depth.
+
+### Tests
+
+- Write table-driven tests. Use a fake device in the test (escp-go has `escptest`; `internal/driver/sim` is a fake in
+  process). Test: describe, collect, plan (no write: count the writes), apply, protected port refusal, idempotency
+  (apply twice), plan after apply (no changes), and error paths.
+- Run with `CGO_ENABLED=1 go test -race`. Never contact a real device in normal tests.
+- Real hardware tests go in `hardware_test.go` with the build tag `hardware`. Read-only checks first. Writes only
+  with an explicit environment variable, and they must restore the old state (see `tplinkess/hardware_test.go`).
+- Add `docs/drivers/<name>.md`: capabilities, options, mapping from UniFi to the device, limits, recovery.
+
+### Minimal example
+
+```go
+package mydriver
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/dusansimic/unibridge/internal/driver"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+)
+
+func init() { driver.Register("my-driver", "Example switch", Open) }
+
+type target struct{ cfg driver.TargetConfig }
+
+var (
+	_ driver.Target      = (*target)(nil)
+	_ driver.SwitchFacet = (*target)(nil)
+)
+
+func Open(_ context.Context, cfg driver.TargetConfig) (driver.Target, error) {
+	if cfg.Address == "" {
+		return nil, fmt.Errorf("my-driver: address is required")
+	}
+	return &target{cfg: cfg}, nil
+}
+
+func (t *target) Describe(context.Context) (*modelv1.TargetInfo, error) {
+	return &modelv1.TargetInfo{
+		Name: t.cfg.Name, Driver: "my-driver", Vendor: "Acme", Model: "X1", Mac: "aa:bb:cc:dd:ee:ff",
+		Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH},
+		Units:  []*modelv1.UnitInfo{{Index: 0, Mac: "aa:bb:cc:dd:ee:ff", Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH}}},
+	}, nil
+}
+
+func (t *target) Health(context.Context) error { return nil }
+func (t *target) Close() error                 { return nil }
+
+func (t *target) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, error) {
+	if unit != 0 {
+		return nil, fmt.Errorf("no unit %d", unit)
+	}
+	return &modelv1.SwitchInfo{
+		PortCount: 1,
+		Ports:     []*modelv1.PortInfo{{Index: 1, Media: "GE", SpeedCapsMbps: []int32{100, 1000}}},
+		Caps:      &modelv1.Capabilities{PortEnable: true},
+	}, nil
+}
+
+func (t *target) CollectPorts(context.Context, int32) (*modelv1.SwitchSnapshot, error) {
+	return &modelv1.SwitchSnapshot{Ports: []*modelv1.PortState{{Index: 1, LinkUp: true, SpeedMbps: 1000, Enabled: true}}}, nil
+}
+
+func (t *target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
+	snap, err := t.CollectPorts(ctx, unit)
+	if err != nil {
+		return nil, err
+	}
+	// Use diff.Switch(snap.Config, desired) here; drop what the device cannot do.
+	_ = snap
+	return &modelv1.SwitchPlan{}, nil
+}
+
+func (t *target) ApplyPorts(_ context.Context, _ int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+	res := &modelv1.ApplyResult{}
+	for i := range plan.GetChanges() {
+		res.Results = append(res.Results, &modelv1.ChangeResult{ChangeIndex: int32(i), Error: "not implemented"})
+	}
+	return res, nil
+}
+```
+
+## 2. Out-of-process driver
+
+Use this when the driver needs another language, another host, or a privilege that the bridge must not have
+(for example raw sockets in a different network).
+
+```
+unibridge (driver: remote)  --ConnectRPC-->  driver server (any language)  -->  device
+```
+
+### Protocol
+
+The contract is `proto/unibridge/driver/v1/driver.proto` (messages in `proto/unibridge/model/v1/model.proto`).
+There are three services. Each RPC mirrors a Go facet method. Requests carry a `unit` index.
+
+| Service | RPCs |
+| --- | --- |
+| `TargetService` | `Describe`, `Health` |
+| `SwitchService` | `GetSwitchInfo`, `CollectPorts`, `PlanPorts`, `ApplyPorts` |
+| `SystemService` | `PlanSystem`, `ApplySystem` |
+
+A facet that the server does not have must answer `CodeUnimplemented`, and `Describe` must not list it.
+Map a deadline to `CodeDeadlineExceeded`. The plan and apply rules of section 1 are the same.
+
+### Transport and authentication
+
+- A unix socket (`unix:///run/unibridge/my.sock`, mode 0600) or HTTPS. Plain HTTP only for `localhost`.
+- The client sends `Authorization: Bearer <token>`. The server must compare it in constant time and answer
+  `CodeUnauthenticated` on mismatch. A TCP server must require a token.
+
+### A Go driver as a server
+
+Any in-process driver can run as a server with package `internal/driver/serve`:
+
+```go
+err := serve.Run(ctx, serve.Options{
+	Listen: "unix:///run/unibridge/sim.sock", // or "0.0.0.0:9443" with TLSCert and TLSKey
+	Token:  token,
+	Target: target, // any driver.Target
+	Logger: slog.Default(),
+})
+```
+
+`serve.NewHandler(target, token)` returns an `http.Handler` if you want to mount the services yourself.
+Facets are found by type assertion; a missing facet is `CodeUnimplemented`.
+`internal/...` packages cannot be imported from another Go module, so a driver outside this repository
+implements the generated services (from `buf generate` on the proto files) directly.
+
+### Use it from the bridge
+
+```yaml
+targets:
+  - name: lab-sim
+    driver: remote
+    address: unix:///run/unibridge/sim.sock     # or https://driver-host:9443
+    credentials:
+      password_env: DRIVER_TOKEN                # used as the bearer token
+    options:
+      ca_file: /etc/unibridge/driver-ca.pem     # optional, for https
+      # insecure_skip_verify: "true"            # only for tests
+    units:
+      - model: US8
+```
+
+Options of the `remote` driver: `token` (or the credentials password), `ca_file`, `insecure_skip_verify`
+(default `false`). `Describe` returns the facets of the server, so core uses only those.
+
+### Test it
+
+`internal/driver/remote/remote_test.go` serves a fake `Target` over a unix socket and over TCP and calls it through
+the `remote` driver: copy that pattern. Test the token rejection and the `Unimplemented` facet too.

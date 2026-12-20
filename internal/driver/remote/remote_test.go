@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package remote_test
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/driver/remote"
+	"github.com/dusansimic/unibridge/internal/driver/serve"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+)
+
+// fakeTarget is a small switch target with a switch facet only.
+type fakeTarget struct {
+	healthErr error
+	applied   []*modelv1.SwitchPlan
+}
+
+func (f *fakeTarget) Describe(context.Context) (*modelv1.TargetInfo, error) {
+	return &modelv1.TargetInfo{
+		Name: "fake", Driver: "fake", Vendor: "Acme", Model: "X1", Firmware: "1.0",
+		Mac:    "aa:bb:cc:dd:ee:ff",
+		Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH},
+		Units:  []*modelv1.UnitInfo{{Index: 0, Mac: "aa:bb:cc:dd:ee:ff", Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH}}},
+	}, nil
+}
+func (f *fakeTarget) Health(context.Context) error { return f.healthErr }
+func (f *fakeTarget) Close() error                 { return nil }
+
+func (f *fakeTarget) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, error) {
+	if unit != 0 {
+		return nil, errors.New("no such unit")
+	}
+	return &modelv1.SwitchInfo{
+		PortCount: 2, Ports: []*modelv1.PortInfo{{Index: 1, Media: "GE"}, {Index: 2, Media: "GE"}},
+		Caps: &modelv1.Capabilities{Pvid: true, VlanMax: 8},
+	}, nil
+}
+
+func (f *fakeTarget) CollectPorts(ctx context.Context, _ int32) (*modelv1.SwitchSnapshot, error) {
+	if d, ok := ctx.Deadline(); ok && time.Until(d) < 0 {
+		return nil, context.DeadlineExceeded
+	}
+	return &modelv1.SwitchSnapshot{Ports: []*modelv1.PortState{{Index: 1, LinkUp: true, SpeedMbps: 1000, RxPackets: 1 << 40}}}, nil
+}
+
+func (f *fakeTarget) PlanPorts(_ context.Context, _ int32, d *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
+	ch := &modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, Vlan: d.GetVlans()[0].GetId(), Tags: []string{"x"}}
+	return &modelv1.SwitchPlan{Changes: []*modelv1.Change{ch}, Opaque: []byte{1, 2, 3}}, nil
+}
+
+func (f *fakeTarget) ApplyPorts(_ context.Context, _ int32, p *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+	f.applied = append(f.applied, p)
+	return &modelv1.ApplyResult{Results: []*modelv1.ChangeResult{{ChangeIndex: 0, Ok: true}}}, nil
+}
+
+func open(t *testing.T, addr string, opts map[string]string) *remote.Target {
+	t.Helper()
+	tg, err := remote.New(driver.TargetConfig{Name: "r", Driver: "remote", Address: addr, Options: opts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tg.Close() })
+	return tg
+}
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := l.Addr().String()
+	_ = l.Close()
+	return a
+}
+
+// startRun serves the target with serve.Run and waits until it answers.
+func startRun(t *testing.T, o serve.Options, probe *remote.Target) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- serve.Run(ctx, o) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("Run did not stop")
+		}
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		hctx, hc := context.WithTimeout(ctx, time.Second)
+		err := probe.Health(hctx)
+		hc()
+		if err == nil || connect.CodeOf(err) == connect.CodeUnauthenticated {
+			return
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("Run ended early: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server not ready: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func exercise(t *testing.T, tg *remote.Target) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	info, err := tg.Describe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.GetModel() != "X1" || len(info.GetFacets()) != 1 || info.GetFacets()[0] != modelv1.Facet_FACET_SWITCH {
+		t.Fatalf("describe: %v", info)
+	}
+	if err := tg.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	si, err := tg.SwitchInfo(ctx, 0)
+	if err != nil || si.GetPortCount() != 2 || si.GetCaps().GetVlanMax() != 8 {
+		t.Fatalf("switch info: %v %v", si, err)
+	}
+	snap, err := tg.CollectPorts(ctx, 0)
+	if err != nil || snap.GetPorts()[0].GetRxPackets() != 1<<40 {
+		t.Fatalf("collect: %v %v", snap, err)
+	}
+	desired := &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 20, Name: "iot"}}}
+	plan, err := tg.PlanPorts(ctx, 0, desired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.GetChanges()[0].GetVlan() != 20 || !proto.Equal(&modelv1.SwitchPlan{Opaque: plan.GetOpaque()}, &modelv1.SwitchPlan{Opaque: []byte{1, 2, 3}}) {
+		t.Fatalf("plan: %v", plan)
+	}
+	res, err := tg.ApplyPorts(ctx, 0, plan)
+	if err != nil || !res.GetResults()[0].GetOk() {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	// A driver error arrives as an error with the message.
+	if _, err := tg.SwitchInfo(ctx, 5); err == nil {
+		t.Fatal("want error for unit 5")
+	}
+	// Missing facet.
+	_, err = tg.PlanSystem(ctx, 0, &modelv1.SystemConfig{})
+	if connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("PlanSystem: want unimplemented, got %v", err)
+	}
+	_, err = tg.ApplySystem(ctx, 0, &modelv1.SystemPlan{})
+	if connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("ApplySystem: want unimplemented, got %v", err)
+	}
+}
+
+func TestRoundTripUnixSocket(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	ft := &fakeTarget{}
+	tg := open(t, "unix://"+sock, map[string]string{"token": "s3cret"})
+	startRun(t, serve.Options{Listen: "unix://" + sock, Token: "s3cret", Target: ft}, tg)
+	exercise(t, tg)
+	if len(ft.applied) != 1 {
+		t.Fatalf("applied %d plans", len(ft.applied))
+	}
+	fi, err := os.Stat(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("socket mode %v", fi.Mode().Perm())
+	}
+}
+
+func TestRoundTripUnixSocketWithoutToken(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	tg := open(t, "unix://"+sock, nil)
+	startRun(t, serve.Options{Listen: "unix://" + sock, Target: &fakeTarget{}}, tg)
+	exercise(t, tg)
+}
+
+func TestStaleSocketIsReplaced(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.(*net.UnixListener).SetUnlinkOnClose(false)
+	_ = l.Close() // leaves the socket file
+	if _, err := os.Stat(sock); err != nil {
+		t.Fatal(err)
+	}
+	tg := open(t, "unix://"+sock, nil)
+	startRun(t, serve.Options{Listen: "unix://" + sock, Target: &fakeTarget{}}, tg)
+	exercise(t, tg)
+}
+
+func TestRegularFileIsNotRemoved(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := serve.Run(t.Context(), serve.Options{Listen: "unix://" + p, Target: &fakeTarget{}})
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatal("file was removed")
+	}
+}
+
+func TestRoundTripTCP(t *testing.T) {
+	addr := freeAddr(t)
+	tg := open(t, "http://"+addr, map[string]string{"token": "tok"})
+	startRun(t, serve.Options{Listen: addr, Token: "tok", Target: &fakeTarget{}}, tg)
+	exercise(t, tg)
+}
+
+func TestTCPNeedsToken(t *testing.T) {
+	err := serve.Run(t.Context(), serve.Options{Listen: "127.0.0.1:0", Target: &fakeTarget{}})
+	if err == nil {
+		t.Fatal("want error without token")
+	}
+}
+
+func TestPasswordIsTheTokenFallback(t *testing.T) {
+	srv := httptest.NewServer(serve.NewHandler(&fakeTarget{}, "pw"))
+	defer srv.Close()
+	tg, err := remote.New(driver.TargetConfig{Address: srv.URL, Password: "pw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tg.Health(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTokenRejection(t *testing.T) {
+	srv := httptest.NewServer(serve.NewHandler(&fakeTarget{}, "right"))
+	defer srv.Close()
+	for name, token := range map[string]string{"wrong": "wrong", "empty": "", "prefix": "righ", "longer": "rightt"} {
+		t.Run(name, func(t *testing.T) {
+			tg := open(t, srv.URL, map[string]string{"token": token})
+			for _, call := range []func() error{
+				func() error { _, err := tg.Describe(t.Context()); return err },
+				func() error { return tg.Health(t.Context()) },
+				func() error { _, err := tg.CollectPorts(t.Context(), 0); return err },
+				func() error { _, err := tg.PlanSystem(t.Context(), 0, nil); return err },
+			} {
+				if err := call(); connect.CodeOf(err) != connect.CodeUnauthenticated {
+					t.Fatalf("want unauthenticated, got %v", err)
+				}
+			}
+		})
+	}
+	good := open(t, srv.URL, map[string]string{"token": "right"})
+	if err := good.Health(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHealthErrorAndDeadlineMapping(t *testing.T) {
+	ft := &fakeTarget{healthErr: errors.New("switch down")}
+	srv := httptest.NewServer(serve.NewHandler(ft, "t"))
+	defer srv.Close()
+	tg := open(t, srv.URL, map[string]string{"token": "t"})
+	err := tg.Health(t.Context())
+	if err == nil || connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("got %v", err)
+	}
+	ft.healthErr = context.DeadlineExceeded
+	err = tg.Health(t.Context())
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want deadline error, got %v", err)
+	}
+}
+
+func TestAddressValidation(t *testing.T) {
+	for _, tc := range []struct {
+		addr string
+		opts map[string]string
+		ok   bool
+	}{
+		{"unix:///run/x.sock", nil, true},
+		{"unix://", nil, false},
+		{"http://localhost:9000", nil, true},
+		{"http://127.0.0.1:9000", nil, true},
+		{"http://[::1]:9000", nil, true},
+		{"http://10.0.0.5:9000", nil, false},
+		{"https://10.0.0.5:9000", nil, true},
+		{"https://10.0.0.5:9000", map[string]string{"insecure_skip_verify": "true"}, true},
+		{"https://10.0.0.5:9000", map[string]string{"insecure_skip_verify": "maybe"}, false},
+		{"https://10.0.0.5:9000", map[string]string{"ca_file": "/nonexistent.pem"}, false},
+		{"ftp://x", nil, false},
+		{"", nil, false},
+	} {
+		_, err := remote.New(driver.TargetConfig{Address: tc.addr, Options: tc.opts})
+		if (err == nil) != tc.ok {
+			t.Errorf("%q %v: err=%v, want ok=%v", tc.addr, tc.opts, err, tc.ok)
+		}
+	}
+}
+
+func TestRegistered(t *testing.T) {
+	f, err := driver.Lookup(remote.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg, err := f(t.Context(), driver.TargetConfig{Address: "unix:///nonexistent.sock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Connecting fails, and Close works.
+	if err := tg.Health(t.Context()); err == nil {
+		t.Error("want connection error")
+	}
+	_ = tg.Close()
+}

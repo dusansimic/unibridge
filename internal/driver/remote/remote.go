@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+// Package remote is the driver "remote": a Target that forwards every call to a driver
+// server (package serve) over ConnectRPC.
+//
+// TargetConfig.Address is one of:
+//
+//	unix:///path/to/driver.sock
+//	https://host:port
+//	http://host:port        (only for localhost)
+//
+// Options: "token" (bearer token; TargetConfig.Password is used when it is empty),
+// "ca_file" (PEM file with extra CA certificates), "insecure_skip_verify" ("true" turns
+// certificate checks off; the default is "false").
+package remote
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/dusansimic/unibridge/internal/driver"
+	driverv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/driver/v1"
+	"github.com/dusansimic/unibridge/internal/gen/unibridge/driver/v1/driverv1connect"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+)
+
+// Name is the registered driver name.
+const Name = "remote"
+
+func init() {
+	driver.Register(Name, "Forwards to a driver server over ConnectRPC (unix socket or HTTPS)", Open)
+}
+
+// Target forwards to a remote driver server. It implements driver.Target,
+// driver.SwitchFacet and driver.SystemFacet. The server may lack a facet:
+// Describe lists the facets that work, and a call to a missing facet fails
+// with an error that matches connect.CodeUnimplemented.
+type Target struct {
+	name   string
+	target driverv1connect.TargetServiceClient
+	sw     driverv1connect.SwitchServiceClient
+	sys    driverv1connect.SystemServiceClient
+	hc     *http.Client
+}
+
+var (
+	_ driver.Target      = (*Target)(nil)
+	_ driver.SwitchFacet = (*Target)(nil)
+	_ driver.SystemFacet = (*Target)(nil)
+)
+
+// Open creates the Target. It sends nothing: the first call connects.
+func Open(_ context.Context, cfg driver.TargetConfig) (driver.Target, error) {
+	return New(cfg)
+}
+
+// New is Open with the concrete type.
+func New(cfg driver.TargetConfig) (*Target, error) {
+	base, transport, err := buildTransport(cfg)
+	if err != nil {
+		return nil, err
+	}
+	token := cfg.Options["token"]
+	if token == "" {
+		token = cfg.Password
+	}
+	var opts []connect.ClientOption
+	if token != "" {
+		opts = append(opts, connect.WithInterceptors(bearer(token)))
+	}
+	hc := &http.Client{Transport: transport}
+	return &Target{
+		name:   cfg.Name,
+		hc:     hc,
+		target: driverv1connect.NewTargetServiceClient(hc, base, opts...),
+		sw:     driverv1connect.NewSwitchServiceClient(hc, base, opts...),
+		sys:    driverv1connect.NewSystemServiceClient(hc, base, opts...),
+	}, nil
+}
+
+func buildTransport(cfg driver.TargetConfig) (string, *http.Transport, error) {
+	insecureSkip := false
+	if v := cfg.Options["insecure_skip_verify"]; v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return "", nil, fmt.Errorf("remote: option insecure_skip_verify: %w", err)
+		}
+		insecureSkip = b
+	}
+	tr := &http.Transport{
+		MaxIdleConns:        4,
+		IdleConnTimeout:     60 * time.Second,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
+	addr := cfg.Address
+	switch {
+	case strings.HasPrefix(addr, "unix://"):
+		path := strings.TrimPrefix(addr, "unix://")
+		if path == "" {
+			return "", nil, errors.New("remote: empty unix socket path")
+		}
+		tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", path)
+		}
+		return "http://unix", tr, nil
+	case strings.HasPrefix(addr, "http://"), strings.HasPrefix(addr, "https://"):
+		u, err := url.Parse(addr)
+		if err != nil || u.Host == "" {
+			return "", nil, fmt.Errorf("remote: bad address %q", addr)
+		}
+		if u.Scheme == "http" && !isLocalhost(u.Hostname()) {
+			return "", nil, fmt.Errorf("remote: plain http is only allowed for localhost, use https for %q", u.Hostname())
+		}
+		if u.Scheme == "https" {
+			tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecureSkip} //nolint:gosec // opt-in, default false
+			if ca := cfg.Options["ca_file"]; ca != "" {
+				pem, err := os.ReadFile(ca) //nolint:gosec // path comes from the operator config
+				if err != nil {
+					return "", nil, fmt.Errorf("remote: read ca_file: %w", err)
+				}
+				pool, err := x509.SystemCertPool()
+				if err != nil || pool == nil {
+					pool = x509.NewCertPool()
+				}
+				if !pool.AppendCertsFromPEM(pem) {
+					return "", nil, fmt.Errorf("remote: ca_file %s has no certificates", ca)
+				}
+				tlsCfg.RootCAs = pool
+			}
+			tr.TLSClientConfig = tlsCfg
+			tr.ForceAttemptHTTP2 = true
+		}
+		return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/"), tr, nil
+	default:
+		return "", nil, fmt.Errorf("remote: address %q must start with unix://, https:// or http://", addr)
+	}
+}
+
+func isLocalhost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func bearer(token string) connect.Interceptor {
+	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			req.Header().Set("Authorization", "Bearer "+token)
+			return next(ctx, req)
+		}
+	})
+}
+
+// mapErr keeps the connect error in the chain (use connect.CodeOf to read the code)
+// and makes deadline and cancel errors match the context errors.
+func (t *Target) mapErr(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	switch connect.CodeOf(err) {
+	case connect.CodeDeadlineExceeded:
+		return fmt.Errorf("remote %s: %w: %w", op, context.DeadlineExceeded, err)
+	case connect.CodeCanceled:
+		return fmt.Errorf("remote %s: %w: %w", op, context.Canceled, err)
+	default:
+		return fmt.Errorf("remote %s: %w", op, err)
+	}
+}
+
+// Describe returns the server's description. The facets are those of the server.
+func (t *Target) Describe(ctx context.Context) (*modelv1.TargetInfo, error) {
+	r, err := t.target.Describe(ctx, connect.NewRequest(&driverv1.DescribeRequest{}))
+	if err != nil {
+		return nil, t.mapErr("describe", err)
+	}
+	info := r.Msg.GetInfo()
+	if info == nil {
+		return nil, errors.New("remote describe: empty response")
+	}
+	return info, nil
+}
+
+// Health calls the server's Health.
+func (t *Target) Health(ctx context.Context) error {
+	_, err := t.target.Health(ctx, connect.NewRequest(&driverv1.HealthRequest{}))
+	return t.mapErr("health", err)
+}
+
+// Close releases idle connections.
+func (t *Target) Close() error {
+	t.hc.CloseIdleConnections()
+	return nil
+}
+
+// SwitchInfo implements driver.SwitchFacet.
+func (t *Target) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInfo, error) {
+	r, err := t.sw.GetSwitchInfo(ctx, connect.NewRequest(&driverv1.GetSwitchInfoRequest{Unit: unit}))
+	if err != nil {
+		return nil, t.mapErr("switch info", err)
+	}
+	return r.Msg.GetInfo(), nil
+}
+
+// CollectPorts implements driver.SwitchFacet.
+func (t *Target) CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchSnapshot, error) {
+	r, err := t.sw.CollectPorts(ctx, connect.NewRequest(&driverv1.CollectPortsRequest{Unit: unit}))
+	if err != nil {
+		return nil, t.mapErr("collect ports", err)
+	}
+	return r.Msg.GetSnapshot(), nil
+}
+
+// PlanPorts implements driver.SwitchFacet.
+func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
+	r, err := t.sw.PlanPorts(ctx, connect.NewRequest(&driverv1.PlanPortsRequest{Unit: unit, Desired: desired}))
+	if err != nil {
+		return nil, t.mapErr("plan ports", err)
+	}
+	return r.Msg.GetPlan(), nil
+}
+
+// ApplyPorts implements driver.SwitchFacet.
+func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+	r, err := t.sw.ApplyPorts(ctx, connect.NewRequest(&driverv1.ApplyPortsRequest{Unit: unit, Plan: plan}))
+	if err != nil {
+		return nil, t.mapErr("apply ports", err)
+	}
+	return r.Msg.GetResult(), nil
+}
+
+// PlanSystem implements driver.SystemFacet.
+func (t *Target) PlanSystem(ctx context.Context, unit int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
+	r, err := t.sys.PlanSystem(ctx, connect.NewRequest(&driverv1.PlanSystemRequest{Unit: unit, Desired: desired}))
+	if err != nil {
+		return nil, t.mapErr("plan system", err)
+	}
+	return r.Msg.GetPlan(), nil
+}
+
+// ApplySystem implements driver.SystemFacet.
+func (t *Target) ApplySystem(ctx context.Context, unit int32, plan *modelv1.SystemPlan) (*modelv1.ApplyResult, error) {
+	r, err := t.sys.ApplySystem(ctx, connect.NewRequest(&driverv1.ApplySystemRequest{Unit: unit, Plan: plan}))
+	if err != nil {
+		return nil, t.mapErr("apply system", err)
+	}
+	return r.Msg.GetResult(), nil
+}
