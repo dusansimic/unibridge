@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: BSD-2-Clause
+import { useTransport } from "@connectrpc/connect-query";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { Brand } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { login } from "@/lib/auth";
+import { TextField } from "@/components/form-field";
+import { useDocumentTitle } from "@/hooks/use-document-title";
+import { login, safeNextPath } from "@/lib/auth";
+import { errorMessage } from "@/lib/errors";
+import { fieldError } from "@/lib/validation";
 import { useAuthStore } from "@/stores/auth";
 
 export function validateRequired(label: string) {
@@ -17,14 +20,13 @@ export function validateRequired(label: string) {
     value.trim().length === 0 ? `${label} is required` : undefined;
 }
 
-function fieldError(errors: unknown[]): string | undefined {
-  const first = errors.find((e) => typeof e === "string");
-  return typeof first === "string" ? first : undefined;
-}
-
 export function LoginPage() {
   const setUser = useAuthStore((s) => s.setUser);
   const navigate = useNavigate();
+  const transport = useTransport();
+  const [params] = useSearchParams();
+  const next = safeNextPath(params.get("next"));
+  useDocumentTitle("Sign in");
   const [error, setError] = useState<string | null>(null);
 
   const form = useForm({
@@ -32,14 +34,14 @@ export function LoginPage() {
     onSubmit: async ({ value }) => {
       setError(null);
       try {
-        const user = await login({
+        const user = await login(transport, {
           username: value.username.trim(),
           password: value.password,
         });
         setUser(user);
-        void navigate("/units", { replace: true });
+        void navigate(next, { replace: true });
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Login failed");
+        setError(errorMessage(e));
       }
     },
   });
@@ -64,7 +66,7 @@ export function LoginPage() {
             onSubmit={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              void form.handleSubmit();
+              void form.validateAllFields("submit").then(() => form.handleSubmit());
             }}
           >
             {error && (
@@ -79,30 +81,18 @@ export function LoginPage() {
                 onSubmit: validateRequired("Username"),
               }}
             >
-              {(field) => {
-                const err = fieldError(field.state.meta.errors);
-                return (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="username">Username</Label>
-                    <Input
-                      id="username"
-                      name="username"
-                      autoComplete="username"
-                      autoFocus
-                      value={field.state.value}
-                      aria-invalid={!!err}
-                      aria-describedby={err ? "username-error" : undefined}
-                      onBlur={field.handleBlur}
-                      onChange={(e) => field.handleChange(e.target.value)}
-                    />
-                    {err && (
-                      <p id="username-error" className="text-xs text-destructive">
-                        {err}
-                      </p>
-                    )}
-                  </div>
-                );
-              }}
+              {(field) => (
+                <TextField
+                  id="username"
+                  label="Username"
+                  autoComplete="username"
+                  autoFocus
+                  value={field.state.value}
+                  error={fieldError(field.state.meta.errors)}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                />
+              )}
             </form.Field>
             <form.Field
               name="password"
@@ -111,30 +101,18 @@ export function LoginPage() {
                 onSubmit: validateRequired("Password"),
               }}
             >
-              {(field) => {
-                const err = fieldError(field.state.meta.errors);
-                return (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="password">Password</Label>
-                    <Input
-                      id="password"
-                      name="password"
-                      type="password"
-                      autoComplete="current-password"
-                      value={field.state.value}
-                      aria-invalid={!!err}
-                      aria-describedby={err ? "password-error" : undefined}
-                      onBlur={field.handleBlur}
-                      onChange={(e) => field.handleChange(e.target.value)}
-                    />
-                    {err && (
-                      <p id="password-error" className="text-xs text-destructive">
-                        {err}
-                      </p>
-                    )}
-                  </div>
-                );
-              }}
+              {(field) => (
+                <TextField
+                  id="password"
+                  label="Password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={field.state.value}
+                  error={fieldError(field.state.meta.errors)}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                />
+              )}
             </form.Field>
             <form.Subscribe selector={(s) => s.isSubmitting}>
               {(submitting) => (

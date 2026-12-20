@@ -7,9 +7,12 @@ import { App } from "@/app";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { queryClient } from "@/lib/query-client";
+import { createQueryClient } from "@/lib/query-client";
+import { handleSessionExpired } from "@/lib/session";
 import { transport } from "@/lib/transport";
 import "./index.css";
+
+const queryClient = createQueryClient(() => handleSessionExpired(queryClient));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

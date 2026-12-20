@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// Captures documentation screenshots. Skipped unless UB_SHOTS_DIR is set. Uses the mock API, or a
+// real backend when UB_UI_BASE_URL and UB_UI_REAL=1 are set.
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { openSignedIn, REAL } from "./helpers";
+import { installMockApi } from "./mock-api";
+
+const dir = process.env.UB_SHOTS_DIR;
+test.skip(!dir, "set UB_SHOTS_DIR to capture screenshots");
+
+const schemes = ["light", "dark"] as const;
+
+async function shot(page: Page, name: string) {
+  mkdirSync(dir!, { recursive: true });
+  // Let skeletons, animations and relative times settle.
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(dir!, `${name}.png`) });
+}
+
+for (const scheme of schemes) {
+  test.describe(scheme, () => {
+    test.use({ colorScheme: scheme, viewport: { width: 1280, height: 800 } });
+
+    test("login", async ({ page }) => {
+      if (!REAL) await installMockApi(page, { loggedIn: false });
+      await page.goto("/login");
+      await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+      await shot(page, `stage2-login-${scheme}`);
+    });
+
+    test("units", async ({ page }) => {
+      await openSignedIn(page, "/units");
+      await expect(page.getByTestId("port-strip").first()).toBeVisible();
+      await shot(page, `stage2-units-${scheme}`);
+    });
+
+    test("unit detail", async ({ page }) => {
+      await openSignedIn(page, "/units/lab-8%2F0");
+      await expect(page.getByTestId("ports-table")).toBeVisible();
+      await shot(page, `stage2-unit-detail-ports-${scheme}`);
+      await page.getByRole("tab", { name: "VLANs" }).click();
+      await expect(page.getByTestId("vlan-matrix")).toBeVisible();
+      await shot(page, `stage2-unit-detail-vlans-${scheme}`);
+    });
+
+    test("plans", async ({ page }) => {
+      await openSignedIn(page, "/plans");
+      await expect(page.getByRole("heading", { name: "Plans", level: 1 })).toBeVisible();
+      await page.getByRole("tab", { name: "All" }).click();
+      await shot(page, `stage2-plans-${scheme}`);
+    });
+
+    test("plan detail", async ({ page }) => {
+      await openSignedIn(page, "/plans/41");
+      await expect(page.getByTestId("plan-diff-row").first()).toBeVisible();
+      await shot(page, `stage2-plan-detail-${scheme}`);
+      if (scheme === "dark") {
+        await page.getByRole("button", { name: "Approve" }).click();
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await shot(page, "stage2-plan-detail-approve-dialog-dark");
+      }
+    });
+
+    test("events", async ({ page }) => {
+      await openSignedIn(page, "/events");
+      await expect(page.getByTestId("event-row").first()).toBeVisible();
+      await shot(page, `stage2-events-${scheme}`);
+    });
+
+    test("users", async ({ page }) => {
+      await openSignedIn(page, "/users");
+      await expect(page.getByTestId("sessions-table")).toBeVisible();
+      await shot(page, `stage2-users-${scheme}`);
+    });
+  });
+}
+
+test.describe("phone", () => {
+  test.use({ colorScheme: "dark", viewport: { width: 390, height: 844 } });
+
+  test("units", async ({ page }) => {
+    await openSignedIn(page, "/units");
+    await expect(page.getByTestId("port-strip").first()).toBeVisible();
+    await shot(page, "stage2-units-phone-dark");
+  });
+
+  test("plan detail", async ({ page }) => {
+    await openSignedIn(page, "/plans/41");
+    await expect(page.getByTestId("plan-diff-row").first()).toBeVisible();
+    await shot(page, "stage2-plan-detail-phone-dark");
+  });
+});

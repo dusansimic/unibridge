@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// Mappers from generated protobuf messages to the view-model types in ./types.
+import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
+import {
+  InformState as PbInformState,
+  PlanStatus as PbPlanStatus,
+  UnitHealth as PbUnitHealth,
+  type Event as PbEvent,
+  type Plan as PbPlan,
+  type Session as PbSession,
+  type UnhandledKey as PbUnhandledKey,
+  type Unit as PbUnit,
+  type User as PbUser,
+} from "@/gen/unibridge/admin/v1/admin_pb";
+import {
+  ChangeKind as PbChangeKind,
+  type Change as PbChange,
+  type PortConfig,
+  type PortState as PbPortState,
+} from "@/gen/unibridge/model/v1/model_pb";
+import type {
+  ChangeKind,
+  ChangeView,
+  EventView,
+  GateRule,
+  InformState,
+  PlanStatus,
+  PlanView,
+  PortMembership,
+  PortStatsView,
+  PortView,
+  SessionView,
+  UnhandledKeyView,
+  UnitHealth,
+  UnitView,
+  UserView,
+} from "@/lib/types";
+
+export function toDate(ts: Timestamp | undefined): Date | null {
+  return ts ? timestampDate(ts) : null;
+}
+
+/** Converts int64 values (bigint) to numbers; ids and counters stay far below 2^53. */
+export function toNum(v: bigint | number): number {
+  return Number(v);
+}
+
+export function mapHealth(h: PbUnitHealth): UnitHealth {
+  switch (h) {
+    case PbUnitHealth.HEALTHY:
+      return "healthy";
+    case PbUnitHealth.UNHEALTHY:
+      return "unhealthy";
+    default:
+      return "starting";
+  }
+}
+
+export function mapInformState(s: PbInformState): InformState {
+  switch (s) {
+    case PbInformState.ADOPTING:
+      return "adopting";
+    case PbInformState.CONNECTED:
+      return "connected";
+    case PbInformState.PAUSED:
+      return "paused";
+    default:
+      return "pending";
+  }
+}
+
+export function mapPlanStatus(s: PbPlanStatus): PlanStatus {
+  switch (s) {
+    case PbPlanStatus.HELD:
+      return "held";
+    case PbPlanStatus.APPLIED:
+      return "applied";
+    case PbPlanStatus.FAILED:
+      return "failed";
+    case PbPlanStatus.SUPERSEDED:
+      return "superseded";
+    case PbPlanStatus.AUTO_APPLIED:
+      return "auto-applied";
+    default:
+      return "held";
+  }
+}
+
+const CHANGE_KINDS: Partial<Record<PbChangeKind, ChangeKind>> = {
+  [PbChangeKind.VLAN_CREATE]: "VLAN_CREATE",
+  [PbChangeKind.VLAN_DELETE]: "VLAN_DELETE",
+  [PbChangeKind.PORT_PVID]: "PORT_PVID",
+  [PbChangeKind.PORT_MEMBERSHIP]: "PORT_MEMBERSHIP",
+  [PbChangeKind.PORT_ENABLE]: "PORT_ENABLE",
+  [PbChangeKind.PORT_SPEED]: "PORT_SPEED",
+  [PbChangeKind.MIRROR]: "MIRROR",
+  [PbChangeKind.LAG]: "LAG",
+  [PbChangeKind.SYSTEM_MGMT_VLAN]: "SYSTEM_MGMT_VLAN",
+  [PbChangeKind.SYSTEM_OTHER]: "SYSTEM_OTHER",
+  [PbChangeKind.PORT_NAME]: "PORT_NAME",
+};
+
+export function mapChange(c: PbChange, index?: number): ChangeView {
+  return {
+    kind: CHANGE_KINDS[c.kind] ?? "SYSTEM_OTHER",
+    port: c.port,
+    vlan: c.vlan,
+    field: c.field,
+    oldValue: c.oldValue,
+    newValue: c.newValue,
+    tags: [...c.tags],
+    index,
+  };
+}
+
+const GATE_RULES = new Set<string>(["first-push", "wide-change", "mgmt-path", "vlan-removal"]);
+
+export function isGateRule(r: string): r is GateRule {
+  return GATE_RULES.has(r);
+}
+
+export function mapPlan(p: PbPlan): PlanView {
+  return {
+    id: toNum(p.id),
+    unitId: p.unitId,
+    cfgversion: p.cfgversion,
+    status: mapPlanStatus(p.status),
+    changes: p.changes.map((c, i) => mapChange(c, i)),
+    gateReasons: p.gateReasons.filter(isGateRule),
+    createdAt: toDate(p.createdAt) ?? new Date(0),
+    decidedBy: p.decidedBy || undefined,
+    decidedAt: toDate(p.decidedAt) ?? undefined,
+    commitErrors: p.commitErrors.map((e) => ({ key: e.key, message: e.message })),
+    results: (p.result?.results ?? []).map((r) => ({
+      changeIndex: r.changeIndex,
+      ok: r.ok,
+      error: r.error,
+    })),
+  };
+}
+
+export function mapEvent(e: PbEvent): EventView {
+  return {
+    id: toNum(e.id),
+    unitId: e.unitId,
+    kind: e.kind,
+    message: e.message,
+    at: toDate(e.at) ?? new Date(0),
+  };
+}
+
+export function mapUnhandledKey(k: PbUnhandledKey): UnhandledKeyView {
+  return {
+    unitId: k.unitId,
+    key: k.key,
+    firstSeen: toDate(k.firstSeen) ?? new Date(0),
+    lastSeen: toDate(k.lastSeen) ?? new Date(0),
+    count: toNum(k.count),
+  };
+}
+
+export function mapUser(u: PbUser): UserView {
+  return {
+    id: String(u.id),
+    username: u.username,
+    isAdmin: u.isAdmin,
+    createdAt: toDate(u.createdAt),
+  };
+}
+
+export function mapSession(s: PbSession): SessionView {
+  return {
+    id: s.id,
+    userId: String(s.userId),
+    username: s.username,
+    createdAt: toDate(s.createdAt),
+    lastSeenAt: toDate(s.lastSeenAt),
+    expiresAt: toDate(s.expiresAt),
+    userAgent: s.userAgent,
+    ip: s.ip,
+    current: s.current,
+  };
+}
+
+const CAP_KEYS = [
+  "vlan_8021q",
+  "vlan_max",
+  "vlan_id_max",
+  "pvid",
+  "port_enable",
+  "port_speed",
+  "mirror",
+  "lag_static",
+  "lacp",
+  "igmp_global",
+  "fdb",
+  "byte_counters",
+  "mgmt_vlan",
+  "port_names",
+] as const;
+
+function mapCapabilities(u: PbUnit): Record<string, boolean | number> {
+  const caps = u.switchInfo?.caps;
+  if (!caps) return {};
+  return {
+    vlan_8021q: caps.vlan8021q,
+    vlan_max: caps.vlanMax,
+    vlan_id_max: caps.vlanIdMax,
+    pvid: caps.pvid,
+    port_enable: caps.portEnable,
+    port_speed: caps.portSpeed,
+    mirror: caps.mirror,
+    lag_static: caps.lagStatic,
+    lacp: caps.lacp,
+    igmp_global: caps.igmpGlobal,
+    fdb: caps.fdb,
+    byte_counters: caps.byteCounters,
+    mgmt_vlan: caps.mgmtVlan,
+    port_names: caps.portNames,
+  };
+}
+
+export const CAPABILITY_KEYS: readonly string[] = CAP_KEYS;
+
+function cfgFor(cfgPorts: PortConfig[], index: number): PortConfig | undefined {
+  return cfgPorts.find((p) => p.index === index);
+}
+
+/**
+ * Maps a unit message to the view model. Ports come from switch_info (static layout) merged with
+ * the latest snapshot (state and config). Snapshot ports without switch_info are still shown.
+ */
+export function mapUnit(u: PbUnit): UnitView {
+  const info = u.switchInfo;
+  const snap = u.snapshot;
+  const cfgPorts = snap?.config?.ports ?? [];
+  const states = new Map<number, PbPortState>((snap?.ports ?? []).map((p) => [p.index, p]));
+
+  const indexes = new Set<number>();
+  info?.ports.forEach((p) => indexes.add(p.index));
+  snap?.ports.forEach((p) => indexes.add(p.index));
+  const sorted = [...indexes].sort((a, b) => a - b);
+  const infoByIndex = new Map((info?.ports ?? []).map((p) => [p.index, p]));
+
+  const uplink = u.portMap?.uplink ?? 0;
+  const prot = new Set(u.portMap?.protected ?? []);
+
+  const ports: PortView[] = [];
+  const stats: PortStatsView[] = [];
+  const membership: PortMembership[] = [];
+  for (const index of sorted) {
+    const st = states.get(index);
+    const cfg = cfgFor(cfgPorts, index);
+    const name = infoByIndex.get(index)?.name || cfg?.name || "";
+    const pvid = cfg?.pvid ?? 1;
+    const untagged = cfg ? [...cfg.untagged] : [];
+    const tagged = cfg ? [...cfg.tagged] : [];
+    ports.push({
+      index,
+      linkUp: st?.linkUp ?? false,
+      speedMbps: st?.speedMbps ?? 0,
+      enabled: st?.enabled ?? true,
+      isUplink: uplink === index,
+      isProtected: prot.has(index),
+      pvid,
+      label: name || `Port ${index}`,
+    });
+    membership.push({ index, pvid, untagged, tagged });
+    stats.push({
+      index,
+      name,
+      linkUp: st?.linkUp ?? false,
+      speedMbps: st?.speedMbps ?? 0,
+      fullDuplex: st?.fullDuplex ?? false,
+      enabled: st?.enabled ?? true,
+      pvid,
+      untagged,
+      tagged,
+      rxPackets: toNum(st?.rxPackets ?? 0n),
+      txPackets: toNum(st?.txPackets ?? 0n),
+      rxBytes: toNum(st?.rxBytes ?? 0n),
+      txBytes: toNum(st?.txBytes ?? 0n),
+      rxErrors: toNum(st?.rxErrors ?? 0n),
+      txErrors: toNum(st?.txErrors ?? 0n),
+    });
+  }
+
+  return {
+    id: u.id,
+    name: u.name || u.id,
+    target: u.target,
+    driver: u.driver,
+    model: u.model,
+    modelDisplay: u.modelDisplay || u.model,
+    mac: u.mac,
+    serial: u.serial,
+    health: mapHealth(u.health),
+    informState: mapInformState(u.informState),
+    adopted: u.adopted,
+    lastInform: toDate(u.lastInform),
+    lastCollect: toDate(u.lastCollect),
+    lastError: u.lastError,
+    heldPlanId: toNum(u.heldPlanId),
+    ports,
+    vlans: (snap?.config?.vlans ?? []).map((v) => ({ id: v.id, name: v.name })),
+    membership,
+    capabilities: mapCapabilities(u),
+    portStats: stats,
+    controllerUrl: u.controllerUrl || undefined,
+    portMap: u.portMap
+      ? {
+          uplink: u.portMap.uplink,
+          protected: [...u.portMap.protected],
+          profilePortCount: u.portMap.profilePortCount,
+        }
+      : undefined,
+    snapshotAt: toDate(snap?.at),
+  };
+}

@@ -20,9 +20,9 @@ export default defineConfig({
   webServer: externalBase
     ? undefined
     : {
-        command: `pnpm preview --host 127.0.0.1 --port ${webPort}`,
+        command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${webPort}`,
         url: baseURL,
         reuseExistingServer: !process.env.CI,
-        timeout: 60_000,
+        timeout: 180_000,
       },
 });

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
+import { useTransport } from "@connectrpc/connect-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
-import { useNavigate } from "react-router";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,38 +19,54 @@ import { useAuthStore } from "@/stores/auth";
 export function UserMenu() {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
-  const navigate = useNavigate();
+  const transport = useTransport();
+  const queryClient = useQueryClient();
   const name = user?.username ?? "guest";
 
   async function onLogout() {
-    await logout();
+    await logout(transport);
+    queryClient.clear();
+    // The route guard sends anonymous visitors to /login.
     setUser(null);
-    void navigate("/login");
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="User menu" className="rounded-full">
-          <Avatar className="size-7">
-            <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">
-              {name.slice(0, 2).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-44">
-        <DropdownMenuLabel className="flex flex-col">
-          <span className="text-sm font-medium">{name}</span>
-          <span className="text-xs font-normal text-muted-foreground">
-            {user ? (user.isAdmin ? "Administrator" : "Viewer") : "Not signed in"}
-          </span>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void onLogout()}>
-          <LogOut className="size-4" /> Log out
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div className="flex items-center gap-1.5">
+      {user?.isAdmin && (
+        <Badge variant="secondary" className="hidden sm:inline-flex" data-testid="admin-badge">
+          Admin
+        </Badge>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            className="gap-2 rounded-full px-1.5"
+            aria-label={`User menu for ${name}`}
+          >
+            <Avatar className="size-6">
+              <AvatarFallback className="bg-primary text-[10px] font-semibold text-primary-foreground">
+                {name.slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <span className="hidden max-w-32 truncate text-sm sm:inline" data-testid="username">
+              {name}
+            </span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-44">
+          <DropdownMenuLabel className="flex flex-col">
+            <span className="text-sm font-medium">{name}</span>
+            <span className="text-xs font-normal text-muted-foreground">
+              {user?.isAdmin ? "Administrator" : "User"}
+            </span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => void onLogout()}>
+            <LogOut className="size-4" /> Log out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

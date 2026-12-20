@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
+import { createClient, type Transport } from "@connectrpc/connect";
+import { AuthService, type User } from "@/gen/unibridge/admin/v1/admin_pb";
+import { isUnauthenticated } from "@/lib/errors";
 import type { AuthUser } from "@/stores/auth";
 
 export interface Credentials {
@@ -6,16 +9,45 @@ export interface Credentials {
   password: string;
 }
 
-/**
- * PLACEHOLDER. The next step replaces this with a call to AuthService.Login
- * through the ConnectRPC transport. For now it accepts any credentials.
- */
-export async function login(credentials: Credentials): Promise<AuthUser> {
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  return { id: "1", username: credentials.username, isAdmin: true };
+export function toAuthUser(u: User | undefined): AuthUser {
+  if (!u) throw new Error("The server returned no user.");
+  return { id: String(u.id), username: u.username, isAdmin: u.isAdmin };
 }
 
-/** PLACEHOLDER for AuthService.Logout. */
-export async function logout(): Promise<void> {
-  await Promise.resolve();
+/** Returns the signed in user, or null when there is no valid session. */
+export async function fetchMe(transport: Transport): Promise<AuthUser | null> {
+  const client = createClient(AuthService, transport);
+  try {
+    const res = await client.me({});
+    return toAuthUser(res.user);
+  } catch (e) {
+    if (isUnauthenticated(e)) return null;
+    throw e;
+  }
+}
+
+/** Calls AuthService.Login (sets the session cookie), then confirms with Me. */
+export async function login(transport: Transport, credentials: Credentials): Promise<AuthUser> {
+  const client = createClient(AuthService, transport);
+  await client.login({ username: credentials.username, password: credentials.password });
+  const me = await fetchMe(transport);
+  if (!me) throw new Error("Signed in, but the session was not accepted. Check cookie settings.");
+  return me;
+}
+
+export async function logout(transport: Transport): Promise<void> {
+  const client = createClient(AuthService, transport);
+  try {
+    await client.logout({});
+  } catch {
+    // The session may already be gone; the local state is cleared either way.
+  }
+}
+
+/** Only same-origin absolute paths are allowed as a post-login target. */
+export function safeNextPath(next: string | null | undefined): string {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/login")) {
+    return "/units";
+  }
+  return next;
 }

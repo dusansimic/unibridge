@@ -35,6 +35,8 @@ export interface ChangeView {
   oldValue: string;
   newValue: string;
   tags: string[];
+  /** Position in the plan change list; links a change to its apply result. */
+  index?: number;
 }
 
 export type GateRule = "first-push" | "wide-change" | "mgmt-path" | "vlan-removal";
@@ -53,6 +55,19 @@ export interface PlanView {
   createdAt: Date;
   decidedBy?: string;
   decidedAt?: Date;
+  commitErrors?: CommitErrorView[];
+  results?: ChangeResultView[];
+}
+
+export interface CommitErrorView {
+  key: string;
+  message: string;
+}
+
+export interface ChangeResultView {
+  changeIndex: number;
+  ok: boolean;
+  error: string;
 }
 
 export interface EventView {
@@ -87,14 +102,37 @@ export interface UnitView {
   health: UnitHealth;
   informState: InformState;
   adopted: boolean;
-  lastInform: Date;
-  lastCollect: Date;
+  lastInform: Date | null;
+  lastCollect: Date | null;
   lastError: string;
   heldPlanId: number;
   ports: PortView[];
   vlans: VlanView[];
   membership: PortMembership[];
   capabilities: Record<string, boolean | number>;
+  /** Per-port counters and membership. Absent in demo fixtures. */
+  portStats?: PortStatsView[];
+  controllerUrl?: string;
+  portMap?: { uplink: number; protected: number[]; profilePortCount: number };
+  snapshotAt?: Date | null;
+}
+
+export interface PortStatsView {
+  index: number;
+  name: string;
+  linkUp: boolean;
+  speedMbps: number;
+  fullDuplex: boolean;
+  enabled: boolean;
+  pvid: number;
+  untagged: number[];
+  tagged: number[];
+  rxPackets: number;
+  txPackets: number;
+  rxBytes: number;
+  txBytes: number;
+  rxErrors: number;
+  txErrors: number;
 }
 
 export interface UnhandledKeyView {
@@ -109,6 +147,17 @@ export interface UserView {
   id: string;
   username: string;
   isAdmin: boolean;
-  sessions: number;
-  lastSeen: Date;
+  createdAt: Date | null;
+}
+
+export interface SessionView {
+  id: string;
+  userId: string;
+  username: string;
+  createdAt: Date | null;
+  lastSeenAt: Date | null;
+  expiresAt: Date | null;
+  userAgent: string;
+  ip: string;
+  current: boolean;
 }

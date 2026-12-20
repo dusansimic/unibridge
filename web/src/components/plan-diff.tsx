@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ChangeKind, ChangeView, GateRule } from "@/lib/types";
+import type { ChangeKind, ChangeResultView, ChangeView, GateRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const KIND_LABEL: Record<ChangeKind, string> = {
@@ -28,10 +28,10 @@ const KIND_LABEL: Record<ChangeKind, string> = {
 };
 
 export const GATE_REASON_TEXT: Record<GateRule, string> = {
-  "first-push": "First config push after adoption",
-  "wide-change": "Touches many ports",
-  "mgmt-path": "Touches the management path",
-  "vlan-removal": "Removes a VLAN that is in use",
+  "first-push": "First config from the controller after adoption",
+  "wide-change": "The change touches many ports at once",
+  "mgmt-path": "The change touches the management VLAN or its path",
+  "vlan-removal": "The change removes a VLAN that ports still use",
 };
 
 const WARN_TAGS = new Set(["protected-port", "vlan-in-use"]);
@@ -67,14 +67,24 @@ export function GateReasonChips({ reasons }: { reasons: GateRule[] }) {
   );
 }
 
+function ResultCell({ result }: { result?: ChangeResultView }) {
+  if (!result) return <span className="text-muted-foreground">-</span>;
+  if (result.ok) return <span className="font-medium text-success">OK</span>;
+  return <span className="font-medium text-danger">{result.error || "Failed"}</span>;
+}
+
 export interface PlanDiffProps {
   changes: ChangeView[];
   gateReasons?: GateRule[];
+  /** Apply results; when given, a Result column is shown. */
+  results?: ChangeResultView[];
   className?: string;
 }
 
-export function PlanDiff({ changes, gateReasons = [], className }: PlanDiffProps) {
+export function PlanDiff({ changes, gateReasons = [], results, className }: PlanDiffProps) {
   const groups = groupByPort(changes);
+  const showResults = !!results && results.length > 0;
+  const cols = showResults ? 5 : 4;
   return (
     <div className={cn("space-y-3", className)}>
       <GateReasonChips reasons={gateReasons} />
@@ -89,6 +99,7 @@ export function PlanDiff({ changes, gateReasons = [], className }: PlanDiffProps
                 <TableHead>Field</TableHead>
                 <TableHead>Change</TableHead>
                 <TableHead>Tags</TableHead>
+                {showResults && <TableHead>Result</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -96,7 +107,7 @@ export function PlanDiff({ changes, gateReasons = [], className }: PlanDiffProps
                 <Fragment key={port}>
                   <TableRow className="bg-muted/50 hover:bg-muted/50" data-testid="plan-diff-group">
                     <TableCell
-                      colSpan={4}
+                      colSpan={cols}
                       className="py-1 text-xs font-semibold text-muted-foreground"
                     >
                       {port === 0 ? "Global" : `Port ${port}`}
@@ -138,6 +149,11 @@ export function PlanDiff({ changes, gateReasons = [], className }: PlanDiffProps
                           ))}
                         </span>
                       </TableCell>
+                      {showResults && (
+                        <TableCell className="text-xs" data-testid="plan-diff-result">
+                          <ResultCell result={results?.find((r) => r.changeIndex === c.index)} />
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))}
                 </Fragment>

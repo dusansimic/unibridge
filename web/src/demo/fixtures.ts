@@ -322,14 +322,8 @@ export const unhandledKeys: UnhandledKeyView[] = [
 ];
 
 export const users: UserView[] = [
-  { id: "1", username: "admin", isAdmin: true, sessions: 2, lastSeen: ago(60) },
-  {
-    id: "2",
-    username: "viewer",
-    isAdmin: false,
-    sessions: 0,
-    lastSeen: ago(604_800),
-  },
+  { id: "1", username: "admin", isAdmin: true, createdAt: ago(900_000) },
+  { id: "2", username: "viewer", isAdmin: false, createdAt: ago(604_800) },
 ];
 
 export function findUnit(id: string): UnitView | undefined {

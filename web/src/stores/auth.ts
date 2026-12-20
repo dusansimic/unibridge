@@ -7,12 +7,18 @@ export interface AuthUser {
   isAdmin: boolean;
 }
 
+export type AuthStatus = "unknown" | "authenticated" | "anonymous";
+
 interface AuthState {
   user: AuthUser | null;
+  status: AuthStatus;
   setUser: (user: AuthUser | null) => void;
+  reset: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
-  setUser: (user) => set({ user }),
+  status: "unknown",
+  setUser: (user) => set({ user, status: user ? "authenticated" : "anonymous" }),
+  reset: () => set({ user: null, status: "unknown" }),
 }));

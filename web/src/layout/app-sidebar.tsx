@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
-import { CalendarClock, HelpCircle, Network, ScrollText, Users, Workflow } from "lucide-react";
+import { CalendarClock, HelpCircle, Network, Users, Workflow } from "lucide-react";
 import { NavLink, useLocation } from "react-router";
 import { Brand } from "@/components/logo";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
@@ -56,11 +55,6 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="px-3 pb-3 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
-        <span className="flex items-center gap-1.5">
-          <ScrollText className="size-3.5" aria-hidden /> Demo data
-        </span>
-      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   );
