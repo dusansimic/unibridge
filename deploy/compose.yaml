@@ -5,7 +5,7 @@
 #   docker compose up -d      (or: podman compose up -d)
 services:
   unibridge:
-    image: ghcr.io/dusansimic/unibridge:latest   # pin a version tag or digest in production
+    image: ghcr.io/dusansimic/unibridge:stable   # pin a version tag or digest in production
     # Host networking: the TP-Link ESCP discovery needs UDP broadcast replies on port 29809 from the
     # management VLAN. Inform to the controller is outbound HTTP only.
     network_mode: host
