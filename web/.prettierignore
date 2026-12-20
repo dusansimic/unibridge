@@ -1,0 +1,7 @@
+dist
+node_modules
+src/gen
+src/components/ui
+pnpm-lock.yaml
+playwright-report
+test-results

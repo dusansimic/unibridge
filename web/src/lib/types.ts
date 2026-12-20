@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// View-model types used by presentational components. They are independent of the
+// generated protobuf types; pages map API messages to these shapes.
+
+export interface PortView {
+  index: number;
+  linkUp: boolean;
+  speedMbps: number;
+  enabled: boolean;
+  isUplink: boolean;
+  isProtected: boolean;
+  pvid: number;
+  label: string;
+}
+
+export type ChangeKind =
+  | "VLAN_CREATE"
+  | "VLAN_DELETE"
+  | "PORT_PVID"
+  | "PORT_MEMBERSHIP"
+  | "PORT_ENABLE"
+  | "PORT_SPEED"
+  | "MIRROR"
+  | "LAG"
+  | "SYSTEM_MGMT_VLAN"
+  | "SYSTEM_OTHER"
+  | "PORT_NAME";
+
+export interface ChangeView {
+  kind: ChangeKind;
+  /** Device port index; 0 for changes that do not belong to a port. */
+  port: number;
+  vlan: number;
+  field: string;
+  oldValue: string;
+  newValue: string;
+  tags: string[];
+}
+
+export type GateRule = "first-push" | "wide-change" | "mgmt-path" | "vlan-removal";
+
+export type PlanStatus = "held" | "applied" | "failed" | "superseded" | "auto-applied";
+export type UnitHealth = "healthy" | "unhealthy" | "starting";
+export type InformState = "pending" | "adopting" | "connected" | "paused";
+
+export interface PlanView {
+  id: number;
+  unitId: string;
+  cfgversion: string;
+  status: PlanStatus;
+  changes: ChangeView[];
+  gateReasons: GateRule[];
+  createdAt: Date;
+  decidedBy?: string;
+  decidedAt?: Date;
+}
+
+export interface EventView {
+  id: number;
+  unitId: string;
+  kind: string;
+  message: string;
+  at: Date;
+}
+
+export interface VlanView {
+  id: number;
+  name: string;
+}
+
+export interface PortMembership {
+  index: number;
+  pvid: number;
+  untagged: number[];
+  tagged: number[];
+}
+
+export interface UnitView {
+  id: string;
+  name: string;
+  target: string;
+  driver: string;
+  model: string;
+  modelDisplay: string;
+  mac: string;
+  serial: string;
+  health: UnitHealth;
+  informState: InformState;
+  adopted: boolean;
+  lastInform: Date;
+  lastCollect: Date;
+  lastError: string;
+  heldPlanId: number;
+  ports: PortView[];
+  vlans: VlanView[];
+  membership: PortMembership[];
+  capabilities: Record<string, boolean | number>;
+}
+
+export interface UnhandledKeyView {
+  unitId: string;
+  key: string;
+  firstSeen: Date;
+  lastSeen: Date;
+  count: number;
+}
+
+export interface UserView {
+  id: string;
+  username: string;
+  isAdmin: boolean;
+  sessions: number;
+  lastSeen: Date;
+}
