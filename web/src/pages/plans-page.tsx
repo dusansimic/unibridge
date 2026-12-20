@@ -99,10 +99,7 @@ export function PlansPage() {
               {shown.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell>
-                    <Link
-                      to={`/plans/${p.id}`}
-                      className="font-medium text-primary hover:underline"
-                    >
+                    <Link to={`/plans/${p.id}`} className="font-medium text-link hover:underline">
                       #{p.id}
                     </Link>
                   </TableCell>

@@ -295,7 +295,7 @@ export function UnitDetailPage() {
         <Alert className="mb-4 border-warning/40" data-testid="held-plan-alert">
           <AlertTitle>Plan {unit.heldPlanId} is waiting for approval</AlertTitle>
           <AlertDescription>
-            <Link className="text-primary hover:underline" to={`/plans/${unit.heldPlanId}`}>
+            <Link className="text-link hover:underline" to={`/plans/${unit.heldPlanId}`}>
               Review the plan
             </Link>
           </AlertDescription>
@@ -319,7 +319,7 @@ export function UnitDetailPage() {
                 href={unit.controllerUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 break-all text-primary hover:underline"
+                className="inline-flex items-center gap-1 break-all text-link hover:underline"
               >
                 Controller <ExternalLink className="size-3" aria-hidden />
               </a>
