@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Alternative dev controller: UniFi OS Server 6.0.24 (Network 10.6.109) from the unofficial unihosted image.
+# Not used by default. Select it with NETWORK=unihosted. It needs the external mongo it declares below.
+# Verified on rootless podman: boot, wizard (scripts/controller-setup.sh) and API login work.
+# Needs variables from mise (scripts/ports.sh): UB_INSTANCE, UB_DATA_DIR, UB_CTRL_*.
+name: unibridge-ctl-${UB_INSTANCE:?run through mise}
+
+services:
+  unifi-os-server:
+    # 6.0.24 bundles Network 10.6.109. Network 11.1.x is not in this image.
+    image: ghcr.io/unihosted/unifi-os-server-docker:6.0.24@sha256:c6a8a23da76c5f1aeae90285fd65f3b19d616c37df19700dc908ea2548f54149
+    cgroup: host
+    security_opt:
+      - label=disable   # SELinux hosts (Fedora): bind mounts and cgroups
+    restart: "no"
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    ports:
+      - "${UB_CTRL_PORT}:8080"        # inform
+      - "${UB_CTRL_HTTPS_PORT}:8443"  # Network API
+      - "${UB_CTRL_UI_PORT}:443"      # UniFi OS web UI
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "host.containers.internal:host-gateway"
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/uos:/var/lib/uosserver
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/uos:/var/lib/unifi
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/data:/data
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/tmp:/tmp
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/network-tmp:/var/opt/unifi/tmp
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/journal:/var/log/journal
+    configs:
+      - source: unifi-storage
+        target: /etc/systemd/system/unifi.service.d/90-disk-storage.conf
+      - source: journal-storage
+        target: /etc/systemd/journald.conf.d/90-disk-storage.conf
+      - source: storage-retention
+        target: /etc/tmpfiles.d/90-unifi-storage.conf
+    tmpfs:
+      - /run:exec
+      - /run/lock
+      - /data/unifi-core/config/http
+    networks:
+      - ctl
+    depends_on:
+      - unifi-os-server-mongodb
+    environment:
+      TZ: UTC
+      UOS_SYSTEM_IP: "${UB_CTRL_SYSTEM_IP:-127.0.0.1}"
+      UOS_LOG_FORMAT: "text"
+      MONGO_INTERNAL: "false"
+
+  # The service name is fixed: the image looks up the host "unifi-os-server-mongodb".
+  unifi-os-server-mongodb:
+    image: mongo:4.4@sha256:4be76f674fc4b27859816811b8baa3c51830eb1dbf4ca81a51e26b79edd662ef
+    security_opt:
+      - label=disable
+    networks:
+      - ctl
+    volumes:
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/mongodb:/data/db
+
+networks:
+  ctl:
+
+configs:
+  unifi-storage:
+    content: |
+      [Service]
+      Environment=UNIFI_TMPFS_DIR=/run/unifi-network-tmpfs
+  journal-storage:
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse=256M
+      RuntimeMaxUse=256M
+      MaxRetentionSec=14day
+  storage-retention:
+    content: |
+      d /var/opt/unifi/tmp 1777 root root -
+      e /var/opt/unifi/tmp/logs/remote - - - 14d
+      e /tmp/.unifi-*/export-* - - - 14d

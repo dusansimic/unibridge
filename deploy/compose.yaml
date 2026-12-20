@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Production example for unibridge. See docs/deploy.md.
+#   cp unibridge.example.yaml unibridge.yaml        (edit it)
+#   cp unibridge.env.example unibridge.env          (put the device credentials in it, chmod 600)
+#   docker compose up -d      (or: podman compose up -d)
+services:
+  unibridge:
+    image: ghcr.io/dusansimic/unibridge:latest   # pin a version tag or digest in production
+    # Host networking: the TP-Link ESCP discovery needs UDP broadcast replies on port 29809 from the
+    # management VLAN. Inform to the controller is outbound HTTP only.
+    network_mode: host
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - unibridge.env
+    volumes:
+      - unibridge-data:/data
+      - ./unibridge.yaml:/etc/unibridge/unibridge.yaml:ro,z
+    # No healthcheck: the image is distroless (no shell, no curl) and the binary has no healthcheck
+    # subcommand. The restart policy restarts it when the process exits. Check the admin API from outside:
+    #   curl -fsS http://127.0.0.1:8088/healthz
+    stop_grace_period: 20s
+
+volumes:
+  unibridge-data:

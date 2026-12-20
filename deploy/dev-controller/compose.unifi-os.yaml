@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Dev UniFi controller: UniFi OS Server 6.0.24 with UniFi Network 11.1.61.
+# Image: ghcr.io/oddparts/unifi-os-server (MIT, https://github.com/oddparts/unifi-containers), a test-target
+# build of Ubiquiti's UniFi OS Server. The tag is "<Network version>-uos<UniFi OS version>".
+# Network 11 keeps its database in PostgreSQL inside the container, so no mongo service is needed.
+# Variables come from mise (scripts/ports.sh). Start with: mise run controller:up
+name: unibridge-ctl-${UB_INSTANCE:?run through mise}
+
+services:
+  unifi-os:
+    image: ghcr.io/oddparts/unifi-os-server:11.1.61-uos6.0.24@sha256:fcf2255786818cc37f1cb6d05fc101cf3fbf97233d03fd5f9eb584cf12aeec84
+    cgroup: host
+    stop_signal: SIGRTMIN+3
+    stop_grace_period: 30s
+    cap_drop: [ALL]
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+      - NET_RAW
+      - NET_BIND_SERVICE
+      - DAC_OVERRIDE
+      - DAC_READ_SEARCH
+      - FOWNER
+      - CHOWN
+      - SETUID
+      - SETGID
+      - KILL
+      - SYS_CHROOT
+      - SYS_PTRACE
+      - SYS_RESOURCE
+      - AUDIT_WRITE
+      - MKNOD
+      - SETPCAP
+    security_opt:
+      - apparmor=unconfined
+      - label=disable   # SELinux hosts (Fedora)
+    tmpfs:
+      - /run:exec
+      - /run/lock
+      - /tmp:exec
+      - /var/lib/journal
+      - /var/opt/unifi/tmp:size=64m
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/unifi:/unifi
+    ports:
+      - "${UB_CTRL_PORT}:8080"        # inform
+      - "${UB_CTRL_HTTPS_PORT}:8443"  # Network API (not routed in UniFi OS; kept for symmetry)
+      - "${UB_CTRL_UI_PORT}:443"      # UniFi OS web UI and /proxy/network API
+    extra_hosts:
+      - "host.containers.internal:host-gateway"

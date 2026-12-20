@@ -1,0 +1,27 @@
+#cloud-config
+# SPDX-License-Identifier: BSD-2-Clause
+users:
+  - name: ubnt
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    ssh_authorized_keys:
+      - @SSH_KEY@
+package_update: true
+packages:
+  - podman
+  - curl
+  - ca-certificates
+write_files:
+  - path: /usr/local/sbin/install-uos.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      cd /root
+      curl -fL -o uos-installer "@INSTALLER_URL@"
+      echo "@INSTALLER_SHA256  uos-installer" | sha256sum -c -
+      chmod +x uos-installer
+      # The installer asks for confirmation; answer yes.
+      yes | ./uos-installer
+runcmd:
+  - [bash, -c, "/usr/local/sbin/install-uos.sh > /var/log/uos-install.log 2>&1"]

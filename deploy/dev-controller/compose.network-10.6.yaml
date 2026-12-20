@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Dev UniFi controller: last standalone UniFi Network application (10.6.109) from linuxserver.io.
+# Start with: NETWORK=10.6 mise run controller:up
+name: unibridge-ctl-${UB_INSTANCE:?run through mise}
+
+services:
+  unifi-network-application:
+    image: lscr.io/linuxserver/unifi-network-application:10.6.109@sha256:6894641535ce0f052802fa9090789601148f1854fc9a147d88fd7018960f1fc2
+    security_opt:
+      - label=disable   # SELinux hosts (Fedora)
+    environment:
+      PUID: "0"
+      PGID: "0"
+      TZ: UTC
+      MONGO_USER: unifi
+      MONGO_PASS: unifi-dev-pass
+      MONGO_HOST: mongodb
+      MONGO_PORT: "27017"
+      MONGO_DBNAME: unifi
+      MONGO_AUTHSOURCE: admin
+      MEM_LIMIT: "1024"
+      MEM_STARTUP: "1024"
+    ports:
+      - "${UB_CTRL_PORT}:8080"        # inform
+      - "${UB_CTRL_HTTPS_PORT}:8443"  # UI and API (HTTPS)
+    volumes:
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/config:/config
+    networks:
+      - ctl
+    depends_on:
+      - mongodb
+
+  mongodb:
+    image: mongo:7.0.50@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208
+    security_opt:
+      - label=disable
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: root-dev-pass
+      MONGO_USER: unifi
+      MONGO_PASS: unifi-dev-pass
+      MONGO_DBNAME: unifi
+      MONGO_AUTHSOURCE: admin
+    volumes:
+      - ${UB_DATA_DIR}/controller-${UB_INSTANCE}/mongodb:/data/db
+      - ./init-mongo.sh:/docker-entrypoint-initdb.d/init-mongo.sh:ro
+    networks:
+      - ctl
+
+networks:
+  ctl:

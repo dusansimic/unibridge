@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: BSD-2-Clause
+name: e2e
+
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-controller:
+    name: e2e-controller (network ${{ matrix.label }})
+    # On pull requests only with the "e2e" label.
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - network: "11.1.61"
+            label: "11.1.61"
+            experimental: false
+          - network: "10.6"
+            label: "10.6.109"
+            experimental: true
+    env:
+      NETWORK: ${{ matrix.network }}
+      UB_CTRL_ENGINE: docker
+      E2E_LOGS: ${{ github.workspace }}/e2e-logs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-e2e-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-e2e-${{ runner.os }}-${{ runner.arch }}-
+      - name: Run end-to-end test
+        run: mise run e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: e2e-logs-${{ matrix.label }}
+          path: e2e-logs/
+          retention-days: 7
+          if-no-files-found: ignore

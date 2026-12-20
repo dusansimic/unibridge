@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# unibridge container image. Build from the repository root:
+#   podman build --platform linux/amd64,linux/arm64 --manifest unibridge:dev -f deploy/Containerfile .
+# Go and web stages run on the build host ($BUILDPLATFORM); only the final stage has the target platform,
+# and it has no RUN step, so cross builds need no emulation. Keep the tool versions in step with mise.toml.
+
+# ---- web build (same output for every architecture) ----
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
+RUN npm install --global --no-fund --no-audit pnpm@12.30.1
+WORKDIR /src/web
+COPY web/package.json web/pnpm-lock.yaml web/.npmrc ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+COPY web/ ./
+RUN pnpm build
+
+# ---- Go build (cross compile, no cgo) ----
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+ARG COMMIT=none
+ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+# Replace any local web build with the one made above.
+RUN find internal/admin/webdist/dist -mindepth 1 ! -name .gitkeep -delete
+COPY --from=web /src/web/dist/ internal/admin/webdist/dist/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
+      -o /out/unibridge ./cmd/unibridge
+# Empty data directory owned by the nonroot user (uid 65532), so a fresh named volume is writable.
+RUN mkdir -p /out/data /out/etc/unibridge
+
+# ---- final image ----
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+ARG VERSION=dev
+ARG COMMIT=none
+LABEL org.opencontainers.image.title="unibridge" \
+      org.opencontainers.image.description="Presents non-Ubiquiti devices to a UniFi Network controller" \
+      org.opencontainers.image.source="https://github.com/dusansimic/unibridge" \
+      org.opencontainers.image.url="https://github.com/dusansimic/unibridge" \
+      org.opencontainers.image.licenses="BSD-2-Clause" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}"
+COPY --from=build --chown=65532:65532 /out/data /data
+COPY --from=build /out/etc/unibridge /etc/unibridge
+COPY --from=build /out/unibridge /unibridge
+COPY LICENSE THIRD_PARTY_NOTICES.md /licenses/
+VOLUME /data
+EXPOSE 8088
+USER 65532:65532
+ENTRYPOINT ["/unibridge", "run", "--config", "/etc/unibridge/unibridge.yaml"]

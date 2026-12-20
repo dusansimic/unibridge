@@ -135,20 +135,66 @@ run = "govulncheck ./..."
 description = "Fail on forbidden or restricted dependency licenses"
 run = "go-licenses check ./... --disallowed_types=forbidden,restricted"
 
-# ---- deploy stage placeholders ----
+# ---- container image ----
 
 [tasks.image]
-description = "Build the container image"
-run = "echo 'implemented in deploy stage'"
+description = "Build the multi-arch (amd64+arm64) image manifest unibridge:dev with podman"
+run = '''
+set -e
+podman manifest rm "unibridge:${UB_IMAGE_TAG:-dev}" > /dev/null 2>&1 || true
+podman build --platform linux/amd64,linux/arm64 \
+  --manifest "unibridge:${UB_IMAGE_TAG:-dev}" \
+  --build-arg VERSION="${UB_VERSION:-dev}" \
+  --build-arg COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)" \
+  -f deploy/Containerfile .
+'''
+
+[tasks."image:local"]
+description = "Build the image for the host architecture only (unibridge:local)"
+run = '''
+podman build \
+  --build-arg VERSION="${UB_VERSION:-dev}" \
+  --build-arg COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)" \
+  -t unibridge:local -f deploy/Containerfile .
+'''
+
+# ---- dev controller (see docs/dev-controller.md) ----
+# NETWORK=11.1.61 (default, UniFi OS Server) or NETWORK=10.6 (standalone Network 10.6.109).
 
 [tasks."controller:up"]
-description = "Start the dev UniFi controller container"
-run = "echo 'implemented in deploy stage'"
+description = "Start the dev UniFi controller containers (NETWORK=11.1.61|10.6)"
+run = "scripts/controller-up.sh"
 
 [tasks."controller:down"]
-description = "Stop the dev UniFi controller container"
-run = "echo 'implemented in deploy stage'"
+description = "Stop the dev controller (add --purge to delete its data)"
+run = "scripts/controller-down.sh"
+
+[tasks."controller:logs"]
+description = "Show the dev controller logs"
+run = "scripts/controller-logs.sh"
+
+[tasks."controller:status"]
+description = "Wait until the dev controller answers on inform and API (10 minute timeout)"
+run = "scripts/controller-status.sh"
+
+[tasks."controller:setup"]
+description = "Run the first-run setup of the dev controller headlessly (admin unibridge-dev)"
+run = "scripts/controller-setup.sh"
+
+[tasks."controller:adopt"]
+description = "Adopt all pending devices of the dev controller through its API"
+run = "scripts/controller-adopt.sh"
+
+# ---- end-to-end and demo ----
 
 [tasks.e2e]
-description = "Run end-to-end tests against the dev controller"
-run = "echo 'implemented in deploy stage'"
+description = "End-to-end test: dev controller + unibridge with a sim unit (NETWORK=11.1.61|10.6)"
+run = "scripts/e2e.sh"
+
+[tasks."dev:demo"]
+description = "Fake controller + unibridge with the dev config (needs `unibridge dev fake-controller`)"
+run = "scripts/dev-demo.sh"
+
+[tasks."actionlint"]
+description = "Lint the GitHub Actions workflows"
+run = "go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7"

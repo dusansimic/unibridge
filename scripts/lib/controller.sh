@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-2-Clause
+# Shared helpers for the dev controller scripts. Source it; do not run it.
+# Needs the variables from scripts/ports.sh (run through `mise run` / `mise exec`).
+# Selects the controller flavour with NETWORK: 11.1.61 (default, UniFi OS dialect) or 10.6 (classic dialect).
+set -euo pipefail
+
+: "${UB_INSTANCE:?run through mise (scripts/ports.sh sets the controller ports)}"
+: "${UB_DATA_DIR:?run through mise}"
+
+NETWORK="${NETWORK:-11.1.61}"
+case "$NETWORK" in
+  11 | 11.* | uos) CTL_FLAVOUR=uos COMPOSE_FILE_NAME=compose.unifi-os.yaml ;;
+  10.6 | 10.6.* | classic) CTL_FLAVOUR=classic COMPOSE_FILE_NAME=compose.network-10.6.yaml ;;
+  unihosted) CTL_FLAVOUR=uos COMPOSE_FILE_NAME=compose.unifi-os-unihosted.yaml ;;
+  *) echo "unknown NETWORK=$NETWORK (use 11.1.61 or 10.6)" >&2; exit 2 ;;
+esac
+
+CTL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../deploy/dev-controller" && pwd)"
+CTL_COMPOSE_FILE="$CTL_DIR/$COMPOSE_FILE_NAME"
+CTL_DATA="$UB_DATA_DIR/controller-$UB_INSTANCE"
+CTL_USER="${UB_CTRL_USER:-unibridge-dev}"
+CTL_PASS="${UB_CTRL_PASS:-unibridge-dev-pass}" # dev only
+CTL_SITE="${UB_CTRL_SITE:-default}"
+CTL_INFORM_URL="http://127.0.0.1:${UB_CTRL_PORT}/inform"
+if [ "$CTL_FLAVOUR" = uos ]; then
+  CTL_BASE="https://127.0.0.1:${UB_CTRL_UI_PORT}"
+  CTL_PROXY=/proxy/network
+else
+  CTL_BASE="https://127.0.0.1:${UB_CTRL_HTTPS_PORT}"
+  CTL_PROXY=
+fi
+
+for tool in curl jq; do
+  command -v "$tool" > /dev/null || { echo "$tool is required" >&2; exit 2; }
+done
+
+# Container engine: podman when present (rootless works), else docker. Override with UB_CTRL_ENGINE=docker|podman.
+if [ -n "${UB_CTRL_ENGINE:-}" ]; then
+  CTL_ENGINE="$UB_CTRL_ENGINE"
+elif command -v podman > /dev/null; then
+  CTL_ENGINE=podman
+else
+  CTL_ENGINE=docker
+fi
+
+ctl_compose() {
+  if [ "$CTL_ENGINE" = podman ]; then
+    podman compose -f "$CTL_COMPOSE_FILE" "$@"
+  else
+    docker compose -f "$CTL_COMPOSE_FILE" "$@"
+  fi
+}
+
+CTL_TMP="${CTL_TMP:-$(mktemp -d)}"
+CTL_JAR="$CTL_TMP/cookies"
+CTL_CSRF=""
+
+# ctl_login: log in as the dev admin; fills the cookie jar and CTL_CSRF.
+ctl_login() {
+  local path hdr
+  if [ "$CTL_FLAVOUR" = uos ]; then path=/api/auth/login; else path=/api/login; fi
+  : > "$CTL_JAR"
+  hdr="$(curl -sk -m 30 -c "$CTL_JAR" -D - -o "$CTL_TMP/login.out" -X POST \
+    -H 'content-type: application/json' \
+    -d "$(jq -nc --arg u "$CTL_USER" --arg p "$CTL_PASS" '{username:$u,password:$p}')" \
+    "$CTL_BASE$path")" || return 1
+  case "$(printf '%s' "$hdr" | head -1)" in *" 200"*) ;; *) return 1 ;; esac
+  CTL_CSRF="$(printf '%s' "$hdr" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-csrf-token" || tolower($1)=="x-updated-csrf-token" {print $2}' | tail -1)"
+  if [ "$CTL_FLAVOUR" = uos ]; then
+    [ -n "$CTL_CSRF" ]
+  else
+    # The classic API answers 200 with an HTML placeholder while it boots: require the JSON envelope.
+    jq -e '.meta.rc == "ok"' "$CTL_TMP/login.out" > /dev/null 2>&1
+  fi
+}
+
+# ctl_api METHOD PATH [JSON]: call the Network API. PATH is relative to the proxy root, e.g. /api/s/default/stat/device.
+ctl_api() {
+  local method="$1" path="$2" data="${3:-}"
+  local args=(-sk -m 30 -b "$CTL_JAR" -X "$method" -H 'content-type: application/json')
+  [ -n "$CTL_CSRF" ] && args+=(-H "X-CSRF-Token: $CTL_CSRF")
+  [ -n "$data" ] && args+=(-d "$data")
+  curl "${args[@]}" "$CTL_BASE$CTL_PROXY$path"
+}
+
+# ctl_wait CMD... TIMEOUT_SECONDS MESSAGE: poll a shell function until it succeeds.
+ctl_wait() {
+  local timeout="$1" msg="$2"
+  shift 2
+  local deadline=$((SECONDS + timeout))
+  until "$@"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "timeout after ${timeout}s waiting for: $msg" >&2
+      return 1
+    fi
+    sleep 5
+  done
+}
+
+# ctl_inform_up: the inform port answers (any HTTP status, 400/404 included).
+ctl_inform_up() {
+  local code
+  code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${UB_CTRL_PORT}/inform" || true)"
+  [ -n "$code" ] && [ "$code" != 000 ]
+}
+
+# ctl_api_up: the controller front end answers with a JSON status.
+ctl_api_up() {
+  if [ "$CTL_FLAVOUR" = uos ]; then
+    curl -sk -m 5 "$CTL_BASE/api/system" | jq -e . > /dev/null 2>&1
+  else
+    curl -sk -m 5 "$CTL_BASE/status" | jq -e ".meta.up == true" > /dev/null 2>&1
+  fi
+}
