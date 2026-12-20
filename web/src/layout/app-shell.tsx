@@ -16,7 +16,7 @@ export function AppShell() {
     <SidebarProvider>
       <AppSidebar />
       <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur sm:px-4">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 backdrop-blur sm:px-4">
           <SidebarTrigger aria-label="Toggle navigation" />
           <div aria-hidden className="mx-1 h-5 w-px bg-border" />
           <span className="truncate text-sm font-medium" data-testid="top-title">

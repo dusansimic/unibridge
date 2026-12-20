@@ -17,7 +17,7 @@ export interface VlanMatrixProps {
 }
 
 const CELL_CLASS: Record<Membership, string> = {
-  U: "bg-primary/15 text-accent-foreground font-semibold",
+  U: "bg-primary/15 text-primary font-semibold",
   T: "bg-warning/15 text-warning font-semibold",
   "-": "text-muted-foreground/60",
 };

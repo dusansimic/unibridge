@@ -36,7 +36,7 @@ export const TONE_CLASS: Record<Tone, { badge: string; dot: string }> = {
     dot: "bg-warning",
   },
   primary: {
-    badge: "bg-primary/12 text-accent-foreground border-primary/30",
+    badge: "bg-primary/12 text-primary border-primary/30",
     dot: "bg-primary",
   },
   muted: {

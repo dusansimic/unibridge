@@ -62,24 +62,24 @@
 
 :root {
   --radius: 0.625rem;
-  --background: #f4f6f9;
-  --foreground: #111827;
+  --background: #ffffff;
+  --foreground: #0a0a0a;
   --card: #ffffff;
-  --card-foreground: #111827;
+  --card-foreground: #0a0a0a;
   --popover: #ffffff;
-  --popover-foreground: #111827;
+  --popover-foreground: #0a0a0a;
   /* Brand blue #0062E0: 5.5:1 against white text. */
   --primary: #0062e0;
   --primary-foreground: #ffffff;
-  --secondary: #eaeef4;
-  --secondary-foreground: #1f2937;
-  --muted: #eef1f6;
-  --muted-foreground: #5b6575;
-  --accent: #e5eefc;
-  --accent-foreground: #0b3a8a;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #171717;
+  --muted: #f5f5f5;
+  --muted-foreground: #595959;
+  --accent: #f5f5f5;
+  --accent-foreground: #0a0a0a;
   --destructive: #b92318;
-  --border: #dfe3ea;
-  --input: #cfd5df;
+  --border: #e5e5e5;
+  --input: #d4d4d4;
   --ring: #3b8cff;
   --chart-1: #0062e0;
   --chart-2: #16a34a;
@@ -87,12 +87,12 @@
   --chart-4: #7c3aed;
   --chart-5: #db2777;
   --sidebar: #ffffff;
-  --sidebar-foreground: #1f2937;
+  --sidebar-foreground: #171717;
   --sidebar-primary: #0062e0;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e8f0fe;
-  --sidebar-accent-foreground: #0b3a8a;
-  --sidebar-border: #e3e7ee;
+  --sidebar-accent: #f5f5f5;
+  --sidebar-accent-foreground: #0a0a0a;
+  --sidebar-border: #e5e5e5;
   --sidebar-ring: #3b8cff;
   --success: #12794a;
   --success-foreground: #ffffff;
@@ -101,42 +101,42 @@
   --danger: #b92318;
   --danger-foreground: #ffffff;
   --port-up: #14804a;
-  --port-down: #c3cad6;
-  --port-disabled: #9aa4b4;
+  --port-down: #d4d4d4;
+  --port-disabled: #a3a3a3;
 }
 
 .dark {
-  --background: #0d1117;
-  --foreground: #e6eaf0;
-  --card: #151b24;
-  --card-foreground: #e6eaf0;
-  --popover: #1a212c;
-  --popover-foreground: #e6eaf0;
+  --background: #000000;
+  --foreground: #ededed;
+  --card: #000000;
+  --card-foreground: #ededed;
+  --popover: #000000;
+  --popover-foreground: #ededed;
   /* Lighter blue in dark mode; dark text on it gives 6.6:1. */
   --primary: #4d9bff;
   --primary-foreground: #04122b;
-  --secondary: #222b38;
-  --secondary-foreground: #e6eaf0;
-  --muted: #1c2430;
-  --muted-foreground: #98a3b5;
-  --accent: #1b2c48;
-  --accent-foreground: #b9d6ff;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #ededed;
+  --muted: #141414;
+  --muted-foreground: #a3a3a3;
+  --accent: #1a1a1a;
+  --accent-foreground: #ededed;
   --destructive: #ff6b5e;
-  --border: #27303d;
-  --input: #323d4d;
+  --border: #2e2e2e;
+  --input: #404040;
   --ring: #4d9bff;
   --chart-1: #4d9bff;
   --chart-2: #3ddc84;
   --chart-3: #f5a524;
   --chart-4: #a78bfa;
   --chart-5: #f472b6;
-  --sidebar: #11171f;
-  --sidebar-foreground: #e6eaf0;
+  --sidebar: #000000;
+  --sidebar-foreground: #ededed;
   --sidebar-primary: #4d9bff;
   --sidebar-primary-foreground: #04122b;
-  --sidebar-accent: #1b2c48;
-  --sidebar-accent-foreground: #cfe2ff;
-  --sidebar-border: #232b37;
+  --sidebar-accent: #1a1a1a;
+  --sidebar-accent-foreground: #ededed;
+  --sidebar-border: #2e2e2e;
   --sidebar-ring: #4d9bff;
   --success: #3ddc84;
   --success-foreground: #04230f;
@@ -145,8 +145,8 @@
   --danger: #ff6b5e;
   --danger-foreground: #2b0805;
   --port-up: #34d27b;
-  --port-down: #3a4454;
-  --port-disabled: #5c6677;
+  --port-down: #404040;
+  --port-disabled: #6b6b6b;
 }
 
 @layer base {
@@ -171,17 +171,12 @@
   );
 }
 
-/* Login page background: a soft brand glow over a faint dot grid. */
+/* Login page background: a faint dot grid on the plain background. */
 @utility login-backdrop {
-  background-image:
-    radial-gradient(
-      60% 50% at 50% 0%,
-      color-mix(in oklab, var(--primary) 18%, transparent),
-      transparent
-    ),
-    radial-gradient(color-mix(in oklab, var(--foreground) 12%, transparent) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    22px 22px;
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--foreground) 12%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
   mask-image: linear-gradient(to bottom, black 40%, transparent);
 }
