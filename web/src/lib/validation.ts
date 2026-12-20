@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: BSD-2-Clause
-export const MIN_PASSWORD = 8;
-export const MAX_PASSWORD = 128;
+// Rules match the backend: username 1-64 characters without whitespace, password 8-256 bytes.
+export const MIN_PASSWORD_BYTES = 8;
+export const MAX_PASSWORD_BYTES = 256;
+export const MAX_USERNAME = 64;
+
+const utf8 = new TextEncoder();
 
 export function validateUsername(value: string): string | undefined {
-  const v = value.trim();
-  if (v.length === 0) return "Username is required";
-  if (v.length < 3) return "Username needs at least 3 characters";
-  if (v.length > 64) return "Username can have at most 64 characters";
-  if (!/^[A-Za-z0-9._-]+$/.test(v)) return "Use letters, digits, dot, dash or underscore";
+  if (value.length === 0) return "Username is required";
+  if (/\s/.test(value)) return "Username cannot contain spaces";
+  if ([...value].length > MAX_USERNAME) {
+    return `Username can have at most ${MAX_USERNAME} characters`;
+  }
   return undefined;
 }
 
 export function validateNewPassword(value: string): string | undefined {
   if (value.length === 0) return "Password is required";
-  if (value.length < MIN_PASSWORD) return `Password needs at least ${MIN_PASSWORD} characters`;
-  if (value.length > MAX_PASSWORD) return `Password can have at most ${MAX_PASSWORD} characters`;
+  const bytes = utf8.encode(value).length;
+  if (bytes < MIN_PASSWORD_BYTES) return `Password needs at least ${MIN_PASSWORD_BYTES} bytes`;
+  if (bytes > MAX_PASSWORD_BYTES) return `Password can have at most ${MAX_PASSWORD_BYTES} bytes`;
   return undefined;
 }
 

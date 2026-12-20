@@ -2,7 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { PortStrip, portState } from "@/components/port-strip";
+import { PortStrip, PortTip, portState } from "@/components/port-strip";
 import { us8Unit } from "@/demo/fixtures";
 
 describe("portState", () => {
@@ -34,5 +34,39 @@ describe("PortStrip", () => {
     render(<PortStrip ports={us8Unit.ports} onSelect={onSelect} />);
     await userEvent.click(screen.getByTestId("port-5"));
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ index: 5 }));
+  });
+});
+
+describe("PortTip", () => {
+  it("shows speed, duplex, PVID, VLANs and markers", () => {
+    const port = us8Unit.ports[0]!;
+    render(
+      <PortTip
+        port={port}
+        stats={{
+          index: port.index,
+          name: "",
+          linkUp: true,
+          speedMbps: 1000,
+          fullDuplex: true,
+          enabled: true,
+          pvid: port.pvid,
+          untagged: [1],
+          tagged: [10, 20],
+          rxPackets: 0,
+          txPackets: 0,
+          rxBytes: 0,
+          txBytes: 0,
+          rxErrors: 0,
+          txErrors: 0,
+        }}
+      />,
+    );
+    const tip = screen.getByTestId("port-tip");
+    expect(tip).toHaveTextContent("Port 1");
+    expect(tip).toHaveTextContent("uplink");
+    expect(tip).toHaveTextContent("protected");
+    expect(tip).toHaveTextContent("Duplexfull".replace("full", "Full"));
+    expect(tip).toHaveTextContent("Tagged10, 20");
   });
 });

@@ -13,6 +13,42 @@ export default defineConfig({
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "./src") },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Vendor chunks by library family. They change rarely, so browsers keep them cached.
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: "vendor-radix",
+              test: /node_modules[\\/](@radix-ui|radix-ui|@floating-ui|aria-hidden|react-remove-scroll[^\\/]*|react-style-singleton|use-callback-ref|use-sidecar)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: "vendor-rpc",
+              test: /node_modules[\\/](@connectrpc|@bufbuild)[\\/]|src[\\/]gen[\\/]/,
+              priority: 30,
+            },
+            {
+              name: "vendor-query",
+              test: /node_modules[\\/](@tanstack|zustand)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-ui",
+              test: /node_modules[\\/](lucide-react|sonner|date-fns|class-variance-authority|clsx|tailwind-merge)[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: webPort,
     strictPort: true,

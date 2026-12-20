@@ -22,7 +22,7 @@ describe("ApprovePlanDialog", () => {
     expect(screen.getByText("Approve plan #41?")).toBeInTheDocument();
     expect(screen.getByText(/writes 4 changes/)).toBeInTheDocument();
     expect(screen.getByText("First config from the controller after adoption")).toBeInTheDocument();
-    expect(screen.getByText(/removes a VLAN that ports still use/)).toBeInTheDocument();
+    expect(screen.getByText(/removes a VLAN that a port still uses/i)).toBeInTheDocument();
     expect(approve).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: /approve and apply/i }));

@@ -39,7 +39,8 @@ export interface ChangeView {
   index?: number;
 }
 
-export type GateRule = "first-push" | "wide-change" | "mgmt-path" | "vlan-removal";
+/** Why a plan was held. The backend may add reasons; unknown ones are shown as raw ids. */
+export type GateRule = string;
 
 export type PlanStatus = "held" | "applied" | "failed" | "superseded" | "auto-applied";
 export type UnitHealth = "healthy" | "unhealthy" | "starting";

@@ -147,7 +147,7 @@ function UsersSection({ me }: { me: { id: string } }) {
 function SessionsSection({ isAdmin }: { isAdmin: boolean }) {
   const users = useUsers(isAdmin);
   const ids = isAdmin ? (users.data ?? []).map((u) => BigInt(u.id)) : null;
-  const sessions = useSessions(isAdmin && users.isPending ? [] : ids);
+  const sessions = useSessions(isAdmin, isAdmin && users.isPending ? [] : ids);
   const revoke = useRevokeSession();
 
   function onRevoke(s: SessionView) {

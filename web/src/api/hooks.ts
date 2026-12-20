@@ -5,6 +5,7 @@ import { skipToken, useMutation, useQuery, useTransport } from "@connectrpc/conn
 import { useQuery as useRqQuery, useQueryClient } from "@tanstack/react-query";
 import {
   EventService,
+  ListSessionsRequestSchema,
   PlanService,
   UnitService,
   UserService,
@@ -110,21 +111,34 @@ export function useRevokeSession() {
 }
 
 /**
- * Sessions of the calling user. Admins also see every other user's sessions: the API has no
- * "all users" option, so one ListSessions call is made per user.
+ * True when the generated client has `allUsers` on ListSessionsRequest. Checked against the
+ * schema, so the code works both before and after the field is generated.
  */
-export function useSessions(userIds: bigint[] | null) {
+export const LIST_ALL_SESSIONS = "allUsers" in ListSessionsRequestSchema.field;
+
+/**
+ * Sessions of the calling user. Admins also see every other user's sessions: one call with
+ * `allUsers` when the API has it, else one ListSessions call per user id.
+ */
+export function useSessions(admin: boolean, userIds: bigint[] | null) {
   const transport = useTransport();
-  const key = userIds ? userIds.map(String).join(",") : "own";
+  const all = admin && LIST_ALL_SESSIONS;
+  const key = all ? "all" : userIds ? userIds.map(String).join(",") : "own";
   return useRqQuery<SessionView[]>({
     queryKey: ["sessions", key],
     staleTime: 2_000,
     queryFn: async () => {
       const client = createClient(UserService, transport);
+      if (all) {
+        const r = await client.listSessions({ allUsers: true } as Parameters<
+          typeof client.listSessions
+        >[0]);
+        return r.sessions.map(mapSession);
+      }
       const requests = userIds && userIds.length > 0 ? userIds : [0n];
-      const all = await Promise.all(requests.map((userId) => client.listSessions({ userId })));
+      const results = await Promise.all(requests.map((userId) => client.listSessions({ userId })));
       const seen = new Map<string, SessionView>();
-      for (const r of all) for (const s of r.sessions) seen.set(s.id, mapSession(s));
+      for (const r of results) for (const s of r.sessions) seen.set(s.id, mapSession(s));
       return [...seen.values()];
     },
   });

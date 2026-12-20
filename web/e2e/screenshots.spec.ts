@@ -11,6 +11,10 @@ const dir = process.env.UB_SHOTS_DIR;
 test.skip(!dir, "set UB_SHOTS_DIR to capture screenshots");
 
 const schemes = ["light", "dark"] as const;
+// Real backends use other ids than the mock API; override them when needed.
+const unitPath = encodeURIComponent(process.env.UB_SHOTS_UNIT ?? "lab-8/0");
+const planId = process.env.UB_SHOTS_PLAN ?? "41";
+const prefix = process.env.UB_SHOTS_PREFIX ?? "stage3";
 
 async function shot(page: Page, name: string) {
   mkdirSync(dir!, { recursive: true });
@@ -27,52 +31,56 @@ for (const scheme of schemes) {
       if (!REAL) await installMockApi(page, { loggedIn: false });
       await page.goto("/login");
       await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
-      await shot(page, `stage2-login-${scheme}`);
+      await shot(page, `${prefix}-login-${scheme}`);
     });
 
     test("units", async ({ page }) => {
       await openSignedIn(page, "/units");
       await expect(page.getByTestId("port-strip").first()).toBeVisible();
-      await shot(page, `stage2-units-${scheme}`);
+      await shot(page, `${prefix}-units-${scheme}`);
     });
 
     test("unit detail", async ({ page }) => {
-      await openSignedIn(page, "/units/lab-8%2F0");
+      await openSignedIn(page, `/units/${unitPath}`);
       await expect(page.getByTestId("ports-table")).toBeVisible();
-      await shot(page, `stage2-unit-detail-ports-${scheme}`);
+      await shot(page, `${prefix}-unit-detail-ports-${scheme}`);
+      await page.getByTestId("port-3").hover();
+      await expect(page.getByTestId("port-tip")).toBeVisible();
+      await shot(page, `${prefix}-unit-detail-tooltip-${scheme}`);
+      await page.mouse.move(0, 0);
       await page.getByRole("tab", { name: "VLANs" }).click();
       await expect(page.getByTestId("vlan-matrix")).toBeVisible();
-      await shot(page, `stage2-unit-detail-vlans-${scheme}`);
+      await shot(page, `${prefix}-unit-detail-vlans-${scheme}`);
     });
 
     test("plans", async ({ page }) => {
       await openSignedIn(page, "/plans");
       await expect(page.getByRole("heading", { name: "Plans", level: 1 })).toBeVisible();
       await page.getByRole("tab", { name: "All" }).click();
-      await shot(page, `stage2-plans-${scheme}`);
+      await shot(page, `${prefix}-plans-${scheme}`);
     });
 
     test("plan detail", async ({ page }) => {
-      await openSignedIn(page, "/plans/41");
+      await openSignedIn(page, `/plans/${planId}`);
       await expect(page.getByTestId("plan-diff-row").first()).toBeVisible();
-      await shot(page, `stage2-plan-detail-${scheme}`);
+      await shot(page, `${prefix}-plan-detail-${scheme}`);
       if (scheme === "dark") {
         await page.getByRole("button", { name: "Approve" }).click();
         await expect(page.getByRole("dialog")).toBeVisible();
-        await shot(page, "stage2-plan-detail-approve-dialog-dark");
+        await shot(page, `${prefix}-plan-detail-approve-dialog-dark`);
       }
     });
 
     test("events", async ({ page }) => {
       await openSignedIn(page, "/events");
       await expect(page.getByTestId("event-row").first()).toBeVisible();
-      await shot(page, `stage2-events-${scheme}`);
+      await shot(page, `${prefix}-events-${scheme}`);
     });
 
     test("users", async ({ page }) => {
       await openSignedIn(page, "/users");
       await expect(page.getByTestId("sessions-table")).toBeVisible();
-      await shot(page, `stage2-users-${scheme}`);
+      await shot(page, `${prefix}-users-${scheme}`);
     });
   });
 }
@@ -83,12 +91,12 @@ test.describe("phone", () => {
   test("units", async ({ page }) => {
     await openSignedIn(page, "/units");
     await expect(page.getByTestId("port-strip").first()).toBeVisible();
-    await shot(page, "stage2-units-phone-dark");
+    await shot(page, `${prefix}-units-phone-dark`);
   });
 
   test("plan detail", async ({ page }) => {
-    await openSignedIn(page, "/plans/41");
+    await openSignedIn(page, `/plans/${planId}`);
     await expect(page.getByTestId("plan-diff-row").first()).toBeVisible();
-    await shot(page, "stage2-plan-detail-phone-dark");
+    await shot(page, `${prefix}-plan-detail-phone-dark`);
   });
 });

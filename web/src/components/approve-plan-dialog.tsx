@@ -2,7 +2,7 @@
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { useApprovePlan } from "@/api/hooks";
-import { GATE_REASON_TEXT } from "@/components/plan-diff";
+import { gateReasonText } from "@/components/plan-diff";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -54,7 +54,7 @@ export function ApprovePlanDialog({
             <p className="font-medium">Why this plan was held</p>
             <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
               {plan.gateReasons.map((r) => (
-                <li key={r}>{GATE_REASON_TEXT[r]}</li>
+                <li key={r}>{gateReasonText(r) ?? r}</li>
               ))}
             </ul>
           </div>

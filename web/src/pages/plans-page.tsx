@@ -6,7 +6,7 @@ import { usePlans } from "@/api/hooks";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
 import { PageHeader } from "@/components/page-header";
-import { GATE_REASON_TEXT } from "@/components/plan-diff";
+import { GateReasonBadge } from "@/components/plan-diff";
 import { RelativeTime } from "@/components/relative-time";
 import { StatusBadge } from "@/components/status-badge";
 import { TableSkeleton } from "@/components/table-skeleton";
@@ -120,16 +120,7 @@ export function PlansPage() {
                       {p.gateReasons.length === 0 ? (
                         <span className="text-muted-foreground">-</span>
                       ) : (
-                        p.gateReasons.map((r) => (
-                          <Badge
-                            key={r}
-                            variant="outline"
-                            title={GATE_REASON_TEXT[r]}
-                            className="border-warning/40 bg-warning/10 text-[11px] text-warning"
-                          >
-                            {r}
-                          </Badge>
-                        ))
+                        p.gateReasons.map((r) => <GateReasonBadge key={r} reason={r} />)
                       )}
                     </span>
                   </TableCell>

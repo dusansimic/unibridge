@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { PlanDiff, groupByPort } from "@/components/plan-diff";
+import { GateReasonBadge, PlanDiff, gateReasonText, groupByPort } from "@/components/plan-diff";
 import { heldPlan } from "@/demo/fixtures";
 
 describe("groupByPort", () => {
@@ -31,5 +31,20 @@ describe("PlanDiff", () => {
   it("shows an empty message", () => {
     render(<PlanDiff changes={[]} />);
     expect(screen.getByText("No changes.")).toBeInTheDocument();
+  });
+});
+
+describe("GateReasonBadge", () => {
+  it("shows plain text for known reasons", () => {
+    render(<GateReasonBadge reason="vlan-mode" />);
+    const chip = screen.getByText("vlan-mode");
+    expect(chip).toHaveAttribute("data-known", "true");
+    expect(chip).toHaveAttribute("title", expect.stringContaining("802.1Q VLAN mode"));
+    expect(gateReasonText("first-push")).toBe("First config from the controller after adoption");
+  });
+  it("renders unknown reasons as a neutral chip with the raw id", () => {
+    render(<GateReasonBadge reason="brand-new-rule" />);
+    expect(screen.getByText("brand-new-rule")).toHaveAttribute("data-known", "false");
+    expect(gateReasonText("constructor")).toBeUndefined();
   });
 });

@@ -3,7 +3,7 @@ import { useTransport } from "@connectrpc/connect-query";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Brand } from "@/components/logo";
+import { LogoMark } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -47,22 +47,31 @@ export function LoginPage() {
   });
 
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center bg-background p-4">
-      <div className="absolute top-3 right-3">
+    <div className="relative flex min-h-svh flex-col items-center justify-center overflow-hidden bg-background p-4">
+      <div
+        aria-hidden
+        className="login-backdrop pointer-events-none absolute inset-0"
+        data-testid="login-backdrop"
+      />
+      <div className="absolute top-3 right-3 z-10">
         <ThemeToggle />
       </div>
-      <div className="mb-6">
-        <Brand className="text-lg" />
+      <div className="relative mb-6 flex flex-col items-center gap-3 text-center">
+        <LogoMark className="size-14 rounded-2xl shadow-lg shadow-primary/25" />
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">unibridge</p>
+          <p className="text-sm text-muted-foreground">Switch management bridge</p>
+        </div>
       </div>
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>Sign in</CardTitle>
+      <Card className="relative w-full max-w-sm gap-5 py-6 shadow-xl shadow-black/5">
+        <CardHeader className="px-6">
+          <CardTitle className="text-lg">Sign in</CardTitle>
           <CardDescription>Use your unibridge admin account.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-6">
           <form
             noValidate
-            className="space-y-4"
+            className="space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -116,7 +125,7 @@ export function LoginPage() {
             </form.Field>
             <form.Subscribe selector={(s) => s.isSubmitting}>
               {(submitting) => (
-                <Button type="submit" className="w-full" disabled={submitting}>
+                <Button type="submit" className="mt-2 w-full" disabled={submitting}>
                   {submitting ? "Signing in..." : "Sign in"}
                 </Button>
               )}

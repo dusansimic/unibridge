@@ -12,6 +12,19 @@ export function TableSkeleton({ rows = 5 }: { rows?: number }) {
   );
 }
 
+/** Fallback while a lazy route page loads: a header placeholder and a content card. */
+export function PageSkeleton() {
+  return (
+    <div data-testid="loading" aria-busy="true" className="space-y-4">
+      <div className="space-y-2">
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-4 w-64 max-w-full" />
+      </div>
+      <TableSkeleton rows={5} />
+    </div>
+  );
+}
+
 export function CardGridSkeleton({ count = 3 }: { count?: number }) {
   return (
     <div

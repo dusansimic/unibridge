@@ -22,7 +22,6 @@ import type {
   ChangeKind,
   ChangeView,
   EventView,
-  GateRule,
   InformState,
   PlanStatus,
   PlanView,
@@ -113,12 +112,6 @@ export function mapChange(c: PbChange, index?: number): ChangeView {
   };
 }
 
-const GATE_RULES = new Set<string>(["first-push", "wide-change", "mgmt-path", "vlan-removal"]);
-
-export function isGateRule(r: string): r is GateRule {
-  return GATE_RULES.has(r);
-}
-
 export function mapPlan(p: PbPlan): PlanView {
   return {
     id: toNum(p.id),
@@ -126,7 +119,7 @@ export function mapPlan(p: PbPlan): PlanView {
     cfgversion: p.cfgversion,
     status: mapPlanStatus(p.status),
     changes: p.changes.map((c, i) => mapChange(c, i)),
-    gateReasons: p.gateReasons.filter(isGateRule),
+    gateReasons: [...p.gateReasons],
     createdAt: toDate(p.createdAt) ?? new Date(0),
     decidedBy: p.decidedBy || undefined,
     decidedAt: toDate(p.decidedAt) ?? undefined,

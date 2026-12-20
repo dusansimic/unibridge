@@ -94,7 +94,7 @@ function PortsTable({ unit }: { unit: UnitView }) {
               <TableCell>
                 <span
                   className={cn(
-                    "inline-flex items-center gap-1.5 text-xs",
+                    "flex items-center gap-1.5 text-xs",
                     p.linkUp ? "text-success" : "text-muted-foreground",
                   )}
                 >
@@ -355,6 +355,7 @@ export function UnitDetailPage() {
           ) : (
             <PortStrip
               ports={unit.ports}
+              stats={unit.portStats}
               onSelect={(p) => setSelected(p.index)}
               selected={selected}
             />

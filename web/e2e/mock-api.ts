@@ -266,7 +266,7 @@ function makePlans(): Json[] {
       cfgversion: "0d9a88f3be11c240",
       status: "PLAN_STATUS_SUPERSEDED",
       changes: [change("VLAN_DELETE", 0, 30, "vlan", "30 (Cameras)", "-", ["vlan-in-use"])],
-      gateReasons: ["vlan-removal"],
+      gateReasons: ["vlan-removal", "vlan-mode", "future-rule"],
       commitErrors: [],
       createdAt: iso(259_200),
     },
@@ -540,8 +540,9 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
         return ok();
       case "UserService.ListSessions": {
         const uid = String(body["userId"] ?? "0");
-        const list =
-          uid === "0"
+        const list = body["allUsers"]
+          ? s.sessions
+          : uid === "0"
             ? s.sessions.filter((x) => x["userId"] === me["id"] || x["current"])
             : s.sessions.filter((x) => x["userId"] === uid);
         return ok({ sessions: list });

@@ -27,12 +27,40 @@ const KIND_LABEL: Record<ChangeKind, string> = {
   PORT_NAME: "Name",
 };
 
-export const GATE_REASON_TEXT: Record<GateRule, string> = {
+export const GATE_REASON_TEXT: Record<string, string> = {
   "first-push": "First config from the controller after adoption",
-  "wide-change": "The change touches many ports at once",
-  "mgmt-path": "The change touches the management VLAN or its path",
-  "vlan-removal": "The change removes a VLAN that ports still use",
+  "wide-change": "Changes more ports than the auto-apply limit",
+  "mgmt-path": "Touches the management VLAN path",
+  "vlan-removal": "Removes a VLAN that a port still uses",
+  "vlan-mode": "Switches the device to 802.1Q VLAN mode \u2014 this resets its VLAN table",
 };
+
+/** Plain-language text for a gate reason, or undefined when the reason is not known. */
+export function gateReasonText(reason: GateRule): string | undefined {
+  return Object.hasOwn(GATE_REASON_TEXT, reason) ? GATE_REASON_TEXT[reason] : undefined;
+}
+
+/** A gate reason chip. Known reasons are amber; unknown ones are neutral and show the raw id. */
+export function GateReasonBadge({ reason, className }: { reason: GateRule; className?: string }) {
+  const text = gateReasonText(reason);
+  return (
+    <Badge
+      variant="outline"
+      title={text ?? reason}
+      data-known={text ? "true" : "false"}
+      className={cn(
+        "gap-1 text-[11px]",
+        text
+          ? "border-warning/40 bg-warning/12 text-warning"
+          : "border-border bg-muted text-muted-foreground",
+        className,
+      )}
+    >
+      {text && <ShieldAlert className="size-3" aria-hidden />}
+      {reason}
+    </Badge>
+  );
+}
 
 const WARN_TAGS = new Set(["protected-port", "vlan-in-use"]);
 
@@ -53,14 +81,7 @@ export function GateReasonChips({ reasons }: { reasons: GateRule[] }) {
     <ul className="flex flex-wrap gap-2" aria-label="Gate reasons">
       {reasons.map((r) => (
         <li key={r}>
-          <Badge
-            variant="outline"
-            title={GATE_REASON_TEXT[r]}
-            className="gap-1 border-warning/40 bg-warning/12 text-warning"
-          >
-            <ShieldAlert className="size-3" aria-hidden />
-            {r}
-          </Badge>
+          <GateReasonBadge reason={r} />
         </li>
       ))}
     </ul>

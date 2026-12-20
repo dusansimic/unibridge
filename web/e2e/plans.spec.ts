@@ -18,6 +18,9 @@ test("plans page defaults to held plans and filters", async ({ page }) => {
   await expect(rows.first()).toContainText("#39");
   await page.getByRole("tab", { name: "Superseded" }).click();
   await expect(rows.first()).toContainText("#38");
+  // Known reasons have plain text; an unknown one is a neutral chip with the raw id.
+  await expect(rows.first().getByText("vlan-mode")).toHaveAttribute("data-known", "true");
+  await expect(rows.first().getByText("future-rule")).toHaveAttribute("data-known", "false");
 });
 
 test("approve a held plan", async ({ page }) => {
@@ -29,11 +32,12 @@ test("approve a held plan", async ({ page }) => {
     "First config from the controller after adoption",
   );
   await expect(page.getByTestId("commit-errors")).toContainText("mgmt_network_guest");
+  await expect(page.getByTestId("approve-callout")).toContainText("What happens if you approve");
   await page.getByRole("button", { name: "Approve" }).click();
   const dialog = page.getByRole("dialog", { name: /Approve plan #41/ });
   await expect(dialog).toContainText("6 changes");
   await expect(dialog).toContainText("First config from the controller after adoption");
-  await expect(dialog).toContainText("touches many ports");
+  await expect(dialog).toContainText("more ports than the auto-apply limit");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
   expect(api!.calls.filter((c) => c.method === "ApprovePlan")).toHaveLength(0);

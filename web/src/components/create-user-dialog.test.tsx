@@ -11,12 +11,19 @@ import { renderWithApp } from "@/test/render";
 describe("validators", () => {
   it("checks usernames", () => {
     expect(validateUsername("")).toMatch(/required/);
-    expect(validateUsername("ab")).toMatch(/at least 3/);
-    expect(validateUsername("bad name")).toMatch(/letters/);
+    expect(validateUsername("a")).toBeUndefined();
+    expect(validateUsername("bad name")).toMatch(/spaces/);
+    expect(validateUsername(" lead")).toMatch(/spaces/);
+    expect(validateUsername("a".repeat(64))).toBeUndefined();
+    expect(validateUsername("a".repeat(65))).toMatch(/at most 64/);
     expect(validateUsername("ok.name-1")).toBeUndefined();
   });
   it("checks passwords", () => {
-    expect(validateNewPassword("short")).toMatch(/at least 8/);
+    expect(validateNewPassword("short")).toMatch(/at least 8 bytes/);
+    expect(validateNewPassword("1234567")).toMatch(/at least 8/);
+    expect(validateNewPassword("ččččč")).toBeUndefined(); // 10 bytes
+    expect(validateNewPassword("x".repeat(256))).toBeUndefined();
+    expect(validateNewPassword("x".repeat(257))).toMatch(/at most 256 bytes/);
     expect(validateNewPassword("long enough pw")).toBeUndefined();
     expect(validateConfirm("x", "y")).toMatch(/do not match/);
     expect(validateConfirm("y", "y")).toBeUndefined();

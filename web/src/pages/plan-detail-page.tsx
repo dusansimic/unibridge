@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 import { Code, ConnectError } from "@connectrpc/connect";
-import { Check, ShieldAlert } from "lucide-react";
+import { Check, Info, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { usePlan } from "@/api/hooks";
@@ -8,7 +8,7 @@ import { ApprovePlanDialog } from "@/components/approve-plan-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
 import { PageHeader } from "@/components/page-header";
-import { GATE_REASON_TEXT, PlanDiff } from "@/components/plan-diff";
+import { gateReasonText, PlanDiff } from "@/components/plan-diff";
 import { RelativeTime } from "@/components/relative-time";
 import { StatusBadge } from "@/components/status-badge";
 import { TableSkeleton } from "@/components/table-skeleton";
@@ -101,9 +101,30 @@ export function PlanDetailPage() {
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
                 {plan.gateReasons.map((r) => (
                   <li key={r}>
-                    <span className="font-mono text-xs">{r}</span>: {GATE_REASON_TEXT[r]}
+                    <span className="font-mono text-xs">{r}</span>
+                    {gateReasonText(r) && <>: {gateReasonText(r)}</>}
                   </li>
                 ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        {plan.status === "held" && (
+          <Alert className="border-primary/40 bg-primary/5" data-testid="approve-callout">
+            <Info />
+            <AlertTitle>What happens if you approve</AlertTitle>
+            <AlertDescription>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                <li>
+                  Unibridge writes {plan.changes.length}{" "}
+                  {plan.changes.length === 1 ? "change" : "changes"} to the real device right away.
+                </li>
+                <li>
+                  The plan then shows as applied, or as failed with the error for each change.
+                </li>
+                <li>
+                  A newer config from the controller can supersede this plan before you decide.
+                </li>
               </ul>
             </AlertDescription>
           </Alert>

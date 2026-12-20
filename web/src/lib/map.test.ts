@@ -150,8 +150,8 @@ describe("mapPlan", () => {
     expect(plan.changes[1]?.tags).toEqual(["vlan-in-use"]);
   });
 
-  it("keeps only known gate reasons", () => {
-    expect(plan.gateReasons).toEqual(["first-push"]);
+  it("keeps every gate reason, including unknown ones", () => {
+    expect(plan.gateReasons).toEqual(["first-push", "something-new"]);
   });
 
   it("maps commit errors, results and decision", () => {

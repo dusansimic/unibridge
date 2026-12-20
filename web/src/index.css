@@ -68,8 +68,8 @@
   --card-foreground: #111827;
   --popover: #ffffff;
   --popover-foreground: #111827;
-  /* Brand blue #006FFF: 4.8:1 against white text. */
-  --primary: #006fff;
+  /* Brand blue #0062E0: 5.5:1 against white text. */
+  --primary: #0062e0;
   --primary-foreground: #ffffff;
   --secondary: #eaeef4;
   --secondary-foreground: #1f2937;
@@ -77,18 +77,18 @@
   --muted-foreground: #5b6575;
   --accent: #e5eefc;
   --accent-foreground: #0b3a8a;
-  --destructive: #d92d20;
+  --destructive: #b92318;
   --border: #dfe3ea;
   --input: #cfd5df;
   --ring: #3b8cff;
-  --chart-1: #006fff;
+  --chart-1: #0062e0;
   --chart-2: #16a34a;
   --chart-3: #d97706;
   --chart-4: #7c3aed;
   --chart-5: #db2777;
   --sidebar: #ffffff;
   --sidebar-foreground: #1f2937;
-  --sidebar-primary: #006fff;
+  --sidebar-primary: #0062e0;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e8f0fe;
   --sidebar-accent-foreground: #0b3a8a;
@@ -96,11 +96,11 @@
   --sidebar-ring: #3b8cff;
   --success: #12794a;
   --success-foreground: #ffffff;
-  --warning: #a65f00;
+  --warning: #8a4f00;
   --warning-foreground: #ffffff;
-  --danger: #d92d20;
+  --danger: #b92318;
   --danger-foreground: #ffffff;
-  --port-up: #1fa863;
+  --port-up: #14804a;
   --port-down: #c3cad6;
   --port-disabled: #9aa4b4;
 }
@@ -169,4 +169,19 @@
     transparent 0 3px,
     color-mix(in oklab, var(--port-disabled) 55%, transparent) 3px 5px
   );
+}
+
+/* Login page background: a soft brand glow over a faint dot grid. */
+@utility login-backdrop {
+  background-image:
+    radial-gradient(
+      60% 50% at 50% 0%,
+      color-mix(in oklab, var(--primary) 18%, transparent),
+      transparent
+    ),
+    radial-gradient(color-mix(in oklab, var(--foreground) 12%, transparent) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    22px 22px;
+  mask-image: linear-gradient(to bottom, black 40%, transparent);
 }

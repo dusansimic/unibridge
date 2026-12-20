@@ -57,3 +57,14 @@ test("wide tables scroll inside their container on a phone", async ({ page }) =>
   await expect(page.getByTestId("ports-table")).toBeVisible();
   await noHorizontalOverflow(page);
 });
+
+test("port strip tooltip shows speed, duplex, PVID and VLANs", async ({ page }) => {
+  test.skip(REAL, "uses mock data");
+  await openSignedIn(page, "/units/lab-8%2F0");
+  await page.getByTestId("port-1").hover();
+  const tip = page.getByTestId("port-tip");
+  await expect(tip).toContainText("Port 1");
+  await expect(tip).toContainText("uplink");
+  await expect(tip).toContainText("PVID");
+  await expect(tip).toContainText("Duplex");
+});

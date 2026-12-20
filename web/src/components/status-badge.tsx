@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 export type StatusKind = UnitHealth | InformState | PlanStatus;
 
-type Tone = "success" | "danger" | "warning" | "primary" | "muted";
+export type Tone = "success" | "danger" | "warning" | "primary" | "muted";
 
 const STATUS: Record<StatusKind, { label: string; tone: Tone }> = {
   healthy: { label: "Healthy", tone: "success" },
@@ -22,7 +22,7 @@ const STATUS: Record<StatusKind, { label: string; tone: Tone }> = {
   "auto-applied": { label: "Auto-applied", tone: "primary" },
 };
 
-const TONE_CLASS: Record<Tone, { badge: string; dot: string }> = {
+export const TONE_CLASS: Record<Tone, { badge: string; dot: string }> = {
   success: {
     badge: "bg-success/12 text-success border-success/30",
     dot: "bg-success",

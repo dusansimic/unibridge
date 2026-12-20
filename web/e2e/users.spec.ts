@@ -18,6 +18,12 @@ test("create user dialog validates and creates", async ({ page }) => {
   await expect(dialog.getByText("Username is required")).toBeVisible();
   await expect(dialog.getByText("Password is required")).toBeVisible();
 
+  await dialog.getByLabel("Username").fill("a b");
+  await dialog.getByLabel("Password", { exact: true }).fill("short");
+  await dialog.getByRole("button", { name: "Create user" }).click();
+  await expect(dialog.getByText("Username cannot contain spaces")).toBeVisible();
+  await expect(dialog.getByText("Password needs at least 8 bytes")).toBeVisible();
+
   await dialog.getByLabel("Username").fill("alice");
   await dialog.getByLabel("Password", { exact: true }).fill("a-long-password");
   await dialog.getByLabel("Confirm password").fill("something else");

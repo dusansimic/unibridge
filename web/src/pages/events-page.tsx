@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
 import { NativeSelect } from "@/components/native-select";
 import { PageHeader } from "@/components/page-header";
+import { TONE_CLASS } from "@/components/status-badge";
 import { TableSkeleton } from "@/components/table-skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useDocumentTitle } from "@/hooks/use-document-title";
-import { filterEvents, KNOWN_KINDS, mergeEvents } from "@/lib/events";
+import { eventTone, filterEvents, KNOWN_KINDS, mergeEvents } from "@/lib/events";
 import { cn } from "@/lib/utils";
 
 const STATUS_TEXT: Record<LiveStatus, string> = {
@@ -156,7 +157,18 @@ export function EventsPage() {
                   </TableCell>
                   <TableCell className="font-mono text-xs">{e.unitId || "-"}</TableCell>
                   <TableCell>
-                    <Badge variant="secondary" className="font-mono text-[11px]">
+                    <Badge
+                      variant="outline"
+                      data-tone={eventTone(e.kind)}
+                      className={cn(
+                        "gap-1.5 font-mono text-[11px]",
+                        TONE_CLASS[eventTone(e.kind)].badge,
+                      )}
+                    >
+                      <span
+                        aria-hidden
+                        className={cn("size-1.5 rounded-full", TONE_CLASS[eventTone(e.kind)].dot)}
+                      />
                       {e.kind}
                     </Badge>
                   </TableCell>

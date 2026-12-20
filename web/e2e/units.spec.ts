@@ -16,7 +16,10 @@ test("units page lists units with port strips", async ({ page }) => {
   await expect(strips.first().getByTestId("port-1")).toBeVisible();
   await expect(strips.first().locator("[data-testid^=port-]")).toHaveCount(8);
   await expect(strips.nth(1).locator("[data-testid^=port-]")).toHaveCount(5);
-  await expect(page.getByText("Unhealthy")).toBeVisible();
+  await expect(page.getByTestId("units-summary")).toBeVisible();
+  await expect(page.getByTestId("stat-online")).toContainText("Units online");
+  await expect(page.getByTestId("stat-held")).toContainText("1");
+  await expect(page.getByTestId("stat-unhealthy")).toContainText("Unhealthy");
 });
 
 test("a held plan badge links to the plan", async ({ page }) => {

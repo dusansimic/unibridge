@@ -31,3 +31,27 @@ export const KNOWN_KINDS = [
   "unhandled.key",
   "error",
 ];
+
+export type EventTone = "success" | "danger" | "warning" | "primary" | "muted";
+
+const KIND_TONE: Record<string, EventTone> = {
+  adopted: "success",
+  "plan.applied": "success",
+  error: "danger",
+  "plan.failed": "danger",
+  "cfg.pending": "warning",
+  "plan.held": "warning",
+  "unhandled.key": "warning",
+  "inform.state": "primary",
+  health: "primary",
+  "cmd.locate": "primary",
+  "cmd.reboot": "primary",
+  forgotten: "muted",
+  "plan.superseded": "muted",
+  "upgrade.faked": "muted",
+};
+
+/** Color group of an event kind. Unknown kinds are muted. */
+export function eventTone(kind: string): EventTone {
+  return Object.hasOwn(KIND_TONE, kind) ? KIND_TONE[kind]! : "muted";
+}
