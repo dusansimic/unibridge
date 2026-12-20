@@ -4,7 +4,13 @@ unibridge runs as one container. The image has the static `unibridge` binary wit
 It is based on distroless (`gcr.io/distroless/static-debian13:nonroot`), runs as user 65532 and keeps its
 SQLite database in the `/data` volume. Images exist for `linux/amd64` and `linux/arm64`.
 
-Image: `ghcr.io/dusansimic/unibridge:<version>` (and `:latest`). Pin a version in production.
+Image: `ghcr.io/dusansimic/unibridge`. These tags exist:
+
+| Tag | Moves when | Use for |
+| --- | --- | --- |
+| `X.Y.Z` | never (one release) | production (pin) |
+| `stable` | a new non-prerelease `vX.Y.Z` tag is the newest | follow releases |
+| `latest` | every commit on `main` that passes CI | testing, not production |
 
 ## Why host networking
 
@@ -74,7 +80,7 @@ Use that URL in your monitoring.
 ## Upgrade
 
 1. Back up the database (below).
-2. Change the image tag in `compose.yaml` (or pull `:latest`).
+2. Change the image tag in `compose.yaml` (or pull `:stable`).
 3. `docker compose pull && docker compose up -d`.
 
 The binary applies database migrations when it starts. Do not downgrade after a migration: restore the backup
