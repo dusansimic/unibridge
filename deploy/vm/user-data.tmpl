@@ -9,8 +9,16 @@ users:
 package_update: true
 packages:
   - podman
+  - uidmap
+  - slirp4netns
+  - passt
+  - jq
   - curl
   - ca-certificates
+# The installer warns without swap.
+swap:
+  filename: /swapfile
+  size: 2G
 write_files:
   - path: /usr/local/sbin/install-uos.sh
     permissions: "0755"
@@ -19,9 +27,10 @@ write_files:
       set -euo pipefail
       cd /root
       curl -fL -o uos-installer "@INSTALLER_URL@"
-      echo "@INSTALLER_SHA256  uos-installer" | sha256sum -c -
+      echo "@INSTALLER_SHA256@  uos-installer" | sha256sum -c -
       chmod +x uos-installer
-      # The installer asks for confirmation; answer yes.
-      yes | ./uos-installer
+      # The installer asks one question (continue with this UniFi OS Server version? y/N). It has no
+      # unattended flag. Send one "y": "yes |" would end with SIGPIPE (exit 141) under pipefail.
+      printf 'y\n' | ./uos-installer
 runcmd:
-  - [bash, -c, "/usr/local/sbin/install-uos.sh > /var/log/uos-install.log 2>&1"]
+  - [bash, -c, "if /usr/local/sbin/install-uos.sh > /var/log/uos-install.log 2>&1; then touch /var/lib/uos-install.done; else touch /var/lib/uos-install.failed; fi"]

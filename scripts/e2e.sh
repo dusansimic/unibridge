@@ -3,7 +3,7 @@
 # End-to-end test against a real dev controller: bring it up, set it up, run unibridge with one sim unit,
 # adopt the unit through the controller API and wait until the controller lists it as adopted and informing.
 # Variables:
-#   NETWORK=11.1.61|10.6   controller flavour (default 11.1.61)
+#   NETWORK=11.1.61|10.6|vm   controller flavour (default 11.1.61); vm needs UB_CTRL_HOST and E2E_REUSE=1
 #   E2E_KEEP=1             leave the controller running (and keep its data) afterwards
 #   E2E_REUSE=1            do not start the controller; use the one that already runs
 #   E2E_LOGS=DIR           where to write logs (default .data/e2e-logs/<network>)
@@ -21,7 +21,11 @@ step() { printf '\n== %s\n' "$*"; }
 
 collect() {
   step "collect logs into $logs"
-  ctl_compose logs --no-color > "$logs/controller.log" 2>&1 || true
+  if [ "$NETWORK" = vm ]; then
+    ctl_vm_logs "$logs/vm"
+  else
+    ctl_compose logs --no-color > "$logs/controller.log" 2>&1 || true
+  fi
   cp "$work/unibridge.log" "$logs/unibridge.log" 2> /dev/null || true
   if ctl_login 2> /dev/null; then
     ctl_api GET "/api/s/$CTL_SITE/stat/device" > "$logs/devices.json" 2> /dev/null || true
@@ -52,6 +56,8 @@ step "controller status"
 "$here/controller-status.sh"
 step "controller setup"
 "$here/controller-setup.sh"
+step "controller versions (information only)"
+ctl_login 2> /dev/null && ctl_api GET "/api/s/$CTL_SITE/stat/sysinfo" 2> /dev/null | jq -r '.data[0] | "UniFi Network \(.version // "?") build \(.build // "?")"' || true
 
 step "create an admin user and start unibridge with one sim unit"
 cat > "$work/unibridge.yaml" <<YAML

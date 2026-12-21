@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Manual only: end-to-end test against Ubiquiti's official UniFi OS Server, installed in a KVM VM on the
+# GitHub-hosted runner. Experimental and not passed yet (nested virtualization on hosted runners is not
+# guaranteed). The container job in e2e.yml is the main e2e test; this is a fallback for the case that the
+# community 11.1.61 container image breaks. See docs/dev-controller.md.
+name: e2e-vm
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-vm:
+    name: e2e-vm (official UniFi OS Server, KVM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      NETWORK: vm
+      E2E_REUSE: "1"
+      E2E_LOGS: ${{ github.workspace }}/e2e-logs
+      # The runner user cannot use libvirt groups in this shell (usermod does not apply to a running
+      # session). Instead the libvirt socket is made world-writable below; the runner is single-use.
+      LIBVIRT_URI: qemu:///system
+      VM_NETWORK: network=default
+      VM_NAME: unibridge-uos
+      VM_DIR: /mnt/unibridge-vm
+      VM_SSH_KEY: ${{ github.workspace }}/.vm-ssh/id_ed25519.pub
+      VM_CPUS: "3"
+      VM_MEMORY_MB: "8192"
+      VM_DISK_GB: "40"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-e2e-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-e2e-${{ runner.os }}-${{ runner.arch }}-
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          grep -E -c '(vmx|svm)' /proc/cpuinfo || true
+          lscpu | grep -i -E 'model name|virtualization' || true
+      - name: Free disk space
+        run: |
+          df -h / /mnt
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / /mnt
+      - name: Install libvirt and virt-install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libvirt-daemon-system libvirt-clients virtinst qemu-system-x86 qemu-utils \
+            xorriso genisoimage libosinfo-bin osinfo-db cpu-checker dnsmasq-base
+          sudo kvm-ok || true
+          sudo systemctl start libvirtd
+          # The default NAT network needs dnsmasq (a recommended package, so it is listed above).
+          sudo virsh -c qemu:///system net-list --name | grep -qx default \
+            || sudo virsh -c qemu:///system net-start default
+          sudo virsh -c qemu:///system net-list --all
+          # Let the runner user talk to the system libvirt daemon (see the comment on LIBVIRT_URI).
+          sudo chmod 0666 /var/run/libvirt/libvirt-sock
+          virsh -c qemu:///system list --all
+          # Host facts that explain nested-virtualization problems.
+          sudo virt-host-validate qemu || true
+          lscpu | grep -E 'Model name|Vendor ID|Hypervisor vendor|Flags' | cut -c1-200 || true
+      - name: Prepare VM directory and SSH key
+        run: |
+          # qemu runs as libvirt-qemu: it must be able to enter /mnt and read the image directory.
+          sudo mkdir -p "$VM_DIR"
+          sudo chown "$USER" "$VM_DIR"
+          sudo chmod 0755 /mnt "$VM_DIR"
+          mkdir -p "$(dirname "$VM_SSH_KEY")"
+          ssh-keygen -q -t ed25519 -N '' -f "${VM_SSH_KEY%.pub}"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/unibridge-vm/debian-13-generic-amd64.qcow2
+          key: debian-13-cloud-image-v1
+      - name: Create the VM
+        # The runner is a Hyper-V guest (AMD EPYC 9V45). With host-passthrough or host-model the nested guest
+        # crashed right after GRUB, before the kernel printed anything; 5-level paging (la57) is the main
+        # suspect. Try CPU models in order and keep the first one whose kernel reaches the serial console.
+        run: |
+          console="$VM_DIR/$VM_NAME-console.log"
+          for cpu in host-passthrough,disable=la57 host-model,disable=la57 EPYC qemu64; do
+            echo "::group::CPU model $cpu"
+            deploy/vm/create-vm.sh destroy
+            sudo rm -f "$console"
+            if ! VM_CPU="$cpu" deploy/vm/create-vm.sh create; then
+              echo "::endgroup::"
+              echo "::warning::virt-install failed with CPU model $cpu"
+              continue
+            fi
+            booted=""
+            for _ in $(seq 1 24); do
+              if sudo grep -qa 'Linux version' "$console" 2> /dev/null; then booted=1; break; fi
+              virsh -c "$LIBVIRT_URI" domstate "$VM_NAME" | grep -q 'shut off' && break
+              sleep 5
+            done
+            sudo tail -n 20 "$console" || true
+            echo "::endgroup::"
+            if [ -n "$booted" ]; then
+              echo "kernel booted with CPU model $cpu"
+              echo "VM_CPU=$cpu" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "::warning::the VM did not boot with CPU model $cpu"
+          done
+          echo "::error::the VM did not boot with any CPU model"
+          exit 1
+      - name: Wait for the UniFi OS Server installer
+        id: vm
+        run: |
+          ip="$(deploy/vm/create-vm.sh wait 2400)"
+          echo "VM address: $ip"
+          echo "ip=$ip" >> "$GITHUB_OUTPUT"
+      - name: Run end-to-end test
+        env:
+          UB_CTRL_HOST: ${{ steps.vm.outputs.ip }}
+        run: mise run e2e
+      - name: Collect VM logs
+        if: ${{ always() }}
+        run: deploy/vm/create-vm.sh logs "$E2E_LOGS/vm" || true
+      - name: Destroy the VM
+        if: ${{ always() }}
+        run: |
+          deploy/vm/create-vm.sh destroy || true
+          chmod a+r "$VM_DIR"/debian-13-generic-amd64.qcow2 2> /dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: e2e-logs-vm
+          path: e2e-logs/
+          retention-days: 7
+          if-no-files-found: ignore

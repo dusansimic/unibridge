@@ -17,7 +17,7 @@ if [ "${1:-}" = --once ]; then
   exit
 fi
 start=$SECONDS
-ctl_wait "${UB_CTRL_TIMEOUT:-600}" "inform port $UB_CTRL_PORT" ctl_inform_up
+ctl_wait "${UB_CTRL_TIMEOUT:-600}" "inform port $CTL_INFORM_PORT" ctl_inform_up
 ctl_wait "${UB_CTRL_TIMEOUT:-600}" "controller API at $CTL_BASE" ctl_api_up
 report
 echo "healthy after $((SECONDS - start))s"

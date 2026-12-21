@@ -5,7 +5,7 @@ the host, and never touches your production console. Everything is driven by `mi
 
 | Flavour | `NETWORK=` | What runs | Dialect |
 | --- | --- | --- | --- |
-| UniFi OS Server (default) | `11.1.61` | UniFi OS Server 6.0.24 with UniFi Network 11.1.61 | UniFi OS (`/proxy/network`, HTTPS 443) |
+| UniFi OS Server (default) | `11.1.61` | UniFi OS Server 6.0.24 with UniFi Network 11.1.61 | UniFi OS (`/proxy/network`; container port 443, official server 11443) |
 | Standalone Network | `10.6` | linuxserver `unifi-network-application` 10.6.109 + mongo | classic (HTTPS 8443) |
 | Alternative | `unihosted` | UniFi OS Server 6.0.24 (Network 10.6.109) + mongo | UniFi OS |
 
@@ -150,26 +150,85 @@ Gotchas:
 
 ## CI
 
-`.github/workflows/e2e.yml` runs `mise run e2e` on `ubuntu-24.04` with `UB_CTRL_ENGINE=docker`: nightly, on pull
-requests with the label `e2e`, and by hand. Matrix: `11.1.61` (required) and `10.6` (10.6.109, allowed to fail).
-Logs are uploaded as an artifact when the run fails. The same compose files are used locally and in CI.
+`.github/workflows/e2e.yml` has the job `e2e-controller`. It runs on `ubuntu-24.04`: nightly, on pull requests
+with the label `e2e`, and by hand. It runs `mise run e2e` with `UB_CTRL_ENGINE=docker`. Matrix: `11.1.61`
+(required) and `10.6` (10.6.109, allowed to fail). The same compose files are used locally and in CI. Logs are
+uploaded as an artifact when a job fails. This is the main e2e test.
 
-## Fallback: UniFi OS Server in a libvirt VM
+`.github/workflows/e2e-vm.yml` has the job `e2e-vm`. It runs **only by hand** (`workflow_dispatch`). It runs
+the official UniFi OS Server in a KVM VM. See below.
 
-Use it when the container is broken for a Network version, or to compare with Ubiquiti's official build.
-It is **not** run by CI and was **not run** while writing this document. Files: `deploy/vm/create-vm.sh` and
-`deploy/vm/user-data.tmpl`.
+## Official UniFi OS Server in a libvirt VM
 
-- VM: Debian 13 cloud image, 2 vCPU, 4 GB RAM, 32 GB disk, created with `virt-install` and a cloud-init seed.
+The VM runs Ubiquiti's own installer, not the container image. It is a **fallback** for the case that the
+community 11.1.61 container image breaks or stops getting updates. The container job is the main e2e test.
+Files: `deploy/vm/create-vm.sh` and `deploy/vm/user-data.tmpl`. The CI job `e2e-vm` is manual-only and
+experimental.
+
+**Status: the `e2e-vm` job has not passed yet.** Results of the CI runs so far:
+
+- Verified: `/dev/kvm` works on the GitHub-hosted `ubuntu-24.04` x64 runner after the udev rule. libvirt and
+  its `default` network start (they need `dnsmasq-base`). `virt-install` creates the VM with the cloud-init
+  seed.
+- Not working yet: the guest crashes right after GRUB, before the kernel prints anything. libvirt then stops
+  it. The runner is a Hyper-V guest on an AMD EPYC 9V45. The CPU models `host-passthrough` (the default) and
+  `host-model` crash. The suspect is 5-level paging (`la57`). The job now tries `host-passthrough` and
+  `host-model` without `la57`, then `EPYC`, then `qemu64`, and keeps the first model whose kernel prints on
+  the serial console. That probe has not completed a run yet.
+- Not verified: the installer prompt, the install itself, the version output, and the e2e run against this
+  controller.
+- The official installer 6.0.24 probably bundles Network 10.6.109, not 11.1.61. Thus the VM job does not test
+  the Network version of the UCG Ultra. The e2e log prints the Network version it tested.
+
+- VM: Debian 13 cloud image, `virt-install`, cloud-init seed. Defaults: 2 vCPU, 4 GB RAM, 32 GB disk (CI: 3 vCPU,
+  8 GB, 40 GB). Change with `VM_CPUS`, `VM_MEMORY_MB`, `VM_DISK_GB`. `VM_CPU` sets the `virt-install --cpu`
+  value (empty: the virt-install default). The serial console goes to `$VM_DIR/$VM_NAME-console.log`. The installer needs 15 GB free in `/home`.
 - Installer: found through Ubiquiti's firmware API:
   `https://fw-update.ubnt.com/api/firmware-latest?filter=eq~~product~~unifi-os-server&filter=eq~~channel~~release`.
   The entry with `platform: linux-x64` has the download link (`_links.data.href`) and `sha256_checksum`. The
-  script resolves both at run time and the cloud-init job verifies the checksum, then runs the installer
-  (it installs podman and starts UniFi OS Server). The same list is in `https://download.svc.ui.com/v1/software-downloads`.
-- The official installer 6.0.24 bundles Network 10.6.109. Getting Network 11.1.61 in the VM needs the console
-  update channel to offer it; this was not tested.
-- Usage: `deploy/vm/create-vm.sh`, then forward the ports over SSH (the script prints the command) and point the
-  setup scripts at them: the scripts use `127.0.0.1:$UB_CTRL_UI_PORT` and `$UB_CTRL_PORT`, so forward
-  `-L $UB_CTRL_UI_PORT:localhost:443 -L $UB_CTRL_PORT:localhost:8080`, then run `NETWORK=11.1.61
-  mise run controller:setup` (skip `controller:up`; use `E2E_REUSE=1 mise run e2e`).
-- Remove it: `deploy/vm/create-vm.sh destroy`.
+  script resolves both at run time and cloud-init checks the checksum. The installer asks one y/N question
+  (install this version?). It has no unattended flag, so cloud-init sends one `y`. The installer needs podman
+  (4.9.3 or newer), `uidmap`, `slirp4netns`, `passt`, `jq` and some swap; cloud-init installs them.
+- Ports of the official UniFi OS Server: inform `8080/tcp`, UI and `/proxy/network` API `11443/tcp` (443 inside
+  the container). The container flavours publish container port 443 on a worktree port instead. `NETWORK=vm`
+  uses the real ports on `UB_CTRL_HOST`.
+- The VM needs an address that the host can reach. The default `VM_NETWORK=user` has none. Use
+  `VM_NETWORK=network=default` with `LIBVIRT_URI=qemu:///system`: the VM gets `192.168.122.x`.
+
+Subcommands of `deploy/vm/create-vm.sh`:
+
+| Command | Action |
+| --- | --- |
+| `create` | Make the disk and the VM, start it. Returns at once. |
+| `wait [seconds]` | Wait for the address and the end of the installer (default 2400 s). Last stdout line: the IP. Every 60 s it prints the domain state, DHCP leases and console tail. It stops at once when the VM shuts off and prints the QEMU log. |
+| `ip` | Print the IPv4 address. |
+| `logs [dir]` | Copy the domain state, DHCP leases, serial console log, QEMU log and, over SSH, the install log, cloud-init logs, systemd journal and podman logs. Never fails. |
+| `destroy` | Stop the VM and delete its disk. |
+
+Local use:
+
+```sh
+export VM_NETWORK=network=default LIBVIRT_URI=qemu:///system
+deploy/vm/create-vm.sh create
+ip="$(deploy/vm/create-vm.sh wait)"
+NETWORK=vm UB_CTRL_HOST="$ip" E2E_REUSE=1 mise run e2e
+deploy/vm/create-vm.sh destroy
+```
+
+`NETWORK=vm` always needs `E2E_REUSE=1` for `e2e`: the scripts do not start the VM through compose.
+`mise run controller:up|down|logs` with `NETWORK=vm` call `create-vm.sh create|destroy|logs`.
+
+How the `e2e-vm` job works:
+
+1. Enable KVM with a udev rule (`/dev/kvm` mode 0666), print CPU and `kvm-ok` information, free disk space.
+2. Install libvirt, `virtinst`, `qemu-system-x86`, `xorriso`, `genisoimage`, `dnsmasq-base`. Start the
+   `default` network. Print `virt-host-validate` and CPU facts.
+3. Libvirt access: `usermod -aG libvirt` does not apply to the running shell, so the job runs
+   `chmod 0666 /var/run/libvirt/libvirt-sock` and uses `qemu:///system` without sudo. The runner is single-use.
+   The image directory is `/mnt/unibridge-vm`, owned by the runner user and world-readable, so the `libvirt-qemu`
+   user can read it.
+4. Generate an SSH key and cache the Debian image. `create` with each CPU model in turn (see the status above)
+   until the kernel prints `Linux version` on the serial console. Then `wait 2400`.
+5. Run `NETWORK=vm UB_CTRL_HOST=<ip> E2E_REUSE=1 mise run e2e`. unibridge runs on the runner and informs
+   `http://<ip>:8080/inform`.
+6. Always collect the VM logs and destroy the VM. On failure upload `e2e-logs/` (VM logs are in `e2e-logs/vm/`).

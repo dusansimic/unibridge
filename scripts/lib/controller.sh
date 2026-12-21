@@ -2,18 +2,29 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Shared helpers for the dev controller scripts. Source it; do not run it.
 # Needs the variables from scripts/ports.sh (run through `mise run` / `mise exec`).
-# Selects the controller flavour with NETWORK: 11.1.61 (default, UniFi OS dialect) or 10.6 (classic dialect).
+# Selects the controller flavour with NETWORK: 11.1.61 (default, UniFi OS dialect), 10.6 (classic dialect) or
+# vm (official UniFi OS Server in a VM, UniFi OS dialect; needs UB_CTRL_HOST, see deploy/vm/create-vm.sh).
 set -euo pipefail
 
 : "${UB_INSTANCE:?run through mise (scripts/ports.sh sets the controller ports)}"
 : "${UB_DATA_DIR:?run through mise}"
 
 NETWORK="${NETWORK:-11.1.61}"
+# Host and ports of the controller as seen from this machine. Containers publish on 127.0.0.1 and the
+# worktree ports; the VM flavour uses the real UniFi OS Server ports (inform 8080, UI 11443) on UB_CTRL_HOST.
+CTL_HOST=127.0.0.1
+CTL_INFORM_PORT="${UB_CTRL_PORT}"
+COMPOSE_FILE_NAME=""
 case "$NETWORK" in
   11 | 11.* | uos) CTL_FLAVOUR=uos COMPOSE_FILE_NAME=compose.unifi-os.yaml ;;
   10.6 | 10.6.* | classic) CTL_FLAVOUR=classic COMPOSE_FILE_NAME=compose.network-10.6.yaml ;;
   unihosted) CTL_FLAVOUR=uos COMPOSE_FILE_NAME=compose.unifi-os-unihosted.yaml ;;
-  *) echo "unknown NETWORK=$NETWORK (use 11.1.61 or 10.6)" >&2; exit 2 ;;
+  vm)
+    CTL_FLAVOUR=uos
+    CTL_HOST="${UB_CTRL_HOST:?NETWORK=vm needs UB_CTRL_HOST (the VM IP address; see deploy/vm/create-vm.sh wait)}"
+    CTL_INFORM_PORT=8080
+    ;;
+  *) echo "unknown NETWORK=$NETWORK (use 11.1.61, 10.6 or vm)" >&2; exit 2 ;;
 esac
 
 CTL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../deploy/dev-controller" && pwd)"
@@ -22,12 +33,13 @@ CTL_DATA="$UB_DATA_DIR/controller-$UB_INSTANCE"
 CTL_USER="${UB_CTRL_USER:-unibridge-dev}"
 CTL_PASS="${UB_CTRL_PASS:-unibridge-dev-pass}" # dev only
 CTL_SITE="${UB_CTRL_SITE:-default}"
-CTL_INFORM_URL="http://127.0.0.1:${UB_CTRL_PORT}/inform"
+CTL_INFORM_URL="http://${CTL_HOST}:${CTL_INFORM_PORT}/inform"
 if [ "$CTL_FLAVOUR" = uos ]; then
-  CTL_BASE="https://127.0.0.1:${UB_CTRL_UI_PORT}"
+  if [ "$NETWORK" = vm ]; then CTL_UI_PORT=11443; else CTL_UI_PORT="${UB_CTRL_UI_PORT}"; fi
+  CTL_BASE="https://${CTL_HOST}:${CTL_UI_PORT}"
   CTL_PROXY=/proxy/network
 else
-  CTL_BASE="https://127.0.0.1:${UB_CTRL_HTTPS_PORT}"
+  CTL_BASE="https://${CTL_HOST}:${UB_CTRL_HTTPS_PORT}"
   CTL_PROXY=
 fi
 
@@ -45,11 +57,20 @@ else
 fi
 
 ctl_compose() {
+  if [ "$NETWORK" = vm ]; then
+    echo "NETWORK=vm has no compose project: use deploy/vm/create-vm.sh (create, wait, logs, destroy)" >&2
+    return 2
+  fi
   if [ "$CTL_ENGINE" = podman ]; then
     podman compose -f "$CTL_COMPOSE_FILE" "$@"
   else
     docker compose -f "$CTL_COMPOSE_FILE" "$@"
   fi
+}
+
+# ctl_vm_logs DIR: copy the logs of the VM into DIR (never fails).
+ctl_vm_logs() {
+  "$CTL_DIR/../vm/create-vm.sh" logs "$1" > /dev/null 2>&1 || true
 }
 
 CTL_TMP="${CTL_TMP:-$(mktemp -d)}"
@@ -101,7 +122,7 @@ ctl_wait() {
 # ctl_inform_up: the inform port answers (any HTTP status, 400/404 included).
 ctl_inform_up() {
   local code
-  code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${UB_CTRL_PORT}/inform" || true)"
+  code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$CTL_INFORM_URL" || true)"
   [ -n "$code" ] && [ "$code" != 000 ]
 }
 
