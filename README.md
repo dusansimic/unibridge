@@ -59,6 +59,7 @@ simulated switches. CI runs both.
 | Remote driver and `unibridge driver serve` (unix socket or TCP with token and TLS) | works |
 | SQLite storage with migrations, backup command | works |
 | Container image (amd64 and arm64) | works, see `docs/deploy.md` |
+| Debian package with systemd service (amd64 and arm64) | works in tests; not yet tested on a real Raspberry Pi, see `docs/deploy.md` |
 | Other drivers (any non-TP-Link device) | not yet; see `docs/adding-a-driver.md` |
 | Routers, access points, PoE, port statistics beyond packet counters | not yet |
 | OAuth login, Postgres storage | not yet |
@@ -80,7 +81,8 @@ simulated switches. CI runs both.
 
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
 - Configuration: [`unibridge.example.yaml`](unibridge.example.yaml)
-- Deploy with a container: [`docs/deploy.md`](docs/deploy.md)
+- Deploy with a container or a Debian package: [`docs/deploy.md`](docs/deploy.md)
+- Make a release: [`docs/releasing.md`](docs/releasing.md)
 - Dev controller and e2e test: [`docs/dev-controller.md`](docs/dev-controller.md)
 - Hardware notes: [`docs/hardware.md`](docs/hardware.md), driver: [`docs/drivers/tplink-ess.md`](docs/drivers/tplink-ess.md)
 - Write a driver: [`docs/adding-a-driver.md`](docs/adding-a-driver.md)
