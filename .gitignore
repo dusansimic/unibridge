@@ -6,6 +6,10 @@ coverage/
 *.db-wal
 *.db-shm
 .env.local
+# The recording of docs/upgrade-unifi.md. The salt is private.
+/record/
+/record.yaml
+.salt
 web/node_modules
 web/dist
 web/test-results

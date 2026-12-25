@@ -15,6 +15,8 @@ import (
 
 	"oddparts.dev/unifi-emu/inform"
 	"oddparts.dev/unifi-emu/informtest"
+
+	"github.com/dusansimic/unibridge/internal/record"
 )
 
 const testKey = "00112233445566778899aabbccddeeff"
@@ -306,13 +308,13 @@ func TestForgetReturnsToDefault(t *testing.T) {
 // the forgotten key gets an HTTP 400 without a body.
 var missedForget = informtest.Forget{Version: "missed", RejectForgottenKey: true}
 
-// adoptedRunner returns a connected runner that informs only when the test calls informOnce.
+// adoptedRunner returns a connected runner that informs only when the test calls InformOnce.
 func adoptedRunner(t *testing.T, c *informtest.Controller, rec *recorder, o Options) *Runner {
 	t.Helper()
 	o.Descriptor, o.InformURL = testIdentity(t).Descriptor, c.URL()
 	r := NewRunner(rec.opts(o))
-	r.informOnce(t.Context())
-	r.informOnce(t.Context())
+	r.InformOnce(t.Context())
+	r.InformOnce(t.Context())
 	if r.State() != StateConnected {
 		t.Fatalf("state %v, want connected", r.State())
 	}
@@ -322,7 +324,7 @@ func adoptedRunner(t *testing.T, c *informtest.Controller, rec *recorder, o Opti
 func informTimes(t *testing.T, r *Runner, n int) {
 	t.Helper()
 	for range n {
-		r.informOnce(t.Context())
+		r.InformOnce(t.Context())
 	}
 }
 
@@ -553,7 +555,7 @@ func TestResumeKeepsAdoption(t *testing.T) {
 	c.FallbackFunc(func(informtest.Inform) informtest.Reply { return informtest.JSON(`{"_type":"noop"}`) })
 	// Put the controller on the key first through a throwaway default-key inform.
 	first := NewRunner(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL()})
-	first.informOnce(t.Context())
+	first.InformOnce(t.Context())
 	if c.Key() != testKey {
 		t.Fatalf("controller key %q", c.Key())
 	}
@@ -568,13 +570,67 @@ func TestResumeKeepsAdoption(t *testing.T) {
 func TestTransportErrorIsReportedAndRecovers(t *testing.T) {
 	rec := &recorder{}
 	r := NewRunner(rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: "http://127.0.0.1:1/inform", HTTPClient: nil}))
-	r.informOnce(t.Context())
+	r.InformOnce(t.Context())
 	if r.LastError() == "" || !rec.has(EventError) {
 		t.Fatal("want an error")
 	}
 	n := len(rec.events)
-	r.informOnce(t.Context())
+	r.InformOnce(t.Context())
 	if len(rec.events) != n {
 		t.Fatal("repeated failure must not repeat the event")
+	}
+}
+
+func TestRecordGetsEachInform(t *testing.T) {
+	var got []record.RoundTrip
+	c := adoptingController(t)
+	c.Reply(informtest.NotFound)
+	r := NewRunner(Options{
+		Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(),
+		Record: func(rt record.RoundTrip) { got = append(got, rt) },
+	})
+	informTimes(t, r, 3)
+	c.Reply(informtest.Reply{Payload: ""}, informtest.Reply{Status: http.StatusBadRequest})
+	informTimes(t, r, 2)
+	want := []struct {
+		status int
+		reply  string
+	}{{404, ""}, {200, "authkey=" + testKey}, {200, "noop"}, {200, ""}, {400, ""}}
+	if len(got) != len(want) {
+		t.Fatalf("%d round trips, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		g := got[i]
+		if g.Status != w.status || !strings.Contains(string(g.Reply), w.reply) || (g.Reply == nil) != (w.reply == "") || (g.BodyBytes == 0) != (w.reply == "") {
+			t.Errorf("round trip %d: %d %q (%d bytes), want %+v", i, g.Status, g.Reply, g.BodyBytes, w)
+		}
+		if in := c.Informs()[i]; string(g.Sent) != string(in.Payload) {
+			t.Errorf("round trip %d: the recorded payload is not the sent one", i)
+		}
+		if g.Redirected {
+			t.Errorf("round trip %d: redirected", i)
+		}
+	}
+}
+
+func TestRecordGetsFailuresAndRedirects(t *testing.T) {
+	var got []record.RoundTrip
+	mux := http.NewServeMux()
+	mux.HandleFunc("/broken", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "10") // the body never comes
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.Handle("/moved", http.RedirectHandler("/end", http.StatusTemporaryRedirect))
+	mux.HandleFunc("/end", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	for _, url := range []string{"http://127.0.0.1:1/inform", srv.URL + "/broken", srv.URL + "/moved"} {
+		NewRunner(Options{
+			Descriptor: testIdentity(t).Descriptor, InformURL: url,
+			Record: func(rt record.RoundTrip) { got = append(got, rt) },
+		}).InformOnce(t.Context())
+	}
+	if len(got) != 3 || got[0].Status != 0 || got[1].Status != 0 || got[2].Status != 400 || !got[2].Redirected || len(got[0].Sent) == 0 {
+		t.Fatalf("got %+v", got)
 	}
 }

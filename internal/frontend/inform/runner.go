@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"oddparts.dev/unifi-emu/inform"
+
+	"github.com/dusansimic/unibridge/internal/record"
 )
 
 // Event kinds the runner reports. They have the same values as the core event kinds.
@@ -88,7 +90,8 @@ type Options struct {
 	OnEvent      func(kind, message string, data map[string]any)
 	OnCfgPending func(cfgversion string)
 	OnState      func(State)
-	OnInform     func(at time.Time) // a round trip finished with an HTTP 200 reply
+	OnInform     func(at time.Time)     // a round trip finished with an HTTP 200 reply
+	Record       func(record.RoundTrip) // gets each sent inform and its answer, with the secrets, before the reply is applied
 
 	HTTPClient *http.Client // default: a client with DefaultTimeout
 	Interval   time.Duration
@@ -117,7 +120,7 @@ type Runner struct {
 	failStreak int
 	lastReply  string // the last error reply that has an event in this fail streak
 
-	rejects int // HTTP 400 replies in a row that can mean a forget; only informOnce uses it
+	rejects int // HTTP 400 replies in a row that can mean a forget; only InformOnce uses it
 }
 
 // NewRunner creates the session and the runner. Call Run to start informing.
@@ -171,7 +174,7 @@ func (r *Runner) Run(ctx context.Context) {
 				continue
 			}
 		}
-		r.informOnce(ctx)
+		r.InformOnce(ctx)
 		r.mu.Lock()
 		interval := r.interval
 		r.mu.Unlock()
@@ -300,7 +303,9 @@ func (r *Runner) failed(err error, reply bool) {
 	}
 }
 
-func (r *Runner) informOnce(ctx context.Context) {
+// InformOnce does one round trip: it sends an inform and applies the reply. Run calls it in a loop.
+// Do not call it while Run is active.
+func (r *Runner) InformOnce(ctx context.Context) {
 	if r.paused.Load() {
 		return
 	}
@@ -325,6 +330,7 @@ func (r *Runner) informOnce(ctx context.Context) {
 	resp, err := r.o.HTTPClient.Do(req)
 	if err != nil {
 		if ctx.Err() == nil {
+			r.record(nil, nil, nil)
 			r.fail(fmt.Errorf("POST %s: %w", informURL, err))
 		}
 		return
@@ -332,8 +338,12 @@ func (r *Runner) informOnce(ctx context.Context) {
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
+		r.record(nil, nil, nil)
 		r.fail(fmt.Errorf("read reply: %w", err))
 		return
+	}
+	if resp.StatusCode != http.StatusOK || len(body) == 0 {
+		r.record(resp, body, nil)
 	}
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
@@ -368,10 +378,24 @@ func (r *Runner) informOnce(ctx context.Context) {
 	}
 	pkt, err := inform.Decode(body, key)
 	if err != nil {
+		r.record(resp, body, nil)
 		r.fail(fmt.Errorf("decode reply: %w", err))
 		return
 	}
+	r.record(resp, body, pkt.Payload)
 	r.handle(r.sess.Apply(r.o.Now(), pkt.Payload), ForgetSetDefault)
+}
+
+// record passes a round trip to the recorder. resp is nil when there was no complete answer.
+func (r *Runner) record(resp *http.Response, body, reply []byte) {
+	if r.o.Record == nil {
+		return
+	}
+	t := record.RoundTrip{Sent: r.sess.LastPayload(), BodyBytes: len(body), Reply: reply}
+	if resp != nil {
+		t.Status, t.Redirected = resp.StatusCode, resp.Request.Response != nil
+	}
+	r.o.Record(t)
 }
 
 // forget resets the session as if the controller had sent setdefault. The controller sends

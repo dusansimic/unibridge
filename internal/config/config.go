@@ -29,6 +29,7 @@ type Config struct {
 	Admin      Admin      `yaml:"admin"`
 	Database   Database   `yaml:"database"`
 	Events     Events     `yaml:"events"`
+	Debug      Debug      `yaml:"debug"`
 	Targets    []Target   `yaml:"targets"`
 }
 
@@ -59,6 +60,12 @@ type Database struct {
 // Events configures event retention.
 type Events struct {
 	Retention time.Duration `yaml:"retention"`
+}
+
+// Debug configures tools for development. All are off by default.
+type Debug struct {
+	// RecordDir is where each inform round trip is saved as a redacted file. Empty means off.
+	RecordDir string `yaml:"record_dir"`
 }
 
 // Target is a managed device (or driver endpoint) with one or more units.

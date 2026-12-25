@@ -15,6 +15,7 @@ import (
 
 	"github.com/dusansimic/unibridge/internal/config"
 	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/record"
 	"github.com/dusansimic/unibridge/internal/store"
 )
 
@@ -69,6 +70,7 @@ type Engine struct {
 	log *slog.Logger
 	tun tuning
 	bus *bus
+	rec *record.Dir // nil: the record mode is off
 
 	targets []*targetRT
 	units   map[string]*unitRT
@@ -94,6 +96,11 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 		o(&e.tun)
 	}
 	e.bus = newBus(st, log, e.tun.now)
+	if dir := cfg.Debug.RecordDir; dir != "" {
+		log.Warn("the record mode is on: every inform and its reply is saved, with secrets masked. Switch it off after the recording",
+			"record_dir", dir)
+		e.rec = record.Open(dir, log)
+	}
 
 	stored := map[string]store.Unit{}
 	rows, err := st.ListUnits(ctx)
@@ -195,6 +202,13 @@ func (e *Engine) shutdown() {
 		for _, t := range e.targets {
 			t.close()
 		}
+		var recs sync.WaitGroup // together, because each one waits when the disk hangs
+		for _, u := range e.units {
+			if u.rec != nil {
+				recs.Go(u.rec.Close)
+			}
+		}
+		recs.Wait()
 		e.bus.close()
 	})
 }

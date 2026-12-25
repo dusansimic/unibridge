@@ -38,6 +38,9 @@ func TestDefaults(t *testing.T) {
 	if c.Controller.ForgetAfter != DefaultForgetAfter {
 		t.Errorf("controller defaults: %+v", c.Controller)
 	}
+	if c.Debug.RecordDir != "" {
+		t.Errorf("the record mode must be off by default: %+v", c.Debug)
+	}
 	tg := c.Targets[0]
 	if tg.Poll != 15*time.Second || tg.UnhealthyAfter != 3 {
 		t.Errorf("target defaults: %+v", tg)
@@ -45,6 +48,13 @@ func TestDefaults(t *testing.T) {
 	u := tg.Units[0]
 	if u.Index != 1 || u.MAC != Auto || u.Serial != Auto || !u.Gate.GateEnabled() || u.Gate.MaxPorts != 2 {
 		t.Errorf("unit defaults: %+v", u)
+	}
+}
+
+func TestRecordDir(t *testing.T) {
+	c, err := Parse([]byte(minimal+"debug: { record_dir: /data/record }\n"), env(nil))
+	if err != nil || c.Debug.RecordDir != "/data/record" {
+		t.Fatalf("%+v %v", c, err)
 	}
 }
 

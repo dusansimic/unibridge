@@ -156,6 +156,9 @@ The missed forget is skipped with `NETWORK=vm`: there is no container to restart
 The logs go to `.data/e2e-logs/<network>/` (or `E2E_LOGS`): controller log, unibridge log, and the device, plan and
 event lists. `scripts/redact-logs.sh` masks keys, tokens and passwords before the files get there.
 
+`E2E_RECORD=DIR` also records the inform round trips of the run for the replay tests, with secrets masked. See
+[upgrade-unifi.md](upgrade-unifi.md), "Record a replay set".
+
 ## Troubleshooting
 
 - `mise run controller:logs`; for UniFi OS the Network log is inside the container (under `/unifi` or `/data`; search with `find / -name server.log`)

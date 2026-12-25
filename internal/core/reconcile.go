@@ -47,10 +47,15 @@ type parseError struct{ err error }
 func (e *parseError) Error() string { return "parse system_cfg: " + e.err.Error() }
 func (e *parseError) Unwrap() error { return e.err }
 
-func (u *unitRT) reconcileLoop(ctx context.Context) {
+// wakeForPending starts the planning of a push that was pending when the process stopped.
+func (u *unitRT) wakeForPending() {
 	if _, _, ok := u.runner.Pending(); ok {
-		u.wakeUp() // a push that was pending when the process stopped
+		u.wakeUp()
 	}
+}
+
+func (u *unitRT) reconcileLoop(ctx context.Context) {
+	u.wakeForPending()
 	var retry <-chan time.Time
 	for {
 		select {
