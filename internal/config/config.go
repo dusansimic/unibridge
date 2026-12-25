@@ -36,6 +36,9 @@ type Config struct {
 type Controller struct {
 	// InformURL is the inform endpoint. The host must be an IP literal.
 	InformURL string `yaml:"inform_url"`
+	// ForgetAfter is the number of HTTP 400 replies in a row after which an adopted unit
+	// counts as forgotten and goes back to pending adoption.
+	ForgetAfter int `yaml:"forget_after"`
 }
 
 // Admin configures the admin API and UI.
@@ -129,6 +132,7 @@ const (
 	DefaultEventRetention = 30 * 24 * time.Hour
 	DefaultPoll           = 15 * time.Second
 	DefaultUnhealthyAfter = 3
+	DefaultForgetAfter    = 5
 	DefaultModel          = "US8"
 	DefaultMaxPorts       = 2
 	Auto                  = "auto"
@@ -227,6 +231,9 @@ func (c *Config) applyDefaults() {
 	if c.Database.Path == "" {
 		c.Database.Path = DefaultDatabasePath
 	}
+	if c.Controller.ForgetAfter == 0 {
+		c.Controller.ForgetAfter = DefaultForgetAfter
+	}
 	if c.Events.Retention == 0 {
 		c.Events.Retention = DefaultEventRetention
 	}
@@ -272,6 +279,9 @@ func (c *Config) Validate() error {
 
 	if err := validateInformURL(c.Controller.InformURL); err != nil {
 		add("controller.inform_url: %v", err)
+	}
+	if c.Controller.ForgetAfter < 2 {
+		add("controller.forget_after must be at least 2: one HTTP 400 does not prove a forget")
 	}
 	if _, _, err := net.SplitHostPort(c.Admin.Listen); err != nil {
 		add("admin.listen: %q is not host:port", c.Admin.Listen)

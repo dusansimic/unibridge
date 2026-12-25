@@ -67,6 +67,35 @@ A change to a protected port is refused and reported in `commit_errors`. Unsuppo
 saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
 Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
 
+## Forget
+
+When an admin forgets a unit, the controller sends `setdefault` one time, as the reply to the next inform. The unit
+goes back to pending adoption: unibridge writes a `forgotten` event with the reason `setdefault`, drops the held plan
+and clears the first-push mark.
+
+The unit can miss that reply, for example after a network error. Then the controller refuses every inform with the
+old key. This is what the controllers do (measured with the containers in [dev-controller.md](dev-controller.md)):
+
+| Situation | Network 11.1.61 | Network 10.6.109 |
+| --- | --- | --- |
+| First inform after the forget, also when unibridge was stopped during the forget | 200 with `setdefault` | the same |
+| Each later inform with the forgotten key | 400, empty body | the same |
+| Inform with the default key after the forget | 404 (pending adoption) | the same |
+| Adopted unit with a hostname in `inform_url` | 400, empty body | the same |
+| Controller restarts | connection error, then 200 | 503, then 200 |
+
+After `controller.forget_after` HTTP 400 replies in a row (default 5, minimum 2) unibridge does the same reset with
+the reason `http-400`, and informs again at once. A false reset drops a working adoption, so a 400 counts only when:
+
+- the unit is adopted and does not use the default key;
+- the reply has no body (a body names another cause, for example `invalid inform_ip`);
+- the host of the inform URL is an IP literal. The controller itself can set a hostname with `set-adopt`.
+
+Any other result starts the count again.
+
+The controller refuses a forget with `api.err.DeviceBusy` while the unit is in state 5 (provisioning), thus while its
+first push is held.
+
 ## Unit identity
 
 - `model`: UniFi model profile, for example `US8`. The profile needs at least as many ports as the device.

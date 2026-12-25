@@ -232,6 +232,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 		OnCfgPending: func(string) { u.wakeUp() },
 		HTTPClient:   u.e.tun.httpClient,
 		Interval:     u.e.tun.informInterval,
+		ForgetAfter:  u.e.cfg.Controller.ForgetAfter,
 		Now:          u.e.tun.now,
 		Logger:       u.e.log.With("unit", u.id),
 	})

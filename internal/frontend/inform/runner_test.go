@@ -4,6 +4,8 @@ package inform
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,14 +38,18 @@ func adoptingController(t *testing.T) *informtest.Controller {
 type recorder struct {
 	mu     sync.Mutex
 	events []string
+	msgs   []string
+	data   []map[string]any
 	states []State
 	cfgs   []string
 }
 
 func (r *recorder) opts(o Options) Options {
-	o.OnEvent = func(kind, _ string, _ map[string]any) {
+	o.OnEvent = func(kind, msg string, data map[string]any) {
 		r.mu.Lock()
 		r.events = append(r.events, kind)
+		r.msgs = append(r.msgs, msg)
+		r.data = append(r.data, data)
 		r.mu.Unlock()
 	}
 	o.OnState = func(s State) {
@@ -68,6 +74,19 @@ func (r *recorder) has(kind string) bool {
 		}
 	}
 	return false
+}
+
+// reasons returns the reason of each forgotten event.
+func (r *recorder) reasons() []any {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []any
+	for i, k := range r.events {
+		if k == EventForgotten {
+			out = append(out, r.data[i]["reason"])
+		}
+	}
+	return out
 }
 
 func testIdentity(t *testing.T) Identity {
@@ -275,8 +294,211 @@ func TestForgetReturnsToDefault(t *testing.T) {
 	c.Forget(informtest.ForgetNetwork11())
 	r.Kick()
 	waitFor(t, "forgotten", func() bool { return rec.has(EventForgotten) })
+	if got := rec.reasons(); got[0] != ForgetSetDefault {
+		t.Fatalf("reason %v", got)
+	}
 	if r.Adopted() || r.SessionState().Key != inform.DefaultKey {
 		t.Fatalf("session must be reset: %+v", r.SessionState())
+	}
+}
+
+// missedForget is a Forget whose only setdefault reply did not reach the device: each inform with
+// the forgotten key gets an HTTP 400 without a body.
+var missedForget = informtest.Forget{Version: "missed", RejectForgottenKey: true}
+
+// adoptedRunner returns a connected runner that informs only when the test calls informOnce.
+func adoptedRunner(t *testing.T, c *informtest.Controller, rec *recorder, o Options) *Runner {
+	t.Helper()
+	o.Descriptor, o.InformURL = testIdentity(t).Descriptor, c.URL()
+	r := NewRunner(rec.opts(o))
+	r.informOnce(t.Context())
+	r.informOnce(t.Context())
+	if r.State() != StateConnected {
+		t.Fatalf("state %v, want connected", r.State())
+	}
+	return r
+}
+
+func informTimes(t *testing.T, r *Runner, n int) {
+	t.Helper()
+	for range n {
+		r.informOnce(t.Context())
+	}
+}
+
+func TestMissedForgetReturnsToDefault(t *testing.T) {
+	for _, tc := range []struct{ set, want int }{{0, DefaultForgetAfter}, {3, 3}} {
+		t.Run(fmt.Sprintf("ForgetAfter=%d", tc.set), func(t *testing.T) {
+			c := adoptingController(t)
+			rec := &recorder{}
+			var saved atomic.Value
+			r := adoptedRunner(t, c, rec, Options{
+				ForgetAfter: tc.set,
+				OnChange:    func(st inform.SessionState) error { saved.Store(st); return nil },
+			})
+			c.Fallback(informtest.NotFound) // wait for adoption
+			c.Forget(missedForget)
+
+			informTimes(t, r, tc.want-1)
+			if !r.Adopted() || rec.has(EventForgotten) {
+				t.Fatalf("reset after %d replies, want %d", tc.want-1, tc.want)
+			}
+			select { // drop the kick of the adoption
+			case <-r.kick:
+			default:
+			}
+			informTimes(t, r, 1)
+			if r.State() != StateDefault || r.Adopted() || r.SessionState().Key != inform.DefaultKey {
+				t.Fatalf("session must be reset: %v %+v", r.State(), r.SessionState())
+			}
+			if st, ok := saved.Load().(inform.SessionState); !ok || st.Adopted || st.Key != inform.DefaultKey {
+				t.Fatalf("the reset was not saved: %+v", st)
+			}
+			select {
+			case <-r.kick:
+			default:
+				t.Fatal("the runner must inform again at once")
+			}
+
+			informTimes(t, r, 1)
+			if l, _ := c.LastInform(); l.Key != inform.DefaultKey || l.Fields["default"] != true {
+				t.Fatalf("want a pending inform, got %+v", l.Fields)
+			}
+			if got := rec.reasons(); len(got) != 1 || got[0] != ForgetHTTP400 {
+				t.Fatalf("forgotten events %v, want one %s", got, ForgetHTTP400)
+			}
+		})
+	}
+}
+
+// A resumed session is not connected yet when the first 400 arrives.
+func TestMissedForgetAfterRestart(t *testing.T) {
+	c := adoptingController(t)
+	st := adoptedRunner(t, c, &recorder{}, Options{}).SessionState()
+	c.Fallback(informtest.NotFound)
+	c.Forget(missedForget)
+	rec := &recorder{}
+	r := startRunner(t, rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Resume: &st}))
+	waitFor(t, "forgotten", func() bool { return rec.has(EventForgotten) })
+	waitFor(t, "pending inform", func() bool {
+		l, _ := c.LastInform()
+		return l.Key == inform.DefaultKey
+	})
+	if r.State() != StateDefault || r.Adopted() {
+		t.Fatalf("session must be reset: %v %+v", r.State(), r.SessionState())
+	}
+}
+
+// scripted is an HTTP transport that answers from a list of steps, then through the real transport.
+type scripted struct{ steps []step }
+
+type step struct {
+	status int // 0 is a transport error, -1 passes the inform to the controller
+	body   string
+}
+
+func (s *scripted) RoundTrip(req *http.Request) (*http.Response, error) {
+	st := step{status: -1}
+	if len(s.steps) > 0 {
+		st, s.steps = s.steps[0], s.steps[1:]
+	}
+	switch st.status {
+	case -1:
+		return http.DefaultTransport.RoundTrip(req)
+	case 0:
+		return nil, io.ErrUnexpectedEOF
+	}
+	return &http.Response{
+		Status: fmt.Sprintf("%d %s", st.status, http.StatusText(st.status)), StatusCode: st.status,
+		Body: io.NopCloser(strings.NewReader(st.body)), Request: req,
+	}, nil
+}
+
+func TestHTTP400IsNotAlwaysAForget(t *testing.T) {
+	bad := step{status: http.StatusBadRequest}
+	named := step{status: http.StatusBadRequest, body: "invalid inform_ip"}
+	four := repeat(bad, DefaultForgetAfter-1)
+	broken := func(s step) []step { return append(append(append([]step{}, four...), s), four...) }
+	for name, steps := range map[string][]step{
+		"too few":                       four,
+		"interrupted by a 200":          broken(step{status: -1}),
+		"interrupted by a 404":          broken(step{status: http.StatusNotFound}),
+		"interrupted by a 503":          broken(step{status: http.StatusServiceUnavailable}),
+		"interrupted by a bad reply":    broken(step{status: http.StatusOK, body: "not a packet"}),
+		"interrupted by a lost request": broken(step{}),
+		"interrupted by a named error":  broken(named),
+		"named error":                   repeat(named, 3*DefaultForgetAfter),
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := &scripted{}
+			rec := &recorder{}
+			r := adoptedRunner(t, adoptingController(t), rec, Options{HTTPClient: &http.Client{Transport: tr}})
+			tr.steps = steps
+			informTimes(t, r, len(steps))
+			if !r.Adopted() || r.SessionState().Key != testKey || rec.has(EventForgotten) {
+				t.Fatalf("the adoption must stay: %+v", r.SessionState())
+			}
+			informTimes(t, r, 1) // the controller answers 200 again
+			if r.State() != StateConnected || r.LastError() != "" {
+				t.Fatalf("state %v, error %q", r.State(), r.LastError())
+			}
+		})
+	}
+}
+
+// The controller refuses an adopted device with a hostname in its inform URL with the same 400
+// without a body as a forgotten one (seen on 11.1.61 and 10.6.109). set-adopt can set such a URL.
+func TestHTTP400WithHostnameURLIsNotAForget(t *testing.T) {
+	tr := &scripted{}
+	rec := &recorder{}
+	r := NewRunner(rec.opts(Options{
+		Descriptor: testIdentity(t).Descriptor, InformURL: "http://unifi.example:8080/inform",
+		Resume:     &inform.SessionState{Key: testKey, CfgVersion: "c0", Adopted: true, UseAESGCM: true},
+		HTTPClient: &http.Client{Transport: tr},
+	}))
+	tr.steps = repeat(step{status: http.StatusBadRequest}, 3*DefaultForgetAfter)
+	informTimes(t, r, 3*DefaultForgetAfter)
+	if !r.Adopted() || rec.has(EventForgotten) {
+		t.Fatalf("the adoption must stay: %+v", r.SessionState())
+	}
+}
+
+// A device that waits for adoption can get 400 for about a minute after a forget (Network 10.6).
+func TestHTTP400WhilePendingIsNotAForget(t *testing.T) {
+	rec := &recorder{}
+	r := NewRunner(rec.opts(Options{
+		Descriptor: testIdentity(t).Descriptor, InformURL: "http://192.0.2.1/inform",
+		HTTPClient: &http.Client{Transport: &scripted{steps: repeat(step{status: http.StatusBadRequest}, 3*DefaultForgetAfter)}},
+	}))
+	informTimes(t, r, 3*DefaultForgetAfter)
+	if rec.has(EventForgotten) {
+		t.Fatal("a pending device cannot be forgotten")
+	}
+}
+
+func repeat(s step, n int) []step {
+	out := make([]step, n)
+	for i := range out {
+		out[i] = s
+	}
+	return out
+}
+
+func TestErrorReplyBodyIsReported(t *testing.T) {
+	rec := &recorder{}
+	long := "invalid inform_ip\n\x00\xff" + strings.Repeat("x", 10*maxErrorBody)
+	r := NewRunner(rec.opts(Options{
+		Descriptor: testIdentity(t).Descriptor, InformURL: "http://192.0.2.1/inform",
+		HTTPClient: &http.Client{Transport: &scripted{steps: []step{{status: http.StatusBadRequest, body: long}}}},
+	}))
+	informTimes(t, r, 1)
+	for what, s := range map[string]string{"error": r.LastError(), "event": strings.Join(rec.msgs, "")} {
+		if !strings.Contains(s, "400 Bad Request") || !strings.Contains(s, "invalid inform_ip") {
+			t.Errorf("%s without the reply: %q", what, s)
+		}
+		if len(s) > 2*maxErrorBody || strings.ContainsAny(s, "\n\x00") {
+			t.Errorf("%s is not cleaned: %q", what, s)
+		}
 	}
 }
 
