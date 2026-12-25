@@ -11,19 +11,21 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dusansimic/unibridge/internal/config"
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/driver/serve"
 )
 
-// optionFlag collects repeated --option key=value flags.
+// optionFlag collects repeated --option key=value flags. A flag without a key gets the key "", because the flag package
+// writes the full value into its error, and the value can be a token.
 type optionFlag map[string]string
 
 func (o optionFlag) String() string { return fmt.Sprint(map[string]string(o)) }
 
 func (o optionFlag) Set(v string) error {
 	k, val, ok := strings.Cut(v, "=")
-	if !ok || strings.TrimSpace(k) == "" {
-		return fmt.Errorf("option %q must be key=value", v)
+	if !ok {
+		k = ""
 	}
 	o[strings.TrimSpace(k)] = val
 	return nil
@@ -51,7 +53,7 @@ func envValue(flagName, name string) (string, error) {
 	}
 	v, ok := os.LookupEnv(name)
 	if !ok {
-		return "", fmt.Errorf("--%s: environment variable %s is not set", flagName, name)
+		return "", fmt.Errorf("%w (--%s)", config.EnvNotSet(name), flagName)
 	}
 	return v, nil
 }
@@ -70,9 +72,13 @@ func cmdDriverServe(ctx context.Context, args []string) error {
 	tlsKey := fs.String("tls-key", "", "TLS key file (PEM)")
 	opts := optionFlag{}
 	fs.Var(opts, "option", "driver option key=value (repeatable)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
+	if _, bad := opts[""]; bad {
+		return errors.New("--option needs the form NAME=VALUE")
+	}
+	logs.AddSecrets(config.SecretOptions(opts)...)
 	if *name == "" || *listen == "" {
 		return errors.New("--driver and --listen are required")
 	}
@@ -92,6 +98,7 @@ func cmdDriverServe(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	logs.AddSecrets(token, pass)
 	ports, err := parsePorts(*protected)
 	if err != nil {
 		return err
@@ -110,6 +117,6 @@ func cmdDriverServe(ctx context.Context, args []string) error {
 	defer func() { _ = tg.Close() }()
 	return serve.Run(ctx, serve.Options{
 		Listen: *listen, Token: token, TLSCert: *tlsCert, TLSKey: *tlsKey,
-		Target: tg, Logger: slog.Default(),
+		Target: tg, Logger: slog.Default().With("target", *name, "driver", *name),
 	})
 }

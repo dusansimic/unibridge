@@ -22,6 +22,10 @@ database:
 events:
   retention: 720h          # keep events for 30 days
 
+log:
+  format: text             # text is easy to read in journalctl; json is for a log collector
+  level: info              # debug, info, warn or error (default info)
+
 targets:
   - name: office-sw
     driver: tplink-ess     # TP-Link TL-SG108E (V6) via ESCP

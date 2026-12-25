@@ -26,6 +26,7 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `internal/frontend/inform` | Inform session runner on `oddparts.dev/unifi-emu` |
 | `internal/store` | Store interface and SQLite implementation (sqlc, goose) |
 | `internal/admin` | ConnectRPC handlers, auth, sessions, SPA embed |
+| `internal/logging` | Log format, level and masking of the known secrets for the binary |
 | `internal/redact` | Secret masking for logs, events, fixtures and the API |
 | `internal/record` | Record mode: writes redacted inform round trips for the replay tests |
 | `proto/unibridge` | Protobuf contracts: `model`, `driver`, `admin` (v1) |

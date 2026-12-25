@@ -83,7 +83,7 @@ ub_login() {
     > /dev/null 2>&1
 }
 ub_start() {
-  "$work/unibridge" run --config "$work/unibridge.yaml" >> "$work/unibridge.log" 2>&1 &
+  "$work/unibridge" run --config "$work/unibridge.yaml" --log-format json --log-level debug >> "$work/unibridge.log" 2>&1 &
   ub_pid=$!
   ctl_wait 30 "the unibridge admin API" ub_login
 }
@@ -370,6 +370,19 @@ missed_forget() {
   expect_forgotten "$after" http-400
 }
 
+# check_log: at level debug, each line is one JSON object, and no line has an inform key (32 hex digits). The log is in
+# the work directory, so it is not masked yet.
+check_log() {
+  local n log="$work/unibridge-check.log" # a copy, because unibridge still writes
+  step "check the unibridge log"
+  cp "$work/unibridge.log" "$log"
+  n="$(wc -l < "$log")"
+  [ "$(jq -R 'fromjson | select(.time and .level and .msg) | 1' "$log" | wc -l)" = "$n" ] || die "a line of the log is not JSON"
+  [ "$(jq -r 'select(.level == "DEBUG" and .unit == "'"$unit_id"'") | 1' "$log" | wc -l)" -gt 0 ] || die "no debug line of the unit"
+  ! grep -qE '[0-9A-Fa-f]{32}' "$log" || die "an inform key is in the log"
+  echo "$n lines of JSON without an inform key"
+}
+
 trap cleanup EXIT
 
 step "build unibridge"
@@ -398,3 +411,4 @@ else
   approve_first_push
 fi
 kill -0 "$ub_pid" # unibridge must still run
+check_log

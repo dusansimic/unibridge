@@ -54,7 +54,7 @@ func (a *authService) Login(ctx context.Context, req *connect.Request[adminv1.Lo
 	if found {
 		hash = u.PasswordHash
 	} else if !errors.Is(err, store.ErrNotFound) {
-		s.log.Error("login: user lookup failed", "err", err)
+		s.log.Error("login: user lookup failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	ok, verr := auth.Verify(req.Msg.GetPassword(), hash)
@@ -64,11 +64,11 @@ func (a *authService) Login(ctx context.Context, req *connect.Request[adminv1.Lo
 	s.throttle.reset(key)
 	value, sess, err := s.sessions.create(ctx, u.ID, req.Header().Get("User-Agent"), ip)
 	if err != nil {
-		s.log.Error("login: create session failed", "err", err)
+		s.log.Error("login: create session failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	if _, err := s.store.DeleteExpiredSessions(ctx, s.now()); err != nil {
-		s.log.Warn("delete expired sessions failed", "err", err)
+		s.log.Warn("delete expired sessions failed", "error", err)
 	}
 	resp := connect.NewResponse(&adminv1.LoginResponse{User: userToProto(u)})
 	resp.Header().Add("Set-Cookie", s.sessionCookie(value, int(s.sessions.ttl.Seconds())).String())

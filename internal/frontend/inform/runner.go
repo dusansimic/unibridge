@@ -19,6 +19,7 @@ import (
 	"oddparts.dev/unifi-emu/inform"
 
 	"github.com/dusansimic/unibridge/internal/record"
+	"github.com/dusansimic/unibridge/internal/redact"
 )
 
 // Event kinds the runner reports. They have the same values as the core event kinds.
@@ -50,6 +51,9 @@ const (
 
 // maxErrorBody bounds the part of an error reply that goes into errors and events.
 const maxErrorBody = 256
+
+// maxScanBody bounds the part of an error reply that is searched for secrets.
+const maxScanBody = 64 << 10
 
 // State is the adoption state of the inform session.
 type State int
@@ -415,13 +419,12 @@ func ipHost(raw string) bool {
 	return err == nil
 }
 
-// errorBody returns the start of an error reply as text, for messages only.
+// errorBody returns the start of an error reply as text, for messages only. It masks the secrets before the cut: nothing
+// can find a part of a key later.
 func errorBody(body []byte) string {
-	body = bytes.TrimSpace(body)
-	if len(body) > maxErrorBody {
-		body = body[:maxErrorBody]
-	}
-	return strings.TrimSpace(strings.ToValidUTF8(string(body), "?"))
+	text := redact.Text(strings.ToValidUTF8(string(body[:min(len(body), maxScanBody)]), "?"))
+	text = strings.TrimSpace(text)
+	return strings.TrimSpace(strings.ToValidUTF8(text[:min(len(text), maxErrorBody)], "?"))
 }
 
 // good records a finished round trip. ok is false for a 404.
@@ -475,9 +478,10 @@ func (r *Runner) handle(effects []inform.Effect, forgetReason string) {
 		case inform.EffectStateSaveFailed:
 			r.event(EventError, "saving session state failed: "+e.Text, nil)
 		case inform.EffectUnknownCmd, inform.EffectUnknownType:
-			r.log.Warn("ignored controller request", "kind", e.Kind, "text", e.Text)
+			r.log.Warn("ignored controller request", "effect", e.Kind, "text", redact.Text(e.Text))
 		default:
-			r.log.Debug("ignored effect", "kind", e.Kind, "text", e.Text)
+			// The text can be the full mgmt_cfg, which has the inform key.
+			r.log.Debug("ignored effect", "effect", e.Kind, "text", redact.Text(e.Text))
 		}
 	}
 	if kick {

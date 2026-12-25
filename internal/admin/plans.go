@@ -56,7 +56,7 @@ func (p *planService) ApprovePlan(ctx context.Context, req *connect.Request[admi
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("plan is not held"))
 	}
 	if err := p.s.runtime.ApprovePlan(ctx, id, me.User.Username); err != nil {
-		p.s.log.Warn("approve plan failed", "plan", id, "user", me.User.Username, "err", err)
+		p.s.log.Warn("approve plan failed", "plan_id", id, "unit", cur.UnitID, "user", me.User.Username, "error", err)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			return nil, connect.NewError(connect.CodeNotFound, err)

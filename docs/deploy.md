@@ -6,7 +6,7 @@ You can run unibridge in two ways:
 - As a systemd service, from the [Debian package](#debian-package). Use it, for example, on a Raspberry Pi 3
   with a 64-bit OS.
 
-The next three sections apply to both. Before you upgrade the UniFi Network version of the console, read
+The next four sections apply to both. Before you upgrade the UniFi Network version of the console, read
 [upgrade-unifi.md](upgrade-unifi.md).
 
 ## Why host networking
@@ -40,6 +40,49 @@ curl -fsS http://127.0.0.1:8088/healthz
 Use that URL in your monitoring. unibridge has no `healthcheck` subcommand. When the process stops with an
 error, the restart policy starts it again (`unless-stopped` in the compose file, `on-failure` in the systemd
 unit). The container image is distroless (no shell and no curl), so the compose file has no `healthcheck`.
+
+## Logs
+
+unibridge writes its logs to stderr. Results of commands such as `user create` and `db backup` go to stdout.
+
+| Setting | Flag | Environment variable | Config | Default |
+| --- | --- | --- | --- | --- |
+| Format: `json` or `text` | `--log-format` | `UNIBRIDGE_LOG_FORMAT` | `log.format` | `text` when stderr is a terminal, `json` for everything else |
+| Level: `debug`, `info`, `warn` or `error` | `--log-level` | `UNIBRIDGE_LOG_LEVEL` | `log.level` | `info` |
+
+The order is flag, environment variable, config, default: the first one that is set wins. An empty value counts as
+not set. A wrong value is an error. Only an environment variable that a flag replaces is not
+checked. Write the flags after the command: `unibridge run --log-level debug --config FILE`.
+An error that occurs before the config is read uses the flag, the environment variable or the default. When the config
+has an error, unibridge still uses its `log` block if it can read it.
+
+- **Container image**: a container has no terminal, so the default is `json`. The example config also sets it. With a
+  terminal (`docker run -t`, `docker compose run`) and without `log.format`, the format is `text`.
+- **Debian package**: the config of the package sets `text`, because `journalctl` shows the line as it is. Set
+  `log.format: json` if a log collector reads the journal. An older config that you keep in an update has no `log`
+  block. Then the format is `json`. Add the block to get `text`.
+
+With `json`, each line is one object:
+
+```json
+{"time":"2027-01-15T10:00:00.1Z","level":"INFO","msg":"event","target":"office-sw","driver":"tplink-ess","unit":"office-sw/1","kind":"plan.held","message":"config push held for approval (3 changes): [first-push]","plan_id":4}
+```
+
+These attributes have the same name in all lines, when they apply: `target`, `driver`, `unit`, `plan_id` and `error`.
+Only a crash of the Go runtime writes other text, because it does not use the logger.
+
+The logs mask secrets as `[redacted]` in both formats and at all levels: the device passwords, the tokens and the inform
+keys, also in a reply or an error of the controller or of a driver. unibridge finds them in two ways:
+
+- It knows the values: the passwords of `password_env`, the options with a secret name such as `token`, and the
+  environment variables with a name that ends in `PASS`, `PASSWORD`, `PASSPHRASE`, `TOKEN`, `SECRET`, `KEY` or `PSK`.
+  A value with fewer than 8 characters is masked only as a whole word. A value with fewer than 4 characters is not
+  masked, so do not use such a short one. Also do not use a password that is a usual name, such as `password`: it is
+  masked only as a whole word, and not before `:` or `=`.
+- It knows the form: the value after a name such as `password`, `token` or `authkey`, and hex strings with 32 or more
+  digits.
+
+Read a debug log before you publish it: it still has MAC addresses, IP addresses and names.
 
 ## Container image
 
@@ -186,7 +229,7 @@ sudo runuser -u unibridge -- unibridge user create --config /etc/unibridge/unibr
 ssh -L 8088:127.0.0.1:8088 user@unibridge-host
 ```
 
-Read the logs with `journalctl`:
+Read the logs with `journalctl`. See [Logs](#logs) for the format and the level.
 
 ```sh
 journalctl -u unibridge -f

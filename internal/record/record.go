@@ -99,10 +99,10 @@ func (d *Dir) redactor() (*redact.Fixture, error) {
 	return d.red, nil
 }
 
-// Unit returns the recorder of one unit. name is the name of its subdirectory.
-func (d *Dir) Unit(name string) *Recorder {
+// Unit returns the recorder of one unit. name is the name of its subdirectory. The log lines get the attributes attrs.
+func (d *Dir) Unit(name string, attrs ...any) *Recorder {
 	return &Recorder{
-		d: d, dir: filepath.Join(d.path, name), log: d.log.With("record", name),
+		d: d, dir: filepath.Join(d.path, name), log: d.log.With(attrs...).With("record", name),
 		queue: make(chan job, queueLen), quit: make(chan struct{}), done: make(chan struct{}),
 	}
 }

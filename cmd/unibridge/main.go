@@ -14,6 +14,8 @@ import (
 	"os/signal"
 	"runtime"
 	"syscall"
+
+	"github.com/dusansimic/unibridge/internal/logging"
 )
 
 // Set with -ldflags "-X main.version=... -X main.commit=...".
@@ -35,6 +37,10 @@ Usage:
                          [--option K=V]... [--protected 1,2] [--token-env V] [--tls-cert F --tls-key F]
   unibridge dev fake-controller [--listen ADDR] [--scenario demo|none|FILE] [--interval DURATION]
   unibridge version
+
+Log flags of all commands with flags, after the command (the environment variables are UNIBRIDGE_LOG_FORMAT and UNIBRIDGE_LOG_LEVEL):
+  --log-format json|text          default: log.format of the config, else text on a terminal and json for everything else
+  --log-level debug|info|warn|error   default: log.level of the config, else info
 `
 
 var errUsage = errors.New("usage")
@@ -42,12 +48,17 @@ var errUsage = errors.New("usage")
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	startLogging(os.Args[1:])
 	err := dispatch(ctx, os.Args[1:], os.Stdin, os.Stdout)
-	if err == nil {
+	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return
 	}
 	if errors.Is(err, errUsage) {
-		fmt.Fprint(os.Stderr, usage)
+		if logs.Format() == logging.JSON {
+			slog.Error("unibridge failed", "error", "unknown or missing command, see `unibridge help`")
+		} else {
+			fmt.Fprint(os.Stderr, usage)
+		}
 		os.Exit(2)
 	}
 	slog.Error("unibridge failed", "error", err)
@@ -100,11 +111,4 @@ func sub(args []string, cmds map[string]func([]string) error) error {
 		return errUsage
 	}
 	return f(args[1:])
-}
-
-// newFlagSet returns a flag set that reports errors to the caller.
-func newFlagSet(name string) *flag.FlagSet {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	return fs
 }

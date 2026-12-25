@@ -65,13 +65,13 @@ func readPassword(stdin io.Reader) (string, error) {
 		p1, err := term.ReadPassword(int(f.Fd())) //nolint:gosec // fd fits int
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
-			return "", fmt.Errorf("read password: %w", err)
+			return "", fmt.Errorf("cannot read the password from the input: %w", err)
 		}
 		fmt.Fprint(os.Stderr, "Repeat password: ")
 		p2, err := term.ReadPassword(int(f.Fd())) //nolint:gosec // fd fits int
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
-			return "", fmt.Errorf("read password: %w", err)
+			return "", fmt.Errorf("cannot read the password from the input: %w", err)
 		}
 		if string(p1) != string(p2) {
 			return "", errors.New("passwords do not match")
@@ -80,7 +80,7 @@ func readPassword(stdin io.Reader) (string, error) {
 	}
 	line, err := bufio.NewReader(stdin).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("read password: %w", err)
+		return "", fmt.Errorf("cannot read the password from the input: %w", err)
 	}
 	return strings.TrimRight(line, "\r\n"), nil
 }

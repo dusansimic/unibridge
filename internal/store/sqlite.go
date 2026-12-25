@@ -225,7 +225,7 @@ func (s *SQLite) DeleteUser(ctx context.Context, id int64) error {
 
 func (s *SQLite) UpdateUserPassword(ctx context.Context, id int64, passwordHash string) error {
 	if err := needRows(s.wq.UpdateUserPassword(ctx, sqlitedb.UpdateUserPasswordParams{PasswordHash: passwordHash, ID: id})); err != nil {
-		return fmt.Errorf("store: update password: %w", err)
+		return fmt.Errorf("store: update the password of a user: %w", err)
 	}
 	return nil
 }
