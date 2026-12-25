@@ -98,7 +98,7 @@ func startDevice(t *testing.T, mgmtVLAN string, readErr error) (*harness, *devic
 func (h *harness) restart() *harness {
 	h.t.Helper()
 	h.shutdown()
-	h2 := &harness{t: h.t, ctl: h.ctl, dir: h.dir, cfg: h.cfg, st: h.st, opts: h.opts}
+	h2 := &harness{t: h.t, ctl: h.ctl, dir: h.dir, cfg: h.cfg, st: h.st, opts: h.opts, side: h.side}
 	h2.launch()
 	h2.waitConnected()
 	return h2
