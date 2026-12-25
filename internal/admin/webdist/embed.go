@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 // Package webdist embeds the production build of the admin SPA.
-// The `build` mise task copies web/dist into dist/. Without a web build,
+// The `web:embed` mise task copies web/dist into dist/. Without a web build,
 // dist/ holds only a .gitkeep file and the embedded FS has no index.html.
 package webdist
 

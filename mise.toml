@@ -8,6 +8,7 @@ pnpm = "12.30.1"
 buf = "1.76.0"
 sqlc = "1.31.1"
 golangci-lint = "2.16.0"
+goreleaser = "2.20.7"
 "go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
 "go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "1.21.1"
 "npm:@bufbuild/protoc-gen-es" = "2.17.0"
@@ -93,6 +94,17 @@ run = "pnpm --dir web dev --port ${UB_WEB_PORT} --strictPort"
 description = "Build the web UI"
 run = "pnpm --dir web build"
 
+[tasks."web:embed"]
+description = "Copy web/dist into the Go embed directory (does nothing without a web build)"
+run = '''
+set -e
+if [ -f web/package.json ] && [ -d web/dist ]; then
+  mkdir -p internal/admin/webdist/dist
+  find internal/admin/webdist/dist -mindepth 1 ! -name .gitkeep -delete
+  cp -r web/dist/. internal/admin/webdist/dist/
+fi
+'''
+
 # ---- build ----
 
 [tasks.build]
@@ -101,26 +113,15 @@ run = '''
 set -e
 if [ -f web/package.json ]; then
   mise run web:build
-  mkdir -p internal/admin/webdist/dist
-  find internal/admin/webdist/dist -mindepth 1 ! -name .gitkeep -delete
-  cp -r web/dist/. internal/admin/webdist/dist/
 fi
+mise run web:embed
 go build -trimpath -ldflags "-s -w -X main.version=${UB_VERSION:-dev} -X main.commit=$(git rev-parse --short HEAD 2>/dev/null || echo none)" -o dist/unibridge ./cmd/unibridge
 '''
 
 [tasks."build:all"]
-description = "Build static linux/amd64 and linux/arm64 binaries"
-run = '''
-set -e
-if [ -f web/package.json ] && [ -d web/dist ]; then
-  mkdir -p internal/admin/webdist/dist
-  find internal/admin/webdist/dist -mindepth 1 ! -name .gitkeep -delete
-  cp -r web/dist/. internal/admin/webdist/dist/
-fi
-for arch in amd64 arm64; do
-  GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${UB_VERSION:-dev} -X main.commit=$(git rev-parse --short HEAD 2>/dev/null || echo none)" -o dist/unibridge-linux-$arch ./cmd/unibridge
-done
-'''
+description = "Make linux/amd64 and linux/arm64 archives, .deb files and checksums in dist/ (empties dist/ first)"
+depends = ["web:embed"]
+run = "goreleaser release --snapshot --clean"
 
 [tasks.dev]
 description = "Run unibridge with the dev config (sim targets)"

@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Release builds, Debian packages and GitHub releases. See https://goreleaser.com
+# The web UI must be in internal/admin/webdist/dist before the build (mise task web:embed).
+version: 2
+project_name: unibridge
+builds:
+  - main: ./cmd/unibridge
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version=v{{ .Version }} -X main.commit={{ .ShortCommit }}"]
+archives:
+  - wrap_in_directory: true
+    files: [LICENSE, THIRD_PARTY_NOTICES.md, README.md, unibridge.example.yaml]
+checksum:
+  name_template: checksums.txt
+nfpms:
+  - formats: [deb]
+    maintainer: Dušan Simić <dusan.simic1810@gmail.com>
+    description: Presents non-Ubiquiti devices to a UniFi Network controller
+    homepage: https://github.com/dusansimic/unibridge
+    license: BSD-2-Clause
+    section: net
+    contents:
+      - { src: deploy/deb/unibridge.service, dst: /usr/lib/systemd/system/unibridge.service }
+      - { src: deploy/deb/sysusers.conf, dst: /usr/lib/sysusers.d/unibridge.conf }
+      # "config|noreplace" keeps the edited files on an upgrade.
+      - { src: deploy/deb/unibridge.yaml, dst: /etc/unibridge/unibridge.yaml, type: "config|noreplace" }
+      # The env file holds device passwords. Only root can read it.
+      - { src: deploy/unibridge.env.example, dst: /etc/unibridge/unibridge.env, type: "config|noreplace", file_info: { mode: 0600 } }
+    scripts:
+      postinstall: deploy/deb/postinstall.sh
+      preremove: deploy/deb/preremove.sh
+changelog:
+  use: git
+  abbrev: 7
+  groups:
+    - { title: Breaking changes, regexp: '^[a-z]+(\(.+\))?!:', order: 0 }
+    - { title: Features, regexp: '^feat(\(.+\))?:', order: 1 }
+    - { title: Fixes, regexp: '^fix(\(.+\))?:', order: 2 }
+    - { title: Other, order: 9 }
+release:
+  # Tags such as v0.1.0-alpha.1 become pre-releases.
+  prerelease: auto
