@@ -54,6 +54,9 @@ kept-5
 {"cookies":{"a":[1,"S3}]"],"b":{"c":"S3obj"}},"next":"kept-6"}
 {"tokens":[["S3nested"],["S3nested2"]],"next":"kept-7"}
 {"pass_word":"kept-8","password":""}
+{"time":"2027-01-01T00:00:00Z","level":"WARN","msg":"inform failed","unit":"kept-11","target":"kept-12","error":"controller answered 400: \"{\\\"x_authkey\\\":\\\"S3log\\\",\\\"n\\\":1}\""}
+{"level":"DEBUG","msg":"ignored effect","text":"capability=notif\nauthkey=ffeeddccbbaa99887766554433221100\nuse=1","unit":"kept-13"}
+{"level":"WARN","msg":"kept-14","error":"remote: \"Bearer S3log2\"","password":"S3log3","driver":"kept-15"}
 login with unibridge-dev-pass failed S-ok
 jwt eyJhbGciOiJub25lIn0.eyJTMyI6MX0.c2ln
 custom p@ss, w|rd S3&1 end
@@ -84,9 +87,11 @@ UB_CTRL_PASS='p@ss, w|rd S3&1' "$here/redact-logs.sh" "$dir"
 
 fail=0
 if grep -nE 'S3|[0-9a-f]{32}|eyJ|dev-pass|p@ss' "$dir/secrets.log" "$dir/events.json"; then echo "FAIL: a secret is not masked" >&2; fail=1; fi
-for want in '"mac":"02:00:00:00:00:01"' '"next":"kept-1"' kept-{2,3,4,5,6,7,8,9,10} 'use_aes_gcm=true' 'S-ok' 'end'; do
+for want in '"mac":"02:00:00:00:00:01"' '"next":"kept-1"' kept-{2,3,4,5,6,7,8,9,10,11,12,13,14,15} 'use_aes_gcm=true' 'S-ok' 'end'; do
   grep -qF -- "$want" "$dir/secrets.log" || { echo "FAIL: masked too much: $want" >&2; fail=1; }
 done
+# The JSON log lines of unibridge stay valid.
+[ "$(grep '"msg"' "$dir/secrets.log" | jq -r .msg | wc -l)" -eq 3 ] || { echo "FAIL: broken JSON log line" >&2; fail=1; }
 jq -e '.events | length == 36 and all(.[]; .kind == "error" and .data.n == 1 and (.message | startswith("inform failed: ")))' "$dir/events.json" > /dev/null || { echo "FAIL: broken JSON" >&2; fail=1; }
 jq -S 'map(.a.token = "[redacted]" | ."X-Csrf-Token" = "[redacted]" | .list[0].Cookie = "[redacted]" | .x_authkey = "[redacted]")' \
   "$tmp/doc.json" > "$tmp/doc.want"

@@ -9,6 +9,9 @@ admin:
 database:
   path: ${UB_DATA_DIR}/unibridge.db
 
+log:
+  format: text
+
 targets:
   - name: lab-8
     driver: sim

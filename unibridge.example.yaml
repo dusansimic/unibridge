@@ -21,6 +21,10 @@ database:
 events:
   retention: 720h          # keep events for 30 days
 
+log:
+  format: json             # json: one JSON object per line; text: key=value. Unset: text on a terminal, else json
+  level: info              # debug, info, warn or error (default info)
+
 # debug:
 #   # Save every inform and its reply as a file for the replay tests (docs/upgrade-unifi.md). Secrets are masked before
 #   # the write, but read the files before you share them. Default: empty, off.

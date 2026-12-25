@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 type targetRT struct {
 	e       *Engine
 	cfg     *config.Target
+	log     *slog.Logger // with the target and the driver
 	factory driver.Factory
 	dcfg    driver.TargetConfig
 	units   []*unitRT
@@ -37,7 +39,7 @@ func (t *targetRT) run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		t.e.log.Warn("target open failed, will retry", "target", t.cfg.Name, "error", err, "retry_in", backoff)
+		t.log.Warn("target open failed, will retry", "error", err, "retry_in", backoff.String())
 		for _, u := range t.units {
 			u.setOpenError(err)
 		}
@@ -71,7 +73,7 @@ func (t *targetRT) open(ctx context.Context) error {
 	t.mu.Lock()
 	t.target = tg
 	t.mu.Unlock()
-	t.e.log.Info("target open", "target", t.cfg.Name, "driver", t.cfg.Driver, "model", info.GetModel(), "units", len(t.units))
+	t.log.Info("target open", "model", info.GetModel(), "units", len(t.units))
 	for _, u := range t.units {
 		u.start(ctx)
 	}
@@ -87,7 +89,7 @@ func (t *targetRT) close() {
 		return
 	}
 	if err := tg.Close(); err != nil && !errors.Is(err, context.Canceled) {
-		t.e.log.Warn("target close failed", "target", t.cfg.Name, "error", err)
+		t.log.Warn("target close failed", "error", err)
 	}
 }
 

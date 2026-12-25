@@ -17,6 +17,7 @@ services:
       - no-new-privileges:true
     env_file:
       - unibridge.env
+    # Logs go to stderr as JSON, one object per line: log.format in unibridge.yaml. See docs/deploy.md.
     volumes:
       - unibridge-data:/data
       - ./unibridge.yaml:/etc/unibridge/unibridge.yaml:ro,z

@@ -51,6 +51,37 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestLog(t *testing.T) {
+	c, err := Parse([]byte(minimal), env(nil))
+	if err != nil || c.Log != (Log{}) {
+		t.Fatalf("the default must stay empty: %+v %v", c, err)
+	}
+	c, err = Parse([]byte(minimal+"log: { format: text, level: \"${LEVEL}\" }\n"), env(map[string]string{"LEVEL": "debug"}))
+	if err != nil || c.Log != (Log{Format: "text", Level: "debug"}) {
+		t.Fatalf("%+v %v", c, err)
+	}
+	_, err = Parse([]byte(minimal+"log: { format: xml, level: loud }\n"), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "log.format") || !strings.Contains(err.Error(), "log.level") {
+		t.Fatalf("want both errors, got %v", err)
+	}
+}
+
+func TestPeekLog(t *testing.T) {
+	for in, want := range map[string]Log{
+		"log: { format: json, level: warn }\nnope: 1\ntargets: 3\n":      {Format: "json", Level: "warn"},
+		"log: { format: \"${UB_TEST_NOPE:-text}\", level: loud }\n":      {Format: "text"},
+		"log: { format: [json], level: ${UB_TEST_NOPE} }\ntargets: []\n": {},
+		"log: json\n": {},
+		"log:\n":      {},
+		"log: {\n":    {},
+		"":            {},
+	} {
+		if got := PeekLog([]byte(in)); got != want {
+			t.Errorf("%q: %+v, want %+v", in, got, want)
+		}
+	}
+}
+
 func TestRecordDir(t *testing.T) {
 	c, err := Parse([]byte(minimal+"debug: { record_dir: /data/record }\n"), env(nil))
 	if err != nil || c.Debug.RecordDir != "/data/record" {
@@ -105,6 +136,7 @@ func TestValidation(t *testing.T) {
 		{"bad rule", "model: US8", "model: US8\n        gate: { auto_approve: [bogus] }", "unknown rule"},
 		{"bad listen", "controller:", "admin: { listen: nope }\ncontroller:", "admin.listen"},
 		{"unknown field", "driver: sim", "driver: sim\n    bogus: 1", "bogus"},
+		{"tag", "driver: sim", "driver: sim\n    options: { token: !Summer }", "line 7: a value that starts with ! needs quotes"},
 		{"empty units", "units:\n      - model: US8", "units: []", "units must not be empty"},
 	}
 	for _, tt := range tests {
@@ -118,6 +150,17 @@ func TestValidation(t *testing.T) {
 				t.Fatalf("want error containing %q, got %v", tt.wantErr, err)
 			}
 		})
+	}
+}
+
+func TestYAMLTags(t *testing.T) {
+	src := strings.Replace(minimal, "driver: sim", "driver: sim\n    options: { a: !!str 12, b: \"!x\", c: \"${V}\" }", 1)
+	cfg, err := Parse([]byte(src), env(map[string]string{"V": "!y"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := cfg.Targets[0].Options; o["a"] != "12" || o["b"] != "!x" || o["c"] != "!y" {
+		t.Errorf("options: %v", o)
 	}
 }
 

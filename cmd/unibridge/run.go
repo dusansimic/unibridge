@@ -4,8 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,21 +12,10 @@ import (
 	"time"
 
 	"github.com/dusansimic/unibridge/internal/admin"
-	"github.com/dusansimic/unibridge/internal/config"
 	"github.com/dusansimic/unibridge/internal/core"
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/store"
 )
-
-func loadConfig(fs *flag.FlagSet, configPath *string, args []string) (*config.Config, error) {
-	if err := fs.Parse(args); err != nil {
-		return nil, err
-	}
-	if *configPath == "" {
-		return nil, errors.New("--config is required")
-	}
-	return config.Load(*configPath)
-}
 
 func cmdRun(ctx context.Context, args []string) error {
 	fs := newFlagSet("run")

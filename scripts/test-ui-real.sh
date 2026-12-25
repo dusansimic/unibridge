@@ -31,7 +31,7 @@ printf '%s\n' "$pass" | "$bin" user create --config config/dev.yaml --username "
 
 "$bin" dev fake-controller --listen "127.0.0.1:$UB_CTRL_PORT" --scenario demo > "$work/fake-controller.log" 2>&1 &
 pids+=($!)
-"$bin" run --config config/dev.yaml > "$work/unibridge.log" 2>&1 &
+"$bin" run --config config/dev.yaml --log-format text --log-level info > "$work/unibridge.log" 2>&1 &
 pids+=($!)
 
 echo "waiting for the held first-push plans of both sim units"

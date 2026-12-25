@@ -138,7 +138,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		if ctx.Err() != nil {
 			return false
 		}
-		u.e.log.Warn("planning failed, will retry", "unit", u.id, "error", err)
+		u.log.Warn("planning failed, will retry", "error", err)
 		u.emit(EventError, "planning the config push failed: "+err.Error(), map[string]any{"cfgversion": ver})
 		return true
 	}
@@ -150,7 +150,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		u.setCommitErrors(pl.rejected)
 		u.markFirstPush()
 		if err := u.runner.MarkApplied(ver); err != nil {
-			u.e.log.Warn("mark applied failed", "unit", u.id, "error", err)
+			u.log.Warn("mark applied failed", "error", err)
 		}
 		// No plan is stored for this push, so the event is the only place where an admin sees refused settings.
 		msg, data := "config push needs no changes", map[string]any{"cfgversion": ver, "changes": 0}
@@ -188,7 +188,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	u.supersedeHeld(ctx, "a newer push replaced it")
 	res := u.execute(ctx, ps)
 	if err := u.conclude(ctx, ver, sha, ps, res, pl.rejected, nil, "auto", reasons); err != nil {
-		u.e.log.Warn("recording the applied plan failed", "unit", u.id, "error", err)
+		u.log.Warn("recording the applied plan failed", "error", err)
 	}
 	return false
 }
@@ -214,7 +214,7 @@ func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rej
 		Status: store.PlanHeld, CommitErrors: toStoreErrors(rejected),
 	})
 	if err != nil {
-		u.e.log.Error("storing the held plan failed", "unit", u.id, "error", err)
+		u.log.Error("storing the held plan failed", "error", err)
 		u.emit(EventError, "storing the held plan failed: "+err.Error(), nil)
 		return
 	}
@@ -237,7 +237,7 @@ func (u *unitRT) supersedeHeld(ctx context.Context, why string) {
 	u.setHeldID(0)
 	n, err := u.e.st.SupersedeHeld(ctx, u.id)
 	if err != nil {
-		u.e.log.Warn("supersede held plans failed", "unit", u.id, "error", err)
+		u.log.Warn("supersede held plans failed", "error", err)
 		return
 	}
 	if n > 0 || had {
@@ -311,7 +311,7 @@ func (u *unitRT) execute(ctx context.Context, ps *planSet) *modelv1.ApplyResult 
 		add(r, err, n, nsw)
 	}
 	if err := u.loadMgmtVLAN(ctx, u.sys); err != nil {
-		u.e.log.Warn("reading the management VLAN after the apply failed", "unit", u.id, "error", err)
+		u.log.Warn("reading the management VLAN after the apply failed", "error", err)
 	}
 	return out
 }
@@ -363,7 +363,7 @@ func (u *unitRT) conclude(ctx context.Context, ver, sha string, ps *planSet, res
 		u.markFirstPush()
 	}
 	if err := u.runner.MarkApplied(ver); err != nil {
-		u.e.log.Warn("mark applied failed", "unit", u.id, "error", err)
+		u.log.Warn("mark applied failed", "plan_id", planID, "error", err)
 	}
 	data := map[string]any{"plan_id": planID, "cfgversion": ver, "changes": len(ps.changes), "failed": failed, "by": by}
 	if failed > 0 {
@@ -381,11 +381,11 @@ func (u *unitRT) conclude(ctx context.Context, ver, sha string, ps *planSet, res
 
 // rejectWhole answers a push that cannot be parsed: report it as a commit error and stop the resend.
 func (u *unitRT) rejectWhole(ctx context.Context, ver string, err error) {
-	u.e.log.Warn("config push rejected", "unit", u.id, "error", err)
+	u.log.Warn("config push rejected", "error", err)
 	u.supersedeHeld(ctx, "the newest push could not be parsed")
 	u.setCommitErrors([]class.CommitError{{Key: "system_cfg", Message: err.Error()}})
 	if merr := u.runner.MarkApplied(ver); merr != nil {
-		u.e.log.Warn("mark applied failed", "unit", u.id, "error", merr)
+		u.log.Warn("mark applied failed", "error", merr)
 	}
 	u.emit(EventError, "config push rejected: "+err.Error(), map[string]any{"cfgversion": ver})
 	u.runner.Kick()
@@ -413,7 +413,7 @@ func (u *unitRT) setCommitErrors(errs []class.CommitError) {
 func (u *unitRT) noteUnhandled(ctx context.Context, keys []string) {
 	for _, k := range keys {
 		if err := u.e.st.TouchUnhandledKey(ctx, u.id, k, u.e.tun.now()); err != nil {
-			u.e.log.Warn("saving an unhandled key failed", "unit", u.id, "error", err)
+			u.log.Warn("saving an unhandled key failed", "error", err)
 		}
 		if !u.unhandledSeen[k] {
 			u.unhandledSeen[k] = true

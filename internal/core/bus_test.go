@@ -3,7 +3,6 @@
 package core
 
 import (
-	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ func TestBusDropsForSlowSubscribers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	b := newBus(st, slog.New(slog.DiscardHandler), time.Now)
+	b := newBus(st, time.Now)
 	slow, unsubSlow := b.subscribe() // never read
 	fast, unsubFast := b.subscribe()
 	defer unsubFast()

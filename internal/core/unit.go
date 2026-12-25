@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,7 @@ type unitRT struct {
 	t    *targetRT
 	cfg  *config.Unit
 	prof catalog.ModelProfile
+	log  *slog.Logger // with the unit, the target and the driver
 
 	id, name       string
 	index          int32
@@ -84,7 +86,7 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 		gc.AutoApprove = append(gc.AutoApprove, gate.Rule(r))
 	}
 	u := &unitRT{
-		e: e, t: t, cfg: cfg, prof: prof, id: id, name: name, index: cfg.Index, gateCfg: gc,
+		e: e, t: t, cfg: cfg, prof: prof, log: t.log.With("unit", id), id: id, name: name, index: cfg.Index, gateCfg: gc,
 		poll: t.cfg.Poll, unhealthyAfter: t.cfg.UnhealthyAfter, driverName: t.cfg.Driver,
 		wake: make(chan struct{}, 1), collectNow: make(chan struct{}, 1),
 		unhandledSeen: map[string]bool{},
@@ -100,12 +102,21 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 		u.serial = cfg.Serial
 	}
 	if e.rec != nil {
-		u.rec = e.rec.Unit(fmt.Sprintf("%s-%d", t.cfg.Name, cfg.Index))
+		u.rec = e.rec.Unit(fmt.Sprintf("%s-%d", t.cfg.Name, cfg.Index), "unit", id, "target", t.cfg.Name, "driver", t.cfg.Driver)
 	}
 	return u
 }
 
-func (u *unitRT) emit(kind, msg string, data map[string]any) { u.e.bus.emit(u.id, kind, msg, data) }
+func (u *unitRT) emit(kind, msg string, data map[string]any) {
+	attrs := []any{"kind", kind, "message", msg}
+	for _, k := range []string{"plan_id", "by"} { // by: the user who approved the plan
+		if v, ok := data[k]; ok {
+			attrs = append(attrs, k, v)
+		}
+	}
+	u.log.Info("event", attrs...)
+	u.e.bus.emit(u.id, kind, msg, data)
+}
 
 func (u *unitRT) setOpenError(err error) {
 	u.mu.Lock()
@@ -199,7 +210,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	if row.SessionState != "" {
 		var s inform.SessionState
 		if err := json.Unmarshal([]byte(row.SessionState), &s); err != nil {
-			u.e.log.Warn("stored session state is unreadable, starting unadopted", "unit", u.id, "error", err)
+			u.log.Warn("stored session state is unreadable, starting unadopted", "error", err)
 		} else {
 			resume = &s
 		}
@@ -218,9 +229,9 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	u.uc.Store(&uc)
 	// A failed read does not stop the start: the VLAN stays unknown and plan reads it again.
 	if err := u.loadMgmtVLAN(ctx, sys); err != nil {
-		u.e.log.Warn("reading the management VLAN failed", "unit", u.id, "error", err)
+		u.log.Warn("reading the management VLAN failed", "error", err)
 	} else if u.uc.Load().MgmtVLAN == 0 {
-		u.e.log.Warn("the driver does not report the management VLAN, every PVID and VLAN membership change needs approval", "unit", u.id)
+		u.log.Warn("the driver does not report the management VLAN, every PVID and VLAN membership change needs approval")
 	}
 
 	opts := finform.Options{
@@ -239,7 +250,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 		Interval:     u.e.tun.informInterval,
 		ForgetAfter:  u.e.cfg.Controller.ForgetAfter,
 		Now:          u.e.tun.now,
-		Logger:       u.e.log.With("unit", u.id),
+		Logger:       u.log,
 	}
 	if u.rec != nil {
 		opts.Record = u.rec.Record
@@ -329,7 +340,7 @@ func (u *unitRT) onInform(at time.Time) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := u.e.st.SetHealth(ctx, u.id, healthy, at); err != nil {
-			u.e.log.Warn("save inform time failed", "unit", u.id, "error", err)
+			u.log.Warn("save inform time failed", "error", err)
 		}
 	}
 }
@@ -350,7 +361,7 @@ func (u *unitRT) persistRuntime() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := u.e.st.SetRuntimeState(ctx, u.id, first, &adopted, state); err != nil {
-		u.e.log.Warn("save runtime state failed", "unit", u.id, "error", err)
+		u.log.Warn("save runtime state failed", "error", err)
 	}
 }
 
@@ -381,7 +392,7 @@ func (u *unitRT) onForgotten() {
 	u.heldPlanID = 0
 	u.mu.Unlock()
 	if n, err := u.e.st.SupersedeHeld(ctx, u.id); err != nil {
-		u.e.log.Warn("supersede held plans failed", "unit", u.id, "error", err)
+		u.log.Warn("supersede held plans failed", "error", err)
 	} else if n > 0 {
 		u.emit(EventPlanSuperseded, "held plan dropped: the controller forgot the unit", nil)
 	}
@@ -476,7 +487,7 @@ func (u *unitRT) collectFailed(err error) {
 	r := u.runner
 	fails := u.fails
 	u.mu.Unlock()
-	u.e.log.Warn("collect failed", "unit", u.id, "error", err, "consecutive", fails)
+	u.log.Warn("collect failed", "error", err, "consecutive", fails)
 	if !becameUnhealthy {
 		return
 	}
@@ -490,7 +501,7 @@ func (u *unitRT) saveHealth(healthy bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := u.e.st.SetHealth(ctx, u.id, healthy, time.Time{}); err != nil && !errors.Is(err, context.Canceled) {
-		u.e.log.Warn("save health failed", "unit", u.id, "error", err)
+		u.log.Warn("save health failed", "error", err)
 	}
 }
 

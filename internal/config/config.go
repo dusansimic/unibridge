@@ -21,6 +21,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/dusansimic/unibridge/internal/gate"
+	"github.com/dusansimic/unibridge/internal/logging"
+	"github.com/dusansimic/unibridge/internal/redact"
 )
 
 // Config is the root of the configuration file.
@@ -30,6 +32,7 @@ type Config struct {
 	Database   Database   `yaml:"database"`
 	Events     Events     `yaml:"events"`
 	Debug      Debug      `yaml:"debug"`
+	Log        Log        `yaml:"log"`
 	Targets    []Target   `yaml:"targets"`
 }
 
@@ -66,6 +69,13 @@ type Events struct {
 type Debug struct {
 	// RecordDir is where each inform round trip is saved as a redacted file. Empty means off.
 	RecordDir string `yaml:"record_dir"`
+}
+
+// Log configures the log output. An empty value means the default. The flags --log-format and --log-level and the
+// environment variables UNIBRIDGE_LOG_FORMAT and UNIBRIDGE_LOG_LEVEL come before these values.
+type Log struct {
+	Format string `yaml:"format"` // json or text; default: text on a terminal, json for everything else
+	Level  string `yaml:"level"`  // debug, info, warn or error; default info
 }
 
 // Target is a managed device (or driver endpoint) with one or more units.
@@ -151,23 +161,31 @@ var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 // Lookup resolves an environment variable.
 type Lookup func(key string) (string, bool)
 
-// Load reads, expands, defaults and validates the file at path.
-func Load(path string) (*Config, error) {
+// Read returns the content of a config file for Parse and PeekLog. The file can be a named pipe, so read it only one time.
+func Read(path string) ([]byte, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // path comes from the CLI
 	if err != nil {
 		return nil, fmt.Errorf("config: read %s: %w", path, err)
 	}
-	return Parse(data, os.LookupEnv)
+	return data, nil
 }
 
 // Parse decodes YAML data with ${VAR} expansion, applies defaults and validates.
 func Parse(data []byte, lookup Lookup) (*Config, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("config: parse yaml: %w", err)
+		return nil, fmt.Errorf("config: parse yaml: %w", hideValues(err, nil))
+	}
+	if err := checkTags(&root); err != nil {
+		return nil, err
 	}
 	missing := map[string]struct{}{}
-	expandNode(&root, lookup, missing)
+	var fromEnv []string
+	expandNode(&root, func(k string) (string, bool) {
+		v, ok := lookup(k)
+		fromEnv = append(fromEnv, v)
+		return v, ok
+	}, missing)
 	if len(missing) > 0 {
 		names := make([]string, 0, len(missing))
 		for k := range missing {
@@ -184,13 +202,109 @@ func Parse(data []byte, lookup Lookup) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(expanded))
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("config: decode: %w", err)
+		return nil, fmt.Errorf("config: decode: %w", hideValues(err, fromEnv))
 	}
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// checkTags finds a plain value that starts with "!". YAML takes it as a tag, so the value is lost, and the decode error
+// shows it. Only a tag of YAML itself that fits the value, such as !!str, is correct.
+func checkTags(n *yaml.Node) error {
+	ok := yamlTag.MatchString(n.ShortTag())
+	switch n.Kind {
+	case yaml.MappingNode:
+		ok = n.ShortTag() == "!!map"
+	case yaml.SequenceNode:
+		ok = n.ShortTag() == "!!seq"
+	}
+	if n.Style&yaml.TaggedStyle != 0 && !ok {
+		return fmt.Errorf("config: line %d: a value that starts with ! needs quotes", n.Line)
+	}
+	for _, c := range n.Content {
+		if err := checkTags(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var (
+	yamlTag    = regexp.MustCompile(`^!!(str|int|float|bool|null|timestamp|binary)$`)
+	yamlForced = regexp.MustCompile("(?s)cannot decode !!\\w+ `.*` as a (!!\\w+)")
+	yamlValue  = regexp.MustCompile("(?ms)`(.*?)` into (\\S+)$")
+	yamlScalar = regexp.MustCompile(`^(u?int\d*|bool|time\.Duration)$`)
+	yamlField  = regexp.MustCompile(`field .* not found in type config\.Credentials`)
+	yamlAnchor = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
+)
+
+// hideValues removes the values from a YAML error that can be a secret in the wrong place: a value from the environment,
+// a value where a list or an object must be, a field of credentials, and a value that starts with "*". The value of a number or a time stays.
+func hideValues(err error, fromEnv []string) error {
+	s := yamlValue.ReplaceAllStringFunc(err.Error(), func(m string) string {
+		p := yamlValue.FindStringSubmatch(m)
+		start := strings.TrimSuffix(p[1], "...") // yaml cuts a long value
+		if yamlScalar.MatchString(p[2]) && !slices.ContainsFunc(fromEnv, func(v string) bool { return v != "" && strings.Contains(start, v[:min(len(v), 7)]) }) {
+			return m
+		}
+		return "`" + redact.Mask + "` into " + p[2]
+	})
+	s = yamlForced.ReplaceAllString(s, "cannot decode `"+redact.Mask+"` as a $1")
+	s = yamlField.ReplaceAllLiteralString(s, "credentials can have only username_env and password_env")
+	return errors.New(yamlAnchor.ReplaceAllLiteralString(s, "a value that starts with * needs quotes"))
+}
+
+// PeekLog returns only the log settings of config data, so that the error of a bad config gets the format that the file asks
+// for. A setting that cannot be used is empty.
+func PeekLog(data []byte) Log {
+	var doc struct {
+		Log struct{ Format, Level yaml.Node }
+	}
+	if yaml.Unmarshal(data, &doc) != nil {
+		return Log{}
+	}
+	l := Log{}
+	for _, f := range []struct {
+		node  *yaml.Node
+		out   *string
+		check func(string) error
+	}{
+		{&doc.Log.Format, &l.Format, func(s string) error { _, err := logging.ParseFormat(s); return err }},
+		{&doc.Log.Level, &l.Level, func(s string) error { _, err := logging.ParseLevel(s); return err }},
+	} {
+		expandNode(f.node, os.LookupEnv, map[string]struct{}{})
+		if f.check(f.node.Value) == nil {
+			*f.out = f.node.Value
+		}
+	}
+	return l
+}
+
+// Secrets returns the secret values of the targets: the passwords from the environment and the options such as token.
+func (c *Config) Secrets(lookup Lookup) []string {
+	var out []string
+	for i := range c.Targets {
+		t := &c.Targets[i]
+		if v, ok := lookup(t.Credentials.PasswordEnv); ok {
+			out = append(out, v)
+		}
+		out = append(out, SecretOptions(t.Options)...)
+	}
+	return out
+}
+
+// SecretOptions returns the values of the driver options with a secret name.
+func SecretOptions(options map[string]string) []string {
+	var out []string
+	for k, v := range options {
+		if redact.SecretName(k) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 var varRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}`)
@@ -206,7 +320,11 @@ func expandNode(n *yaml.Node, lookup Lookup, missing map[string]struct{}) {
 			if strings.Contains(m, ":-") {
 				return sm[2]
 			}
-			missing[sm[1]] = struct{}{}
+			name := sm[1]
+			if !envNameRe.MatchString(name) { // see EnvNotSet
+				name = fmt.Sprintf("the one in line %d (its name can be a secret, so it is not shown)", n.Line)
+			}
+			missing[name] = struct{}{}
 			return ""
 		})
 		switch {
@@ -299,6 +417,16 @@ func (c *Config) Validate() error {
 	if c.Admin.IdleTTL > c.Admin.SessionTTL {
 		add("admin.idle_ttl must not exceed admin.session_ttl")
 	}
+	if c.Log.Format != "" {
+		if _, err := logging.ParseFormat(c.Log.Format); err != nil {
+			add("log.format: %v", err)
+		}
+	}
+	if c.Log.Level != "" {
+		if _, err := logging.ParseLevel(c.Log.Level); err != nil {
+			add("log.level: %v", err)
+		}
+	}
 	seen := map[string]bool{}
 	for i := range c.Targets {
 		t := &c.Targets[i]
@@ -379,15 +507,26 @@ func validateInformURL(raw string) error {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return err
+		return errors.New("is not a valid URL") // the cause has the URL, and a URL can have a password
 	}
 	if u.Scheme != "http" {
-		return fmt.Errorf("%q must use the http scheme", raw)
+		return errors.New("must use the http scheme")
 	}
 	if _, err := netip.ParseAddr(u.Hostname()); err != nil {
 		return fmt.Errorf("host %q must be an IP literal, not a hostname", u.Hostname())
 	}
 	return nil
+}
+
+var envNameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
+// EnvNotSet is the error for a missing environment variable. It shows only a usual name: a person can write the secret
+// itself where the name must be.
+func EnvNotSet(name string) error {
+	if !envNameRe.MatchString(name) {
+		return errors.New("the value is not the name of an environment variable that is set")
+	}
+	return fmt.Errorf("environment variable %s is not set", name)
 }
 
 // Resolve returns the credentials from the environment. Empty env names give empty values.
@@ -398,15 +537,15 @@ func (cr Credentials) Resolve(lookup Lookup) (username, password string, err err
 		}
 		v, ok := lookup(name)
 		if !ok {
-			return "", fmt.Errorf("environment variable %s is not set", name)
+			return "", EnvNotSet(name)
 		}
 		return v, nil
 	}
 	if username, err = get(cr.UsernameEnv); err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("%w (credentials.username_env)", err)
 	}
 	if password, err = get(cr.PasswordEnv); err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("%w (credentials.password_env)", err)
 	}
 	return username, password, nil
 }

@@ -44,7 +44,7 @@ mask='
   $s =~ s/($key)$dq/$1"[redacted]"/g;
   $s =~ s/($key)$sq/$1\x27[redacted]\x27/g;
   $s =~ s/($key)[^\s"\x27\\,;{}\[\]][^\s"\x27\\,;{}]*/$new->()/ge;
-  $s =~ s/\b((?:bearer|basic)\h+)[^\s"\x27,;\[]+/$1\[redacted]/gi;
+  $s =~ s/\b((?:bearer|basic)\h+)[^\s"\x27,;\\\[]+/$1\[redacted]/gi;
   $s =~ s/eyJ[\w-]+(?:\.[\w-]+)+/[redacted]/g;
   $s =~ s/[0-9A-Fa-f]{32,}/[redacted]/g;
 

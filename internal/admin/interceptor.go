@@ -25,7 +25,7 @@ func (a *authInterceptor) check(ctx context.Context, procedure string, hdr http.
 		if errors.Is(err, errNoSession) {
 			return ctx, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
 		}
-		a.s.log.Error("session lookup failed", "err", err)
+		a.s.log.Error("session lookup failed", "error", err)
 		return ctx, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	return withIdentity(ctx, id), nil

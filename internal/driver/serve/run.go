@@ -93,7 +93,7 @@ func Run(ctx context.Context, o Options) error {
 		_ = srv.Close()
 	}
 	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Warn("driver server stopped with an error", "err", err)
+		log.Warn("driver server stopped with an error", "error", err)
 	}
 	return nil
 }

@@ -95,7 +95,7 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 	for _, o := range opts {
 		o(&e.tun)
 	}
-	e.bus = newBus(st, log, e.tun.now)
+	e.bus = newBus(st, e.tun.now)
 	if dir := cfg.Debug.RecordDir; dir != "" {
 		log.Warn("the record mode is on: every inform and its reply is saved, with secrets masked. Switch it off after the recording",
 			"record_dir", dir)
@@ -122,7 +122,7 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 			return nil, fmt.Errorf("core: target %q: %w", tc.Name, err)
 		}
 		t := &targetRT{
-			e: e, cfg: tc, factory: factory,
+			e: e, cfg: tc, log: log.With("target", tc.Name, "driver", tc.Driver), factory: factory,
 			dcfg: driver.TargetConfig{
 				Name: tc.Name, Driver: tc.Driver, Address: tc.Address, Username: user, Password: pass,
 				Options: tc.Options, ProtectedPorts: protectedDevicePorts(tc),

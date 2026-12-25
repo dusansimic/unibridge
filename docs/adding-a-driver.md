@@ -32,7 +32,8 @@ func Open(ctx context.Context, cfg driver.TargetConfig) (driver.Target, error) {
 `driver.Register` panics on a duplicate name. Import the package with a blank import in `cmd/unibridge` so that
 `init()` runs. `TargetConfig` has: `Name`, `Driver`, `Address`, `Username`, `Password` (already resolved from the
 environment), `Options` (driver-specific strings) and `ProtectedPorts` (device port indices).
-Validate the options in `Open` and return a clear error for a bad value. Do not log credentials.
+Validate the options in `Open` and return a clear error for a bad value. Do not log credentials, and do not
+put them into an error: unibridge masks the known ones, but only in its own log.
 
 ### Target and facets
 
