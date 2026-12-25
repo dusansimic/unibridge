@@ -168,9 +168,8 @@ func TestAdoptionEndToEnd(t *testing.T) {
 	if r.LastInform().IsZero() || r.LastError() != "" {
 		t.Fatalf("lastInform=%v lastErr=%q", r.LastInform(), r.LastError())
 	}
-	if r.Interval() != 10*time.Second {
-		t.Fatalf("interval from noop not applied: %v", r.Interval())
-	}
+	// The runner reports connected before it applies the interval of the same reply.
+	waitFor(t, "the interval from the noop", func() bool { return r.Interval() == 10*time.Second })
 }
 
 func TestPauseResume(t *testing.T) {
