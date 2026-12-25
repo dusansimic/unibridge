@@ -7,6 +7,9 @@ afterEach(() => {
   cleanup();
 });
 
+// jsdom has no layout, so it does not have this function.
+Element.prototype.scrollIntoView ??= () => {};
+
 if (!window.matchMedia) {
   window.matchMedia = (query: string) =>
     ({
