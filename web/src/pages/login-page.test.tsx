@@ -162,10 +162,21 @@ describe("LoginPage", () => {
     expect(login.mock.calls[0]![0]).toMatchObject({ username: "admin", password: "secret" });
   });
 
+  it("signs in with Enter right after a fill without events", async () => {
+    const { login, username, password } = setup();
+    expect(username).toHaveFocus();
+    username.value = "admin";
+    password.value = "secret";
+    await userEvent.keyboard("{Enter}"); // no blur before the submit
+    await waitFor(() => expect(login).toHaveBeenCalledTimes(1));
+    expect(login.mock.calls[0]![0]).toMatchObject({ username: "admin", password: "secret" });
+  });
+
   it.each([
     [Code.Unauthenticated, "Wrong username or password."],
     [Code.ResourceExhausted, "Too many failed sign-in attempts. Try again later."],
     [Code.Unavailable, "Cannot reach the server. Check your connection and try again."],
+    [Code.DeadlineExceeded, "Cannot reach the server. Check your connection and try again."],
     [Code.Internal, "The server could not sign you in (raw text). Try again."],
   ])("shows the server error %s and lets the user try again", async (code, message) => {
     let fail = true;

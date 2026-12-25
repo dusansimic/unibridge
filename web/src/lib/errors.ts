@@ -33,6 +33,7 @@ export function loginErrorMessage(err: unknown): string {
       return `Too many failed sign-in attempts. Try again ${when}.`;
     }
     case Code.Unavailable:
+    case Code.DeadlineExceeded:
       return "Cannot reach the server. Check your connection and try again.";
     default:
       return `The server could not sign you in (${errorMessage(err)}). Try again.`;

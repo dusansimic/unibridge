@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 import { useTransport } from "@connectrpc/connect-query";
-import { useForm } from "@tanstack/react-form";
+import { useForm, useStore } from "@tanstack/react-form";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { LogoMark } from "@/components/logo";
@@ -27,6 +27,11 @@ function input(form: HTMLFormElement, name: string): HTMLInputElement | undefine
   return el instanceof HTMLInputElement ? el : undefined;
 }
 
+/** On a short screen the message is below the visible part of the page. */
+function showOnMount(el: HTMLElement | null) {
+  el?.scrollIntoView({ block: "nearest" });
+}
+
 export function LoginPage() {
   const setUser = useAuthStore((s) => s.setUser);
   const navigate = useNavigate();
@@ -51,6 +56,8 @@ export function LoginPage() {
       }
     },
   });
+
+  const submitting = useStore(form.store, (s) => s.isSubmitting);
 
   // A password manager can fill an input without the events that React needs. Copy the values from the
   // inputs before the form uses them, and before a render writes the old state back into the inputs.
@@ -98,6 +105,7 @@ export function LoginPage() {
         <CardContent className="px-6">
           <form
             noValidate
+            data-submitting={submitting}
             className="space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
@@ -145,18 +153,16 @@ export function LoginPage() {
               )}
             </form.Field>
             <form.Subscribe
-              selector={(s) => ({
-                submitting: s.isSubmitting,
-                valid: FIELDS.every((name) => !validators[name](s.values[name])),
-              })}
+              selector={(s) => FIELDS.every((name) => !validators[name](s.values[name]))}
             >
-              {({ submitting, valid }) => (
+              {(valid) => (
                 // Not the `disabled` attribute: with it the browser ignores Enter, and a login that a
                 // password manager filled without events could not be sent. submit() checks again.
-                // An autofilled password makes it look enabled even before the page can read the value.
+                // An autofilled password makes it look enabled even before the page can read the value,
+                // unless a field has an error or a request runs.
                 <Button
                   type="submit"
-                  className="mt-2 w-full aria-disabled:opacity-50 [form:has(#password:autofill)_&]:opacity-100 aria-disabled:hover:bg-primary aria-disabled:active:translate-y-0"
+                  className="mt-2 w-full aria-disabled:opacity-50 [form:has(#password:autofill):not([data-submitting=true],:has([aria-invalid=true]))_&]:opacity-100 aria-disabled:hover:bg-primary aria-disabled:active:translate-y-0"
                   aria-disabled={submitting || !valid}
                 >
                   {submitting ? "Signing in..." : "Sign in"}
@@ -169,7 +175,7 @@ export function LoginPage() {
       {/* Space is always reserved so an error never moves the form. */}
       <div className="relative mt-3 min-h-16 w-full max-w-sm">
         {error && (
-          <Alert variant="destructive">
+          <Alert variant="destructive" ref={showOnMount} className="scroll-mb-4">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
