@@ -41,6 +41,10 @@ units and pushes a demo config. The first push is held: open the plan and approv
 For UI development run `mise run web:dev` (Vite dev server with a proxy to the admin API).
 `mise tasks` lists all tasks. Common ones are `lint`, `test`, `build`, `build:all`, `e2e`.
 
+The Playwright tests need a browser: `mise exec -- pnpm --dir web exec playwright install chromium`. Then
+`mise run test:ui` runs them with a mock API, and `mise run test:ui:real` runs them against the built binary with
+simulated switches. CI runs both.
+
 ## Feature status
 
 | Area | Status |
