@@ -1,0 +1,230 @@
+[
+  {
+    "file": "0002-setparam",
+    "events": [
+      "inform.state: inform state adopting",
+      "adopted: adoption accepted by the controller",
+      "session: use_aes_gcm=true"
+    ]
+  },
+  {
+    "file": "0003-setparam",
+    "cfgversion": "b8d4925669111968",
+    "plan": "held",
+    "gate_reasons": [
+      "first-push",
+      "wide-change"
+    ],
+    "changes": [
+      "PORT_NAME port=2 vlan=0 name: \"\" -> \"Port 2\"",
+      "PORT_NAME port=3 vlan=0 name: \"\" -> \"Port 3\"",
+      "PORT_NAME port=4 vlan=0 name: \"\" -> \"Port 4\"",
+      "PORT_NAME port=5 vlan=0 name: \"\" -> \"Port 5\"",
+      "PORT_NAME port=6 vlan=0 name: \"\" -> \"Port 6\"",
+      "PORT_NAME port=7 vlan=0 name: \"\" -> \"Port 7\"",
+      "PORT_NAME port=8 vlan=0 name: \"\" -> \"Port 8\"",
+      "SYSTEM_OTHER port=0 vlan=0 ntp_servers: \"\" -> \"0.ubnt.pool.ntp.org,1.ubnt.pool.ntp.org,2.ubnt.pool.ntp.org,3.ubnt.pool.ntp.org\""
+    ],
+    "approved": "applied",
+    "events": [
+      "inform.state: inform state connected",
+      "cfg.pending: config push received, cfgversion b8d4925669111968",
+      "plan.held: config push held for approval (8 changes): [first-push wide-change]",
+      "plan.applied: config push applied (8 changes) by replay"
+    ]
+  },
+  {
+    "file": "0005-setparam",
+    "cfgversion": "559bcffe2c71f076",
+    "plan": "held",
+    "gate_reasons": [
+      "wide-change"
+    ],
+    "changes": [
+      "VLAN_CREATE port=0 vlan=10 vlan: \"\" -> \"10\"",
+      "VLAN_CREATE port=0 vlan=20 vlan: \"\" -> \"20\"",
+      "PORT_MEMBERSHIP port=2 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_MEMBERSHIP port=3 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_MEMBERSHIP port=4 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_MEMBERSHIP port=5 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_MEMBERSHIP port=6 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_MEMBERSHIP port=7 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_MEMBERSHIP port=8 vlan=0 membership: \"U:1\" -> \"U:1 T:*\""
+    ],
+    "approved": "applied",
+    "events": [
+      "cfg.pending: config push received, cfgversion 559bcffe2c71f076",
+      "plan.held: config push held for approval (9 changes): [wide-change]",
+      "plan.applied: config push applied (9 changes) by replay"
+    ]
+  },
+  {
+    "file": "0007-setparam",
+    "cfgversion": "44ee99b9e61892d5",
+    "plan": "held",
+    "gate_reasons": [
+      "mgmt-path"
+    ],
+    "changes": [
+      "PORT_PVID port=3 vlan=0 pvid: \"1\" -> \"20\"",
+      "PORT_MEMBERSHIP port=3 vlan=0 membership: \"U:1 T:*\" -> \"U:20 T:1,10\""
+    ],
+    "approved": "applied",
+    "events": [
+      "cfg.pending: config push received, cfgversion 44ee99b9e61892d5",
+      "plan.held: config push held for approval (2 changes): [mgmt-path]",
+      "plan.applied: config push applied (2 changes) by replay"
+    ]
+  },
+  {
+    "file": "0009-setparam",
+    "cfgversion": "86cb711cecd9c30a",
+    "plan": "auto_applied",
+    "changes": [
+      "PORT_PVID port=3 vlan=0 pvid: \"20\" -> \"10\"",
+      "PORT_MEMBERSHIP port=3 vlan=0 membership: \"U:20 T:1,10\" -> \"U:10 T:1,20\""
+    ],
+    "events": [
+      "cfg.pending: config push received, cfgversion 86cb711cecd9c30a",
+      "plan.applied: config push applied (2 changes) by auto"
+    ]
+  },
+  {
+    "file": "0013-setparam",
+    "cfgversion": "1b52e5474fd6d516",
+    "plan": "held",
+    "gate_reasons": [
+      "wide-change",
+      "mgmt-path"
+    ],
+    "changes": [
+      "PORT_PVID port=4 vlan=0 pvid: \"1\" -> \"10\"",
+      "PORT_MEMBERSHIP port=4 vlan=0 membership: \"U:1 T:*\" -> \"U:10 T:1,20\"",
+      "PORT_PVID port=5 vlan=0 pvid: \"1\" -> \"10\"",
+      "PORT_MEMBERSHIP port=5 vlan=0 membership: \"U:1 T:*\" -> \"U:10 T:1,20\"",
+      "PORT_PVID port=6 vlan=0 pvid: \"1\" -> \"10\"",
+      "PORT_MEMBERSHIP port=6 vlan=0 membership: \"U:1 T:*\" -> \"U:10 T:1,20\""
+    ],
+    "approved": "applied",
+    "events": [
+      "cfg.pending: config push received, cfgversion 1b52e5474fd6d516",
+      "plan.held: config push held for approval (6 changes): [wide-change mgmt-path]",
+      "plan.applied: config push applied (6 changes) by replay"
+    ]
+  },
+  {
+    "file": "0015-setparam",
+    "cfgversion": "a26380dfb2ee1847",
+    "plan": "none",
+    "commit_errors": [
+      {
+        "Key": "switch.port.1",
+        "Message": "protected port: configuration is not applied"
+      }
+    ],
+    "events": [
+      "cfg.pending: config push received, cfgversion a26380dfb2ee1847",
+      "plan.applied: config push needs no changes, refused: switch.port.1"
+    ]
+  },
+  {
+    "file": "0019-setdefault",
+    "events": [
+      "inform.state: inform state default",
+      "forgotten: forgotten by the controller, back to pending adoption (setdefault)",
+      "session: use_aes_gcm=false"
+    ]
+  },
+  {
+    "file": "0021-setparam",
+    "events": [
+      "inform.state: inform state adopting",
+      "adopted: adoption accepted by the controller",
+      "session: use_aes_gcm=true"
+    ]
+  },
+  {
+    "file": "0022-setparam",
+    "cfgversion": "cb71f0c77a74e9f7",
+    "plan": "held",
+    "gate_reasons": [
+      "first-push",
+      "wide-change",
+      "mgmt-path"
+    ],
+    "changes": [
+      "PORT_PVID port=3 vlan=0 pvid: \"10\" -> \"1\"",
+      "PORT_MEMBERSHIP port=3 vlan=0 membership: \"U:10 T:1,20\" -> \"U:1 T:*\"",
+      "PORT_PVID port=4 vlan=0 pvid: \"10\" -> \"1\"",
+      "PORT_MEMBERSHIP port=4 vlan=0 membership: \"U:10 T:1,20\" -> \"U:1 T:*\"",
+      "PORT_PVID port=5 vlan=0 pvid: \"10\" -> \"1\"",
+      "PORT_MEMBERSHIP port=5 vlan=0 membership: \"U:10 T:1,20\" -> \"U:1 T:*\"",
+      "PORT_PVID port=6 vlan=0 pvid: \"10\" -> \"1\"",
+      "PORT_MEMBERSHIP port=6 vlan=0 membership: \"U:10 T:1,20\" -> \"U:1 T:*\""
+    ],
+    "approved": "applied",
+    "events": [
+      "inform.state: inform state connected",
+      "cfg.pending: config push received, cfgversion cb71f0c77a74e9f7",
+      "plan.held: config push held for approval (8 changes): [first-push wide-change mgmt-path]",
+      "plan.applied: config push applied (8 changes) by replay"
+    ]
+  },
+  {
+    "file": "0024-http-400",
+    "events": [
+      "error: inform failed: controller answered 400"
+    ]
+  },
+  {
+    "file": "0025-http-400",
+    "events": [
+      "inform.state: inform state default",
+      "forgotten: forgotten by the controller, back to pending adoption (http-400)",
+      "session: use_aes_gcm=false"
+    ]
+  },
+  {
+    "file": "0027-setparam",
+    "events": [
+      "inform.state: inform state adopting",
+      "adopted: adoption accepted by the controller",
+      "session: use_aes_gcm=true"
+    ]
+  },
+  {
+    "file": "0028-setparam",
+    "cfgversion": "57634d5347a3e6fa",
+    "plan": "held",
+    "gate_reasons": [
+      "first-push",
+      "wide-change"
+    ],
+    "changes": [
+      "VLAN_CREATE port=0 vlan=10 vlan: \"\" -> \"10\"",
+      "VLAN_CREATE port=0 vlan=20 vlan: \"\" -> \"20\"",
+      "PORT_MEMBERSHIP port=2 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_NAME port=2 vlan=0 name: \"\" -> \"Port 2\"",
+      "PORT_MEMBERSHIP port=3 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_NAME port=3 vlan=0 name: \"\" -> \"Port 3\"",
+      "PORT_MEMBERSHIP port=4 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_NAME port=4 vlan=0 name: \"\" -> \"Port 4\"",
+      "PORT_MEMBERSHIP port=5 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_NAME port=5 vlan=0 name: \"\" -> \"Port 5\"",
+      "PORT_MEMBERSHIP port=6 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_NAME port=6 vlan=0 name: \"\" -> \"Port 6\"",
+      "PORT_MEMBERSHIP port=7 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_NAME port=7 vlan=0 name: \"\" -> \"Port 7\"",
+      "PORT_MEMBERSHIP port=8 vlan=0 membership: \"U:1\" -> \"U:1 T:*\"",
+      "PORT_NAME port=8 vlan=0 name: \"\" -> \"Port 8\"",
+      "SYSTEM_OTHER port=0 vlan=0 ntp_servers: \"\" -> \"0.ubnt.pool.ntp.org,1.ubnt.pool.ntp.org,2.ubnt.pool.ntp.org,3.ubnt.pool.ntp.org\""
+    ],
+    "approved": "applied",
+    "events": [
+      "inform.state: inform state connected",
+      "cfg.pending: config push received, cfgversion 57634d5347a3e6fa",
+      "plan.held: config push held for approval (17 changes): [first-push wide-change]",
+      "plan.applied: config push applied (17 changes) by replay"
+    ]
+  }
+]
