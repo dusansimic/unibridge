@@ -27,6 +27,7 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `internal/store` | Store interface and SQLite implementation (sqlc, goose) |
 | `internal/admin` | ConnectRPC handlers, auth, sessions, SPA embed |
 | `internal/redact` | Secret masking for logs, events, fixtures and the API |
+| `internal/record` | Record mode: writes redacted inform round trips for the replay tests |
 | `proto/unibridge` | Protobuf contracts: `model`, `driver`, `admin` (v1) |
 | `web/` | Vite React SPA |
 
@@ -66,6 +67,28 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
 A change to a protected port is refused and reported in `commit_errors`. When a push has only refused settings,
 there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
 Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
+
+## Record mode and replay tests
+
+With `debug.record_dir`, unibridge writes one file for each inform and its answer to `<record_dir>/<target>-<index>/`,
+for example `0007-setparam.json`: the sent payload, the HTTP status and the decrypted reply. An inform without an answer
+has the status 0, and the first file after a restart of unibridge has `restart`. The mode is off by default, and
+unibridge logs a warning at start when it is on.
+
+- `redact.Fixture` masks the data before the write. It has lists of the known fields and of the form that their values can
+  have. Everything else is masked: the values of unknown fields, and values of another form. Plain words such as `enabled`
+  stay under a known field. MAC and IP addresses, host names, port names, UUIDs, unknown field names and unknown parts of
+  a `system_cfg` key become pseudonyms that stay the same in one record directory. The file `.salt` in that directory
+  makes them. Keep it private.
+- A separate goroutine writes the files, so the inform loop never waits. A round trip that cannot be written is lost,
+  and its number is missing. A loss just before a restart is not visible in the numbers. The files have mode 0600. The
+  recording stops after 9999 files for a unit.
+
+`TestReplay` in `internal/core` plays each `testdata/network-*/` set through the inform session, the reconciler and the
+`sim` driver, without timers and without a network. It compares the state of the unit (`cfgversion`, adoption, commit
+errors) with each recorded inform, and the plans before and after the approval, gate reasons, commit errors and events
+with `golden.json`. It fails when a number is missing, or when a file has a value that the redaction would mask. To
+record a set, see [upgrade-unifi.md](upgrade-unifi.md).
 
 ## Forget
 

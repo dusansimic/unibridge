@@ -21,6 +21,11 @@ database:
 events:
   retention: 720h          # keep events for 30 days
 
+# debug:
+#   # Save every inform and its reply as a file for the replay tests (docs/upgrade-unifi.md). Secrets are masked before
+#   # the write, but read the files before you share them. Default: empty, off.
+#   record_dir: /data/record
+
 targets:
   - name: office-sw
     driver: tplink-ess     # TP-Link TL-SG108E (V6) via ESCP

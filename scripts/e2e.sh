@@ -7,6 +7,7 @@
 #   E2E_KEEP=1             leave the controller running (and keep its data) afterwards
 #   E2E_REUSE=1            do not start the controller; use the one that already runs (it must not have the unit or VLAN 10 and 20)
 #   E2E_LOGS=DIR           where to write logs (default .data/e2e-logs/<network>)
+#   E2E_RECORD=DIR         record the inform round trips for the replay tests in DIR/e2e-sw-1 (docs/upgrade-unifi.md)
 # Inform address: unibridge runs on the host and the controller publishes its inform port on the host, so
 # http://127.0.0.1:$UB_CTRL_PORT/inform works. Host LAN IPs also work; container-only names do not.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,6 +17,15 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "$NETWORK" = vm ] && [ "${E2E_REUSE:-0}" != 1 ]; then
   echo "e2e: NETWORK=vm needs E2E_REUSE=1" >&2
   exit 2
+fi
+if [ -n "${E2E_RECORD:-}" ]; then
+  mkdir -p "$E2E_RECORD"
+  E2E_RECORD="$(cd "$E2E_RECORD" && pwd)"
+  # unibridge continues the numbers of an older recording: two recordings in one directory make a wrong set.
+  if [ -e "$E2E_RECORD/e2e-sw-1" ]; then
+    echo "e2e: $E2E_RECORD/e2e-sw-1 exists, use an empty directory for E2E_RECORD" >&2
+    exit 2
+  fi
 fi
 root="$here/.."
 work="$(mktemp -d)"
@@ -58,6 +68,8 @@ targets:
         mac: auto
         serial: auto
         ports: { uplink: 1, protected: [1] }
+debug:
+  record_dir: "${E2E_RECORD:-}" # empty: off
 YAML
   printf '%s\n' "$E2E_ADMIN_PASS" | "$work/unibridge" user create --config "$work/unibridge.yaml" --username "$E2E_ADMIN_USER" --admin
 }

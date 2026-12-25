@@ -20,6 +20,7 @@ import (
 	finform "github.com/dusansimic/unibridge/internal/frontend/inform"
 	"github.com/dusansimic/unibridge/internal/gate"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/record"
 	"github.com/dusansimic/unibridge/internal/store"
 )
 
@@ -69,6 +70,7 @@ type unitRT struct {
 
 	wake       chan struct{}
 	collectNow chan struct{}
+	rec        *record.Recorder // nil: the record mode is off
 }
 
 func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile, row store.Unit) *unitRT {
@@ -96,6 +98,9 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 	}
 	if cfg.Serial != config.Auto && cfg.Serial != "" {
 		u.serial = cfg.Serial
+	}
+	if e.rec != nil {
+		u.rec = e.rec.Unit(fmt.Sprintf("%s-%d", t.cfg.Name, cfg.Index))
 	}
 	return u
 }
@@ -218,7 +223,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 		u.e.log.Warn("the driver does not report the management VLAN, every PVID and VLAN membership change needs approval", "unit", u.id)
 	}
 
-	runner := finform.NewRunner(finform.Options{
+	opts := finform.Options{
 		Descriptor: ident.Descriptor,
 		InformURL:  informURL,
 		Fill:       u.fill(sinf),
@@ -235,7 +240,11 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 		ForgetAfter:  u.e.cfg.Controller.ForgetAfter,
 		Now:          u.e.tun.now,
 		Logger:       u.e.log.With("unit", u.id),
-	})
+	}
+	if u.rec != nil {
+		opts.Record = u.rec.Record
+	}
+	runner := finform.NewRunner(opts)
 	// No informs until the first successful collect.
 	runner.Pause()
 
