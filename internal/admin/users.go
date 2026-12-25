@@ -5,19 +5,12 @@ package admin
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"connectrpc.com/connect"
 
 	"github.com/dusansimic/unibridge/internal/admin/auth"
 	adminv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1"
 	"github.com/dusansimic/unibridge/internal/store"
-)
-
-const (
-	minPasswordLen = 8
-	maxPasswordLen = 256
-	maxUsernameLen = 64
 )
 
 type userService struct{ s *Server }
@@ -46,8 +39,8 @@ func (u *userService) ListUsers(ctx context.Context, _ *connect.Request[adminv1.
 }
 
 func validPassword(p string) error {
-	if len(p) < minPasswordLen || len(p) > maxPasswordLen {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("password must be 8 to 256 bytes"))
+	if err := auth.ValidatePassword(p); err != nil {
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	return nil
 }
@@ -56,9 +49,9 @@ func (u *userService) CreateUser(ctx context.Context, req *connect.Request[admin
 	if _, err := requireAdmin(ctx); err != nil {
 		return nil, err
 	}
-	name := strings.TrimSpace(req.Msg.GetUsername())
-	if name == "" || len(name) > maxUsernameLen || strings.ContainsAny(name, " \t\r\n") {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid username"))
+	name, err := auth.NormalizeUsername(req.Msg.GetUsername())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if err := validPassword(req.Msg.GetPassword()); err != nil {
 		return nil, err

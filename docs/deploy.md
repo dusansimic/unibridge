@@ -127,7 +127,8 @@ replace the entrypoint with `--entrypoint /unibridge` (see the next sections).
 ### First user
 
 The admin UI has no default account. Create the first admin from the command line. The command reads the
-password from standard input (a terminal prompts twice; a pipe reads one line). The minimum length is checked.
+password from standard input (a terminal prompts twice; a pipe reads one line). The username can have 1 to 64
+bytes without spaces, and the password 8 to 256 bytes.
 
 ```sh
 docker compose run --rm --no-deps -i --entrypoint /unibridge unibridge \

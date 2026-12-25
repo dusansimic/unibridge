@@ -350,12 +350,39 @@ func TestLoginThrottle(t *testing.T) {
 		wantCode(t, bad("admin", "wrong"), connect.CodeUnauthenticated)
 	}
 	wantCode(t, bad("admin", testPW), connect.CodeResourceExhausted) // even the right password is blocked
+	// An unknown username gets the same answers, so they do not tell if a username exists.
+	e.clk.Advance(100*time.Second + time.Millisecond)
+	for range 5 {
+		wantCode(t, bad("ghost", "wrong"), connect.CodeUnauthenticated)
+	}
+	e.clk.Advance(100 * time.Second)
+	retryAfter := func(user string) string {
+		t.Helper()
+		err := bad(user, testPW)
+		wantCode(t, err, connect.CodeResourceExhausted)
+		var ce *connect.Error
+		if !errors.As(err, &ce) || ce.Message() != "too many failed logins, try again later" {
+			t.Fatalf("%s: %v", user, err)
+		}
+		return ce.Meta().Get("Retry-After")
+	}
+	if got := retryAfter("admin"); got != "700" { // 699.999 s, rounded up
+		t.Fatalf("admin Retry-After = %q", got)
+	}
+	if got := retryAfter("ghost"); got != "800" {
+		t.Fatalf("ghost Retry-After = %q", got)
+	}
 	// Other username is not affected.
 	e.addUser("other", false)
 	if err := bad("other", testPW); err != nil {
 		t.Fatal(err)
 	}
-	e.clk.Advance(16 * time.Minute)
+	// Blocked until the window ends, then open. Blocked tries do not make the wait longer.
+	e.clk.Advance(699 * time.Second)
+	if got := retryAfter("admin"); got != "1" {
+		t.Fatalf("last second Retry-After = %q", got)
+	}
+	e.clk.Advance(time.Second)
 	if err := bad("admin", testPW); err != nil {
 		t.Fatalf("after window: %v", err)
 	}

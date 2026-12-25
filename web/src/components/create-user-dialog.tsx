@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/errors";
 import {
   fieldError,
+  trimUsername,
   validateConfirm,
   validateNewPassword,
   validateUsername,
@@ -39,11 +40,11 @@ export function CreateUserDialog({
       setError(null);
       try {
         await create.mutateAsync({
-          username: value.username.trim(),
+          username: trimUsername(value.username),
           password: value.password,
           isAdmin: value.isAdmin,
         });
-        toast.success(`User ${value.username.trim()} created.`);
+        toast.success(`User ${trimUsername(value.username)} created.`);
         form.reset();
         onOpenChange(false);
       } catch (e) {

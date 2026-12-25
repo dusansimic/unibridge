@@ -11,13 +11,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { TextField } from "@/components/form-field";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { login, safeNextPath } from "@/lib/auth";
-import { errorMessage } from "@/lib/errors";
-import { fieldError } from "@/lib/validation";
+import { loginErrorMessage } from "@/lib/errors";
+import { trimUsername, validateLoginPassword, validateUsername } from "@/lib/validation";
 import { useAuthStore } from "@/stores/auth";
 
-export function validateRequired(label: string) {
-  return ({ value }: { value: string }) =>
-    value.trim().length === 0 ? `${label} is required` : undefined;
+const FIELDS = ["username", "password"] as const;
+
+const validators = {
+  username: (value: string) => validateUsername(trimUsername(value)),
+  password: validateLoginPassword,
+};
+
+function input(form: HTMLFormElement, name: string): HTMLInputElement | undefined {
+  const el = form.elements.namedItem(name);
+  return el instanceof HTMLInputElement ? el : undefined;
 }
 
 export function LoginPage() {
@@ -32,19 +39,39 @@ export function LoginPage() {
   const form = useForm({
     defaultValues: { username: "", password: "" },
     onSubmit: async ({ value }) => {
-      setError(null);
       try {
         const user = await login(transport, {
-          username: value.username.trim(),
+          username: trimUsername(value.username),
           password: value.password,
         });
         setUser(user);
         void navigate(next, { replace: true });
       } catch (e) {
-        setError(errorMessage(e));
+        setError(loginErrorMessage(e));
       }
     },
   });
+
+  // A password manager can fill an input without the events that React needs. Copy the values from the
+  // inputs before the form uses them, and before a render writes the old state back into the inputs.
+  const readInputs = (el: HTMLFormElement) => {
+    for (const name of FIELDS) {
+      const value = input(el, name)?.value;
+      if (value !== undefined && value !== form.getFieldValue(name)) {
+        form.setFieldValue(name, value);
+      }
+    }
+  };
+
+  const submit = async (el: HTMLFormElement) => {
+    if (form.state.isSubmitting) return;
+    setError(null);
+    readInputs(el);
+    const { values } = form.state;
+    const invalid = FIELDS.find((name) => validators[name](values[name]));
+    await form.handleSubmit();
+    if (invalid) input(el, invalid)?.focus();
+  };
 
   return (
     <div className="relative flex min-h-svh flex-col items-center justify-center overflow-hidden bg-background p-4">
@@ -75,20 +102,13 @@ export function LoginPage() {
             onSubmit={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              void form.validateAllFields("submit").then(() => form.handleSubmit());
+              void submit(e.currentTarget);
             }}
+            onBlurCapture={(e) => readInputs(e.currentTarget)}
           >
-            {error && (
-              <Alert variant="destructive" role="alert">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
             <form.Field
               name="username"
-              validators={{
-                onBlur: validateRequired("Username"),
-                onSubmit: validateRequired("Username"),
-              }}
+              validators={{ onChange: ({ value }) => validators.username(value) }}
             >
               {(field) => (
                 <TextField
@@ -97,7 +117,9 @@ export function LoginPage() {
                   autoComplete="username"
                   autoFocus
                   value={field.state.value}
-                  error={fieldError(field.state.meta.errors)}
+                  error={
+                    field.state.meta.isTouched ? validators.username(field.state.value) : undefined
+                  }
                   onChange={field.handleChange}
                   onBlur={field.handleBlur}
                 />
@@ -105,10 +127,7 @@ export function LoginPage() {
             </form.Field>
             <form.Field
               name="password"
-              validators={{
-                onBlur: validateRequired("Password"),
-                onSubmit: validateRequired("Password"),
-              }}
+              validators={{ onChange: ({ value }) => validators.password(value) }}
             >
               {(field) => (
                 <TextField
@@ -117,15 +136,29 @@ export function LoginPage() {
                   type="password"
                   autoComplete="current-password"
                   value={field.state.value}
-                  error={fieldError(field.state.meta.errors)}
+                  error={
+                    field.state.meta.isTouched ? validators.password(field.state.value) : undefined
+                  }
                   onChange={field.handleChange}
                   onBlur={field.handleBlur}
                 />
               )}
             </form.Field>
-            <form.Subscribe selector={(s) => s.isSubmitting}>
-              {(submitting) => (
-                <Button type="submit" className="mt-2 w-full" disabled={submitting}>
+            <form.Subscribe
+              selector={(s) => ({
+                submitting: s.isSubmitting,
+                valid: FIELDS.every((name) => !validators[name](s.values[name])),
+              })}
+            >
+              {({ submitting, valid }) => (
+                // Not the `disabled` attribute: with it the browser ignores Enter, and a login that a
+                // password manager filled without events could not be sent. submit() checks again.
+                // An autofilled password makes it look enabled even before the page can read the value.
+                <Button
+                  type="submit"
+                  className="mt-2 w-full aria-disabled:opacity-50 [form:has(#password:autofill)_&]:opacity-100 aria-disabled:hover:bg-primary aria-disabled:active:translate-y-0"
+                  aria-disabled={submitting || !valid}
+                >
                   {submitting ? "Signing in..." : "Sign in"}
                 </Button>
               )}
@@ -133,6 +166,14 @@ export function LoginPage() {
           </form>
         </CardContent>
       </Card>
+      {/* Space is always reserved so an error never moves the form. */}
+      <div className="relative mt-3 min-h-16 w-full max-w-sm">
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+      </div>
     </div>
   );
 }

@@ -44,11 +44,17 @@ func (t *throttle) prune(key string) []time.Time {
 	return fs
 }
 
-// blocked reports whether the key has too many recent failures.
-func (t *throttle) blocked(key string) bool {
+// retryAfter returns how long the key stays blocked because of too many recent failures, or 0.
+// It counts failures only and does not know if the username exists.
+func (t *throttle) retryAfter(key string) time.Duration {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return len(t.prune(key)) >= throttleMaxFailures
+	fs := t.prune(key)
+	if len(fs) < throttleMaxFailures {
+		return 0
+	}
+	// The key opens when this failure leaves the window.
+	return fs[len(fs)-throttleMaxFailures].Add(throttleWindow).Sub(t.now())
 }
 
 func (t *throttle) failure(key string) {
