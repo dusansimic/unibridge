@@ -428,6 +428,9 @@ func TestHTTP400IsNotAlwaysAForget(t *testing.T) {
 		"interrupted by a lost request": broken(step{}),
 		"interrupted by a named error":  broken(named),
 		"named error":                   repeat(named, 3*DefaultForgetAfter),
+		"named error after spaces": repeat(step{
+			status: http.StatusBadRequest, body: strings.Repeat(" ", maxErrorBody) + named.body,
+		}, 3*DefaultForgetAfter),
 	} {
 		t.Run(name, func(t *testing.T) {
 			tr := &scripted{}
@@ -463,7 +466,8 @@ func TestHTTP400WithHostnameURLIsNotAForget(t *testing.T) {
 	}
 }
 
-// A device that waits for adoption can get 400 for about a minute after a forget (Network 10.6).
+// informtest reports that Network 10.6.106 answers 400 for about a minute to a forgotten device
+// that informs with the default key. 10.6.109 and 11.1.61 answered 404 at once.
 func TestHTTP400WhilePendingIsNotAForget(t *testing.T) {
 	rec := &recorder{}
 	r := NewRunner(rec.opts(Options{
@@ -499,6 +503,21 @@ func TestErrorReplyBodyIsReported(t *testing.T) {
 		if len(s) > 2*maxErrorBody || strings.ContainsAny(s, "\n\x00") {
 			t.Errorf("%s is not cleaned: %q", what, s)
 		}
+	}
+}
+
+func TestErrorReplyAfterAnotherFailureIsReported(t *testing.T) {
+	rec := &recorder{}
+	named := step{status: http.StatusBadRequest, body: "invalid inform_ip"}
+	r := NewRunner(rec.opts(Options{
+		Descriptor: testIdentity(t).Descriptor, InformURL: "http://192.0.2.1/inform",
+		HTTPClient: &http.Client{Transport: &scripted{steps: []step{
+			{}, {}, {status: http.StatusBadRequest}, {status: http.StatusBadRequest}, named, named, {}, named,
+		}}},
+	}))
+	informTimes(t, r, 8)
+	if len(rec.msgs) != 3 || !strings.HasSuffix(rec.msgs[1], "400 Bad Request") || !strings.Contains(rec.msgs[2], named.body) {
+		t.Fatalf("want one event each for the lost request, the empty 400 and the named 400, got %q", rec.msgs)
 	}
 }
 
