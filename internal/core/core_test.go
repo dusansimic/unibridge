@@ -526,6 +526,33 @@ func TestForgetClearsHeldAndFirstPush(t *testing.T) {
 	}
 }
 
+// The setdefault reply never arrives: unibridge sees only HTTP 400 for the forgotten key.
+func TestMissedForgetClearsHeldAndFirstPush(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	h.ctl.push("v1", demoCfg(t))
+	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
+	id := h.unit().HeldPlanID
+	if err := h.e.ApprovePlan(t.Context(), id, "tester"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "first push done", func() bool {
+		row, err := h.st.GetUnit(t.Context(), "lab/1")
+		return err == nil && row.FirstPushDone
+	})
+	h.shutdown()
+	h.ctl.Forget(informtest.Forget{Version: "missed", RejectForgottenKey: true})
+	h.launch()
+	waitFor(t, "forgotten", func() bool { return h.count(core.EventForgotten) > 0 })
+	waitFor(t, "first push held again", func() bool {
+		u := h.unit()
+		return u.Inform == core.InformConnected && u.HeldPlanID != 0 && u.HeldPlanID != id
+	})
+	if row, err := h.st.GetUnit(t.Context(), "lab/1"); err != nil || row.FirstPushDone {
+		t.Fatalf("the first-push mark must be clear: %+v %v", row, err)
+	}
+}
+
 func TestNewRejectsBadConfig(t *testing.T) {
 	h := start(t)
 	cfg := *h.cfg

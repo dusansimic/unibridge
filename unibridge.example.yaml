@@ -5,6 +5,9 @@
 controller:
   # Inform URL of the UniFi controller. The host MUST be an IP literal.
   inform_url: http://10.0.0.1:8080/inform
+  # HTTP 400 replies in a row before an adopted unit counts as forgotten and goes back
+  # to pending adoption (default 5, minimum 2).
+  forget_after: 5
 
 admin:
   listen: 127.0.0.1:8088   # admin API and web UI

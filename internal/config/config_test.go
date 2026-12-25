@@ -35,6 +35,9 @@ func TestDefaults(t *testing.T) {
 	if c.Database.Path != DefaultDatabasePath || c.Events.Retention != DefaultEventRetention {
 		t.Errorf("db/events defaults: %+v %+v", c.Database, c.Events)
 	}
+	if c.Controller.ForgetAfter != DefaultForgetAfter {
+		t.Errorf("controller defaults: %+v", c.Controller)
+	}
 	tg := c.Targets[0]
 	if tg.Poll != 15*time.Second || tg.UnhealthyAfter != 3 {
 		t.Errorf("target defaults: %+v", tg)
@@ -84,6 +87,7 @@ func TestValidation(t *testing.T) {
 		name, mutate, with, wantErr string
 	}{
 		{"hostname inform", "127.0.0.1:8080", "controller.local:8080", "IP literal"},
+		{"forget on one reply", "controller:", "controller:\n  forget_after: 1", "forget_after"},
 		{"https inform", "http://127.0.0.1", "https://127.0.0.1", "http scheme"},
 		{"long serial", "model: US8", "model: US8\n        serial: ABCDEFGHIJKLM", "serial"},
 		{"bad mac", "model: US8", "model: US8\n        mac: nope", "mac"},

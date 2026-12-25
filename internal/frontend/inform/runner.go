@@ -9,6 +9,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,6 +36,18 @@ const DefaultInterval = 10 * time.Second
 
 // DefaultTimeout bounds one inform round trip.
 const DefaultTimeout = 30 * time.Second
+
+// DefaultForgetAfter is the number of HTTP 400 replies in a row that count as a missed forget.
+const DefaultForgetAfter = 5
+
+// Values of the "reason" field in the data of an EventForgotten event.
+const (
+	ForgetSetDefault = "setdefault" // the controller sent setdefault
+	ForgetHTTP400    = "http-400"   // the controller refuses the key, the setdefault reply was missed
+)
+
+// maxErrorBody bounds the part of an error reply that goes into errors and events.
+const maxErrorBody = 256
 
 // State is the adoption state of the inform session.
 type State int
@@ -77,8 +92,11 @@ type Options struct {
 
 	HTTPClient *http.Client // default: a client with DefaultTimeout
 	Interval   time.Duration
-	Now        func() time.Time
-	Logger     *slog.Logger
+	// ForgetAfter is the number of HTTP 400 replies in a row after which an adopted
+	// session goes back to pending adoption. Default DefaultForgetAfter.
+	ForgetAfter int
+	Now         func() time.Time
+	Logger      *slog.Logger
 }
 
 // Runner drives one inform session: it sends informs and applies the replies.
@@ -97,6 +115,8 @@ type Runner struct {
 	lastInform time.Time
 	lastErr    string
 	failStreak int
+
+	rejects int // HTTP 400 replies in a row that can mean a forget; only informOnce uses it
 }
 
 // NewRunner creates the session and the runner. Call Run to start informing.
@@ -109,6 +129,9 @@ func NewRunner(o Options) *Runner {
 	}
 	if o.Interval <= 0 {
 		o.Interval = DefaultInterval
+	}
+	if o.ForgetAfter <= 0 {
+		o.ForgetAfter = DefaultForgetAfter
 	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
@@ -270,15 +293,18 @@ func (r *Runner) informOnce(ctx context.Context) {
 	if r.paused.Load() {
 		return
 	}
+	// Only an unbroken row of 400 replies counts, so every other way out of here leaves 0.
+	rejects := r.rejects
+	r.rejects = 0
 	now := r.o.Now()
 	enc, err := r.sess.EncodeInform(now)
-	url, key := r.sess.InformURL(), r.sess.AuthKey()
+	informURL, key := r.sess.InformURL(), r.sess.AuthKey()
 	wasAdopted := r.sess.Adopted()
 	if err != nil {
 		r.fail(fmt.Errorf("encode inform: %w", err))
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(enc))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, informURL, bytes.NewReader(enc))
 	if err != nil {
 		r.fail(fmt.Errorf("build request: %w", err))
 		return
@@ -288,7 +314,7 @@ func (r *Runner) informOnce(ctx context.Context) {
 	resp, err := r.o.HTTPClient.Do(req)
 	if err != nil {
 		if ctx.Err() == nil {
-			r.fail(fmt.Errorf("POST %s: %w", url, err))
+			r.fail(fmt.Errorf("POST %s: %w", informURL, err))
 		}
 		return
 	}
@@ -304,7 +330,22 @@ func (r *Runner) informOnce(ctx context.Context) {
 		r.good(now, false)
 		return
 	case resp.StatusCode != http.StatusOK:
-		r.fail(fmt.Errorf("controller answered %s", resp.Status))
+		text := errorBody(body)
+		if text == "" {
+			r.fail(fmt.Errorf("controller answered %s", resp.Status))
+		} else {
+			r.fail(fmt.Errorf("controller answered %s: %q", resp.Status, text))
+		}
+		// The 400 after a forget has no body. A body names another cause, for example "invalid inform_ip".
+		// A hostname in the inform URL also gives a 400 without a body, so it never counts as a forget.
+		if resp.StatusCode == http.StatusBadRequest && text == "" &&
+			wasAdopted && key != inform.DefaultKey && ipHost(informURL) {
+			r.rejects = rejects + 1
+			if r.rejects >= r.o.ForgetAfter {
+				r.rejects = 0
+				r.forget()
+			}
+		}
 		return
 	}
 	r.good(now, true)
@@ -319,7 +360,32 @@ func (r *Runner) informOnce(ctx context.Context) {
 		r.fail(fmt.Errorf("decode reply: %w", err))
 		return
 	}
-	r.handle(r.sess.Apply(r.o.Now(), pkt.Payload))
+	r.handle(r.sess.Apply(r.o.Now(), pkt.Payload), ForgetSetDefault)
+}
+
+// forget resets the session as if the controller had sent setdefault. The controller sends
+// that only once, then it answers 400 to every inform with the forgotten key.
+func (r *Runner) forget() {
+	r.log.Warn("the controller refuses the inform key, going back to pending adoption", "replies", r.o.ForgetAfter)
+	r.handle(r.sess.Apply(r.o.Now(), []byte(`{"_type":"setdefault"}`)), ForgetHTTP400)
+}
+
+// ipHost reports whether the host of an inform URL is an IP literal.
+func ipHost(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	_, err = netip.ParseAddr(u.Hostname())
+	return err == nil
+}
+
+// errorBody returns the start of an error reply as text.
+func errorBody(body []byte) string {
+	if len(body) > maxErrorBody {
+		body = body[:maxErrorBody]
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(string(body), "?"))
 }
 
 // good records a finished round trip. ok is false for a 404.
@@ -335,7 +401,8 @@ func (r *Runner) good(at time.Time, ok bool) {
 	}
 }
 
-func (r *Runner) handle(effects []inform.Effect) {
+// handle acts on the effects of a reply. forgetReason says why a factory reset among them happened.
+func (r *Runner) handle(effects []inform.Effect, forgetReason string) {
 	kick := false
 	for _, e := range effects {
 		switch e.Kind {
@@ -345,7 +412,7 @@ func (r *Runner) handle(effects []inform.Effect) {
 			kick = true
 		case inform.EffectFactoryReset:
 			r.setState(StateDefault)
-			r.event(EventForgotten, "forgotten by the controller, back to pending adoption", nil)
+			r.event(EventForgotten, "forgotten by the controller, back to pending adoption", map[string]any{"reason": forgetReason})
 			kick = true
 		case inform.EffectRebooted:
 			r.event(EventCmdReboot, "reboot requested by the controller (emulated, the device is not restarted)", nil)
