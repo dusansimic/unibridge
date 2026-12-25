@@ -4,7 +4,8 @@ name: release
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    # Only vX.Y.Z and vX.Y.Z-<prerelease>: a mistyped tag must not publish or move :stable.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
 
 permissions:
   contents: read
@@ -21,37 +22,25 @@ jobs:
     permissions:
       contents: read
 
-  binaries:
+  web:
     needs: ci
     if: ${{ github.ref_type == 'tag' }}
     runs-on: ubuntu-24.04
+    # npm packages run here, so this job has no write permission.
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-    env:
-      UB_VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: mise run web:install
-        if: ${{ hashFiles('web/package.json') != '' }}
       - run: mise run web:build
-        if: ${{ hashFiles('web/package.json') != '' }}
-      - run: mise run build:all
-      - name: Package archives and checksums
-        run: scripts/package-release.sh "${GITHUB_REF_NAME#v}"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/release/*.tar.gz
-            dist/release/checksums.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-files
-          path: dist/release/*
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
           retention-days: 7
 
   image:
@@ -68,7 +57,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -76,42 +64,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A tag gives :<version>, and also :stable if it has no "-". The main branch gives :latest.
       - name: Image tags
         id: meta
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          set -euo pipefail
-          tags=()
-          if [ "$REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
-            tags+=("$IMAGE:$version")
-            case "$version" in
-              *-*) ;;  # prerelease: no stable
-              *)
-                newest="$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -n1)"
-                if [ "$newest" = "$GITHUB_REF_NAME" ]; then
-                  tags+=("$IMAGE:stable")
-                else
-                  echo "::notice::$GITHUB_REF_NAME is not the newest release ($newest); stable not moved"
-                fi
-                ;;
-            esac
-          else
-            version=dev
-            tags+=("$IMAGE:latest")
-          fi
-          {
-            echo "version=$version"
-            echo "commit=${GITHUB_SHA::7}"
-            echo "tags<<EOT"
-            printf '%s\n' "${tags[@]}"
-            echo "EOT"
-          } >> "$GITHUB_OUTPUT"
-          {
-            echo "### Image tags"
-            printf -- '- `%s`\n' "${tags[@]}"
-          } >> "$GITHUB_STEP_SUMMARY"
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=stable,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+      # Expressions cannot cut a string. The version output of this step is the 7-character commit.
+      - name: Short commit
+        id: commit
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          tags: type=sha,prefix=
       # The Go stage cross-compiles on the runner and the final stage has no RUN step: no emulation needed.
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -123,8 +92,8 @@ jobs:
           provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           build-args: |
-            VERSION=${{ steps.meta.outputs.version }}
-            COMMIT=${{ steps.meta.outputs.commit }}
+            VERSION=${{ github.ref_type == 'tag' && steps.meta.outputs.version || 'dev' }}
+            COMMIT=${{ steps.commit.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -134,26 +103,41 @@ jobs:
           push-to-registry: true
 
   release:
-    needs: [binaries, image]
+    needs: [ci, web, image]
     if: ${{ github.ref_type == 'tag' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+    env:
+      MISE_EXEC_AUTO_INSTALL: "false"
     steps:
+      # GoReleaser needs all tags and the full history for the release notes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: go goreleaser # no npm packages in a job with write permission
+      # Git ignores these files, so the tree stays clean for GoReleaser.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-files
-          path: release
-      - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          name: web-dist
+          path: internal/admin/webdist/dist
+      # Without this, the notes of a stable release start at the last alpha.
+      - name: Start stable notes at the previous stable release
+        if: ${{ !contains(github.ref_name, '-') }}
         run: |
-          scripts/release-notes.sh "$TAG" > notes.md
-          prerelease=()
-          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md "${prerelease[@]}"
+          prev="$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' HEAD^ 2>/dev/null \
+            || git rev-list --max-parents=0 HEAD)"
+          echo "GORELEASER_PREVIOUS_TAG=$prev" >> "$GITHUB_ENV"
+      - run: mise exec -- goreleaser release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A commit can have an alpha tag and a stable tag. Release the tag that started this run.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
