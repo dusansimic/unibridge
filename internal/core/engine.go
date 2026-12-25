@@ -77,6 +77,7 @@ type Engine struct {
 	wg       sync.WaitGroup
 	mu       sync.Mutex
 	cancel   context.CancelFunc
+	closed   bool // no goroutine may start any more
 	shutOnce sync.Once
 }
 
@@ -144,21 +145,26 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 }
 
 // Run opens the targets and runs all units until ctx ends. It blocks, then shuts down.
+// After Close it does nothing.
 func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
-	e.mu.Lock()
-	e.cancel = cancel
-	e.mu.Unlock()
 	defer cancel()
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return nil
+	}
+	e.cancel = cancel
+	// Count all goroutines before a concurrent Close can start to wait for them.
+	e.wg.Add(len(e.targets) + 1)
+	e.mu.Unlock()
 
 	for _, t := range e.targets {
-		e.wg.Add(1)
 		go func() {
 			defer e.wg.Done()
 			t.run(ctx)
 		}()
 	}
-	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
 		e.retentionLoop(ctx)
@@ -170,14 +176,8 @@ func (e *Engine) Run(ctx context.Context) error {
 }
 
 // Close stops all goroutines, closes the targets and ends the event subscriptions.
-// It is safe to call more than once, and without Run.
+// It is safe to call more than once, without Run, and while Run starts.
 func (e *Engine) Close() error {
-	e.mu.Lock()
-	cancel := e.cancel
-	e.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
 	e.shutdown()
 	return nil
 }
@@ -185,6 +185,7 @@ func (e *Engine) Close() error {
 func (e *Engine) shutdown() {
 	e.shutOnce.Do(func() {
 		e.mu.Lock()
+		e.closed = true
 		cancel := e.cancel
 		e.mu.Unlock()
 		if cancel != nil {
