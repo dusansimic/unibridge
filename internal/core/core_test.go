@@ -347,9 +347,8 @@ func TestUnhealthyPausesInformAndRecovers(t *testing.T) {
 	_ = os.Remove(fail)
 	waitFor(t, "healthy again", func() bool { return h.unit().Health == core.HealthHealthy })
 	waitFor(t, "informing again", func() bool { return h.ctl.Count() > n })
-	if h.count(core.EventHealth) < 3 {
-		t.Fatalf("want healthy, unhealthy, healthy events: %v", h.kinds())
-	}
+	// The engine changes the state before it sends the event.
+	waitFor(t, "healthy, unhealthy and healthy events", func() bool { return h.count(core.EventHealth) >= 3 })
 }
 
 func TestFirstPushHeldThenApproved(t *testing.T) { inBothModes(t, testFirstPushHeldThenApproved) }
