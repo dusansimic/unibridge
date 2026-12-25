@@ -263,10 +263,11 @@ func (u *unitRT) loadMgmtVLAN(ctx context.Context, sys driver.SystemFacet) error
 	uc := *u.uc.Load()
 	uc.MgmtVLAN = 0
 	var err error
-	if sys == nil {
-		// Without a system facet the management VLAN is not a setting: it is always the default.
+	switch {
+	case sys == nil && !uc.Caps.GetMgmtVlan():
+		// The driver declares that the device has no management VLAN setting: it is always the default.
 		uc.MgmtVLAN = 1
-	} else {
+	case sys != nil:
 		rctx, cancel := context.WithTimeout(ctx, u.e.tun.collectTimeout)
 		defer cancel()
 		var cur *modelv1.SystemConfig

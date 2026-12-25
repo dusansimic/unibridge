@@ -22,7 +22,16 @@ import (
 // device is a sim switch that keeps its state when the engine restarts, as a real switch does.
 type device struct {
 	*sim.Sim
-	readErr atomic.Pointer[error] // what CurrentSystem returns instead of the settings
+	readErr   atomic.Pointer[error] // what CurrentSystem returns instead of the settings
+	noMgmtCap atomic.Bool           // report no mgmt_vlan capability
+}
+
+func (d *device) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInfo, error) {
+	info, err := d.Sim.SwitchInfo(ctx, unit)
+	if err == nil && d.noMgmtCap.Load() {
+		info.Caps.MgmtVlan = false
+	}
+	return info, err
 }
 
 func (d *device) CurrentSystem(ctx context.Context, unit int32) (*modelv1.SystemConfig, error) {
@@ -34,12 +43,19 @@ func (d *device) CurrentSystem(ctx context.Context, unit int32) (*modelv1.System
 
 func (d *device) failRead(err error) { d.readErr.Store(&err) }
 
-// simDevice is the device that the driver "simdevice" opens.
-var simDevice atomic.Pointer[device]
+// simDevice is the device that the driver "simdevice" opens, with or without its system facet.
+var (
+	simDevice     atomic.Pointer[device]
+	driverNoFacet atomic.Bool
+)
 
 func init() {
 	driver.Register("simdevice", "sim device that outlives the engine", func(context.Context, driver.TargetConfig) (driver.Target, error) {
-		return simDevice.Load(), nil
+		d := simDevice.Load()
+		if driverNoFacet.Load() {
+			return noSystem{Target: d, SwitchFacet: d}, nil
+		}
+		return d, nil
 	})
 }
 
@@ -136,6 +152,22 @@ func TestRestartKeepsMgmtVLAN(t *testing.T) {
 	if n := len(h.plans(store.PlanHeld)); n != 0 {
 		t.Fatalf("v3 must not be held: %d held plans", n)
 	}
+}
+
+// A target that has a management VLAN but no facet to read it: the gate must not assume VLAN 1.
+func TestMissingSystemFacetHoldsVLANChanges(t *testing.T) {
+	h, d := startDevice(t, "20", nil)
+	driverNoFacet.Store(true)
+	t.Cleanup(func() { driverNoFacet.Store(false) })
+	h = h.restart()
+	h.ctl.push("v2", mgmtCfg(t, "20", addVLAN20...))
+	h.wantHeld("v2", "mgmt-path")
+
+	// A driver that declares no management VLAN setting (as tplink-ess) keeps VLAN 1.
+	d.noMgmtCap.Store(true)
+	h = h.restart()
+	h.ctl.push("v3", mgmtCfg(t, "1", addVLAN10...))
+	h.wantApplied("v3")
 }
 
 // Someone can change the switch while unibridge runs. The gate uses the value of the device.

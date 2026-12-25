@@ -60,7 +60,8 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
 
 - When the read fails, unibridge does not plan the push. It tries again later.
 - When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change.
-- A target without a system facet has no management VLAN setting. The rule uses VLAN 1 for it.
+- A target without a system facet and without the `mgmt_vlan` capability (for example `tplink-ess`) has no management
+  VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
 
 A change to a protected port is refused and reported in `commit_errors`. Unsupported keys are refused and
 saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.

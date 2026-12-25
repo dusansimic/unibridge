@@ -56,8 +56,9 @@ Rules:
   last value that unibridge applied. Return 0 if the driver does not know it, never a guess. If the driver cannot read
   the settings, return an error that matches `errors.ErrUnsupported`. In both cases core holds each PVID and membership
   change for approval. After any other error core does not plan the push and tries again later.
-- For a target without `SystemFacet`, core uses VLAN 1 as the management VLAN. If the device can use another VLAN,
-  implement the facet so that core can read it.
+- No `SystemFacet` and `mgmt_vlan: false` in `Capabilities` together tell core that the management VLAN is always
+  VLAN 1. If the device can use another management VLAN, implement `CurrentSystem`, also when the driver can only
+  answer `errors.ErrUnsupported`.
 - All device indices are **device** port numbers. Core maps UniFi port numbers.
 - `Health` must prove that the device answers and the credentials work. Keep it cheap.
 - Every method takes a `context.Context`. Respect its deadline: core polls on a timer.
