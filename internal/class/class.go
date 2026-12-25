@@ -21,7 +21,7 @@ type UnitContext struct {
 	Model    string
 	PortMap  PortMap
 	Caps     *modelv1.Capabilities
-	MgmtVLAN int32
+	MgmtVLAN int32 // read from the device; 0 when it is not known
 }
 
 // CommitError is a rejected key with a reason, reported in the inform payload.

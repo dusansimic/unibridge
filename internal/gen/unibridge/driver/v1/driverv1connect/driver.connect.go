@@ -54,6 +54,9 @@ const (
 	// SwitchServiceApplyPortsProcedure is the fully-qualified name of the SwitchService's ApplyPorts
 	// RPC.
 	SwitchServiceApplyPortsProcedure = "/unibridge.driver.v1.SwitchService/ApplyPorts"
+	// SystemServiceCurrentSystemProcedure is the fully-qualified name of the SystemService's
+	// CurrentSystem RPC.
+	SystemServiceCurrentSystemProcedure = "/unibridge.driver.v1.SystemService/CurrentSystem"
 	// SystemServicePlanSystemProcedure is the fully-qualified name of the SystemService's PlanSystem
 	// RPC.
 	SystemServicePlanSystemProcedure = "/unibridge.driver.v1.SystemService/PlanSystem"
@@ -308,6 +311,8 @@ func (UnimplementedSwitchServiceHandler) ApplyPorts(context.Context, *connect.Re
 
 // SystemServiceClient is a client for the unibridge.driver.v1.SystemService service.
 type SystemServiceClient interface {
+	// CurrentSystem reads the system settings from the device. It never writes.
+	CurrentSystem(context.Context, *connect.Request[v1.CurrentSystemRequest]) (*connect.Response[v1.CurrentSystemResponse], error)
 	PlanSystem(context.Context, *connect.Request[v1.PlanSystemRequest]) (*connect.Response[v1.PlanSystemResponse], error)
 	ApplySystem(context.Context, *connect.Request[v1.ApplySystemRequest]) (*connect.Response[v1.ApplySystemResponse], error)
 }
@@ -323,6 +328,12 @@ func NewSystemServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 	baseURL = strings.TrimRight(baseURL, "/")
 	systemServiceMethods := v1.File_unibridge_driver_v1_driver_proto.Services().ByName("SystemService").Methods()
 	return &systemServiceClient{
+		currentSystem: connect.NewClient[v1.CurrentSystemRequest, v1.CurrentSystemResponse](
+			httpClient,
+			baseURL+SystemServiceCurrentSystemProcedure,
+			connect.WithSchema(systemServiceMethods.ByName("CurrentSystem")),
+			connect.WithClientOptions(opts...),
+		),
 		planSystem: connect.NewClient[v1.PlanSystemRequest, v1.PlanSystemResponse](
 			httpClient,
 			baseURL+SystemServicePlanSystemProcedure,
@@ -340,8 +351,14 @@ func NewSystemServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // systemServiceClient implements SystemServiceClient.
 type systemServiceClient struct {
-	planSystem  *connect.Client[v1.PlanSystemRequest, v1.PlanSystemResponse]
-	applySystem *connect.Client[v1.ApplySystemRequest, v1.ApplySystemResponse]
+	currentSystem *connect.Client[v1.CurrentSystemRequest, v1.CurrentSystemResponse]
+	planSystem    *connect.Client[v1.PlanSystemRequest, v1.PlanSystemResponse]
+	applySystem   *connect.Client[v1.ApplySystemRequest, v1.ApplySystemResponse]
+}
+
+// CurrentSystem calls unibridge.driver.v1.SystemService.CurrentSystem.
+func (c *systemServiceClient) CurrentSystem(ctx context.Context, req *connect.Request[v1.CurrentSystemRequest]) (*connect.Response[v1.CurrentSystemResponse], error) {
+	return c.currentSystem.CallUnary(ctx, req)
 }
 
 // PlanSystem calls unibridge.driver.v1.SystemService.PlanSystem.
@@ -356,6 +373,8 @@ func (c *systemServiceClient) ApplySystem(ctx context.Context, req *connect.Requ
 
 // SystemServiceHandler is an implementation of the unibridge.driver.v1.SystemService service.
 type SystemServiceHandler interface {
+	// CurrentSystem reads the system settings from the device. It never writes.
+	CurrentSystem(context.Context, *connect.Request[v1.CurrentSystemRequest]) (*connect.Response[v1.CurrentSystemResponse], error)
 	PlanSystem(context.Context, *connect.Request[v1.PlanSystemRequest]) (*connect.Response[v1.PlanSystemResponse], error)
 	ApplySystem(context.Context, *connect.Request[v1.ApplySystemRequest]) (*connect.Response[v1.ApplySystemResponse], error)
 }
@@ -367,6 +386,12 @@ type SystemServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewSystemServiceHandler(svc SystemServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	systemServiceMethods := v1.File_unibridge_driver_v1_driver_proto.Services().ByName("SystemService").Methods()
+	systemServiceCurrentSystemHandler := connect.NewUnaryHandler(
+		SystemServiceCurrentSystemProcedure,
+		svc.CurrentSystem,
+		connect.WithSchema(systemServiceMethods.ByName("CurrentSystem")),
+		connect.WithHandlerOptions(opts...),
+	)
 	systemServicePlanSystemHandler := connect.NewUnaryHandler(
 		SystemServicePlanSystemProcedure,
 		svc.PlanSystem,
@@ -381,6 +406,8 @@ func NewSystemServiceHandler(svc SystemServiceHandler, opts ...connect.HandlerOp
 	)
 	return "/unibridge.driver.v1.SystemService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case SystemServiceCurrentSystemProcedure:
+			systemServiceCurrentSystemHandler.ServeHTTP(w, r)
 		case SystemServicePlanSystemProcedure:
 			systemServicePlanSystemHandler.ServeHTTP(w, r)
 		case SystemServiceApplySystemProcedure:
@@ -393,6 +420,10 @@ func NewSystemServiceHandler(svc SystemServiceHandler, opts ...connect.HandlerOp
 
 // UnimplementedSystemServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSystemServiceHandler struct{}
+
+func (UnimplementedSystemServiceHandler) CurrentSystem(context.Context, *connect.Request[v1.CurrentSystemRequest]) (*connect.Response[v1.CurrentSystemResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.driver.v1.SystemService.CurrentSystem is not implemented"))
+}
 
 func (UnimplementedSystemServiceHandler) PlanSystem(context.Context, *connect.Request[v1.PlanSystemRequest]) (*connect.Response[v1.PlanSystemResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.driver.v1.SystemService.PlanSystem is not implemented"))

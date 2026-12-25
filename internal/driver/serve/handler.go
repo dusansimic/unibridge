@@ -133,6 +133,18 @@ func (s *server) ApplyPorts(ctx context.Context, req *connect.Request[driverv1.A
 	return connect.NewResponse(&driverv1.ApplyPortsResponse{Result: res}), nil
 }
 
+func (s *server) CurrentSystem(ctx context.Context, req *connect.Request[driverv1.CurrentSystemRequest]) (*connect.Response[driverv1.CurrentSystemResponse], error) {
+	f, err := s.sys("CurrentSystem")
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := f.CurrentSystem(ctx, req.Msg.GetUnit())
+	if err != nil {
+		return nil, toConnectErr(ctx, err)
+	}
+	return connect.NewResponse(&driverv1.CurrentSystemResponse{Config: cfg}), nil
+}
+
 func (s *server) PlanSystem(ctx context.Context, req *connect.Request[driverv1.PlanSystemRequest]) (*connect.Response[driverv1.PlanSystemResponse], error) {
 	f, err := s.sys("PlanSystem")
 	if err != nil {
@@ -165,7 +177,7 @@ func (s *server) ApplySystem(ctx context.Context, req *connect.Request[driverv1.
 	return connect.NewResponse(&driverv1.ApplySystemResponse{Result: res}), nil
 }
 
-// toConnectErr keeps connect errors and maps context errors to their codes.
+// toConnectErr keeps connect errors and maps context errors and errors.ErrUnsupported to their codes.
 // Every other error becomes CodeInternal with the original message.
 func toConnectErr(ctx context.Context, err error) error {
 	var ce *connect.Error
@@ -176,6 +188,8 @@ func toConnectErr(ctx context.Context, err error) error {
 		return connect.NewError(connect.CodeDeadlineExceeded, err)
 	case errors.Is(err, context.Canceled), ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled):
 		return connect.NewError(connect.CodeCanceled, err)
+	case errors.Is(err, errors.ErrUnsupported):
+		return connect.NewError(connect.CodeUnimplemented, err)
 	default:
 		return connect.NewError(connect.CodeInternal, err)
 	}

@@ -448,6 +448,14 @@ func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) erro
 	return nil
 }
 
+// CurrentSystem implements driver.SystemFacet.
+func (s *Sim) CurrentSystem(context.Context, int32) (*modelv1.SystemConfig, error) {
+	if s.failing(false) {
+		return nil, ErrFailed
+	}
+	return s.SystemConfig(), nil
+}
+
 // PlanSystem implements driver.SystemFacet. It does not write.
 func (s *Sim) PlanSystem(_ context.Context, _ int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
 	if desired == nil {

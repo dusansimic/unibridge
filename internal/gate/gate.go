@@ -51,7 +51,9 @@ type Input struct {
 	Switch    *modelv1.SwitchPlan
 	System    *modelv1.SystemPlan
 	FirstPush bool
-	MgmtVLAN  int32
+	// MgmtVLAN is the VLAN that carries the management traffic now. 0 means unknown: then
+	// every PVID and membership change counts as a change of the management path.
+	MgmtVLAN int32
 }
 
 // Decision is the gate result.
@@ -102,18 +104,19 @@ func wideChange(cfg Config, changes []*modelv1.Change) bool {
 }
 
 // mgmtPath is true when a change moves the management VLAN, or changes how
-// any port carries it (PVID or membership).
+// any port carries it (PVID or membership). With an unknown management VLAN
+// (0) every PVID or membership change can cut the path, so each one counts.
 func mgmtPath(mgmt int32, changes []*modelv1.Change) bool {
 	for _, ch := range changes {
 		switch ch.GetKind() {
 		case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN:
 			return true
 		case modelv1.ChangeKind_CHANGE_KIND_PORT_PVID:
-			if mgmt != 0 && (ch.GetVlan() == mgmt || ch.GetOldValue() == strconv.Itoa(int(mgmt)) || ch.GetNewValue() == strconv.Itoa(int(mgmt))) {
+			if mgmt == 0 || ch.GetVlan() == mgmt || ch.GetOldValue() == strconv.Itoa(int(mgmt)) || ch.GetNewValue() == strconv.Itoa(int(mgmt)) {
 				return true
 			}
 		case modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP:
-			if mgmt != 0 && (ch.GetVlan() == mgmt || diff.ParseMembership(ch.GetOldValue(), mgmt) != diff.ParseMembership(ch.GetNewValue(), mgmt)) {
+			if mgmt == 0 || ch.GetVlan() == mgmt || diff.ParseMembership(ch.GetOldValue(), mgmt) != diff.ParseMembership(ch.GetNewValue(), mgmt) {
 				return true
 			}
 		default:

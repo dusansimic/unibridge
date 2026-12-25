@@ -41,6 +41,11 @@ type SwitchFacet interface {
 
 // SystemFacet is implemented by targets that support system settings.
 type SystemFacet interface {
+	// CurrentSystem reads the system settings from the device. The safety gate needs MgmtVlan:
+	// set it to the VLAN that carries the management traffic, or to 0 when it is not known.
+	// The error matches errors.ErrUnsupported when the driver cannot read the settings.
+	// In both cases the gate holds every PVID and membership change.
+	CurrentSystem(ctx context.Context, unit int32) (*modelv1.SystemConfig, error)
 	PlanSystem(ctx context.Context, unit int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error)
 	ApplySystem(ctx context.Context, unit int32, plan *modelv1.SystemPlan) (*modelv1.ApplyResult, error)
 }

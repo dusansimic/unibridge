@@ -55,6 +55,13 @@ The uplink port is always protected: unibridge adds it to `ports.protected` when
 `protected` defaults to `[uplink]`. A target without a system facet (for example `tplink-ess`) accepts the NTP,
 timezone and syslog keys as no-ops. It refuses only a management VLAN other than 1 or the current one.
 
+The device is the source of truth for the management VLAN of the `mgmt-path` rule. unibridge reads it with
+`CurrentSystem` when the unit starts, before each plan and after each apply:
+
+- When the read fails, unibridge does not plan the push. It tries again later.
+- When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change.
+- A target without a system facet has no management VLAN setting. The rule uses VLAN 1 for it.
+
 A change to a protected port is refused and reported in `commit_errors`. Unsupported keys are refused and
 saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
 Rules in `gate.auto_approve` are skipped (except `vlan-mode`).

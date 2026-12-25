@@ -228,6 +228,9 @@ func TestApplySystem(t *testing.T) {
 	if sc := s.SystemConfig(); sc.MgmtVlan != 10 || sc.Timezone != "UTC" {
 		t.Fatalf("bad system %v", sc)
 	}
+	if sc, err := s.CurrentSystem(context.Background(), 1); err != nil || !proto.Equal(sc, s.SystemConfig()) {
+		t.Fatalf("CurrentSystem: %v %v", sc, err)
+	}
 }
 
 func TestPlanDoesNotWrite(t *testing.T) {

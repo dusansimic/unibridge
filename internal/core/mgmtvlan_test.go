@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package core_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dusansimic/unibridge/internal/core"
+	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/driver/sim"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/store"
+)
+
+// device is a sim switch that keeps its state when the engine restarts, as a real switch does.
+type device struct {
+	*sim.Sim
+	readErr atomic.Pointer[error] // what CurrentSystem returns instead of the settings
+}
+
+func (d *device) CurrentSystem(ctx context.Context, unit int32) (*modelv1.SystemConfig, error) {
+	if err := d.readErr.Load(); err != nil {
+		return nil, *err
+	}
+	return d.Sim.CurrentSystem(ctx, unit)
+}
+
+func (d *device) failRead(err error) { d.readErr.Store(&err) }
+
+// simDevice is the device that the driver "simdevice" opens.
+var simDevice atomic.Pointer[device]
+
+func init() {
+	driver.Register("simdevice", "sim device that outlives the engine", func(context.Context, driver.TargetConfig) (driver.Target, error) {
+		return simDevice.Load(), nil
+	})
+}
+
+// startDevice runs an engine with a new device and applies the demo config with the given
+// management VLAN as the first push "v1".
+func startDevice(t *testing.T, mgmtVLAN string, readErr error) (*harness, *device) {
+	t.Helper()
+	h := &harness{t: t, ctl: newPushController(t), dir: t.TempDir()}
+	h.cfg = testConfig(t, h.ctl.URL(), filepath.Join(h.dir, "fail"))
+	h.cfg.Targets[0].Driver = "simdevice"
+	s, err := sim.New(driver.TargetConfig{
+		Name: "lab", ProtectedPorts: []int32{1}, Options: map[string]string{"seed": "1", "link_flap": "0"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &device{Sim: s}
+	if readErr != nil {
+		d.failRead(readErr)
+	}
+	simDevice.Store(d)
+	if h.st, err = store.OpenSQLite(t.Context(), filepath.Join(h.dir, "u.db")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.st.Close() })
+	h.opts = []core.Option{core.WithInformInterval(15 * time.Millisecond), core.WithRetryDelay(50 * time.Millisecond)}
+	h.launch()
+	h.waitConnected()
+
+	h.ctl.push("v1", mgmtCfg(t, mgmtVLAN))
+	waitFor(t, "first push held", func() bool { return h.unit().HeldPlanID != 0 })
+	if err := h.e.ApprovePlan(t.Context(), h.unit().HeldPlanID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "v1 reported", func() bool { return h.ctl.reported() == "v1" })
+	return h, d
+}
+
+// restart stops the engine and starts a new one with the same database and device.
+func (h *harness) restart() *harness {
+	h.t.Helper()
+	h.shutdown()
+	h2 := &harness{t: h.t, ctl: h.ctl, dir: h.dir, cfg: h.cfg, st: h.st, opts: h.opts}
+	h2.launch()
+	h2.waitConnected()
+	return h2
+}
+
+// wantHeld waits for the held plan of a push and checks the gate reasons.
+func (h *harness) wantHeld(ver string, reasons ...string) {
+	h.t.Helper()
+	waitFor(h.t, ver+" decided", func() bool { return h.unit().HeldPlanID != 0 || h.ctl.reported() == ver })
+	held := h.plans(store.PlanHeld)
+	if len(held) != 1 || held[0].CfgVersion != ver || !slices.Equal(held[0].GateReasons, reasons) {
+		h.t.Fatalf("push %s: want a held plan with reasons %v, got %+v", ver, reasons, held)
+	}
+}
+
+// wantApplied waits until a push is applied without a hold.
+func (h *harness) wantApplied(ver string) {
+	h.t.Helper()
+	waitFor(h.t, ver+" decided", func() bool { return h.unit().HeldPlanID != 0 || h.ctl.reported() == ver })
+	if held := h.plans(store.PlanHeld); len(held) != 0 {
+		h.t.Fatalf("push %s must not be held: %+v", ver, held)
+	}
+}
+
+// mgmtCfg is the demo config with another management VLAN and replaced lines (old, new, ...).
+func mgmtCfg(t *testing.T, mgmtVLAN string, oldnew ...string) string {
+	t.Helper()
+	r := append([]string{"switch.managementvlan=1\n", "switch.managementvlan=" + mgmtVLAN + "\n"}, oldnew...)
+	return strings.NewReplacer(r...).Replace(demoCfg(t))
+}
+
+// Port 4 is an untagged port of VLAN 1. These changes add one tagged VLAN to it.
+var (
+	addVLAN10 = []string{"switch.vlan.2.port.4.mode=exclude", "switch.vlan.2.port.4.mode=tagged"}
+	addVLAN20 = []string{"switch.vlan.3.port.4.mode=exclude", "switch.vlan.3.port.4.mode=tagged"}
+	disable4  = []string{"switch.port.4.status=enabled", "switch.port.4.status=disabled"}
+)
+
+func TestRestartKeepsMgmtVLAN(t *testing.T) {
+	h, d := startDevice(t, "20", nil)
+	if v := d.SystemConfig().GetMgmtVlan(); v != 20 {
+		t.Fatalf("management VLAN on the device: %d", v)
+	}
+	h = h.restart()
+	// This must be the first push after the restart: an applied push could set the value again.
+	h.ctl.push("v2", mgmtCfg(t, "20", addVLAN20...))
+	h.wantHeld("v2", "mgmt-path")
+	// A VLAN that is not the management VLAN stays a small change.
+	h.ctl.push("v3", mgmtCfg(t, "20", addVLAN10...))
+	waitFor(t, "v3 reported", func() bool { return h.ctl.reported() == "v3" })
+	if n := len(h.plans(store.PlanHeld)); n != 0 {
+		t.Fatalf("v3 must not be held: %d held plans", n)
+	}
+}
+
+// Someone can change the switch while unibridge runs. The gate uses the value of the device.
+func TestMgmtVLANChangedOnTheDevice(t *testing.T) {
+	h, d := startDevice(t, "1", nil)
+	p, err := d.PlanSystem(t.Context(), 1, &modelv1.SystemConfig{MgmtVlan: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ApplySystem(t.Context(), 1, p); err != nil {
+		t.Fatal(err)
+	}
+	// The push has no management VLAN, so only the membership change can hold it.
+	h.ctl.push("v2", strings.Replace(mgmtCfg(t, "1", addVLAN20...), "switch.managementvlan=1\n", "", 1))
+	h.wantHeld("v2", "mgmt-path")
+}
+
+// A driver without the read must not make the gate assume VLAN 1.
+func TestUnsupportedMgmtVLANReadHoldsVLANChanges(t *testing.T) {
+	h, _ := startDevice(t, "20", errors.ErrUnsupported)
+	h.ctl.push("v2", mgmtCfg(t, "20", disable4...))
+	h.wantApplied("v2")
+	h.ctl.push("v3", mgmtCfg(t, "20", append(slices.Clone(disable4), addVLAN10...)...))
+	h.wantHeld("v3", "mgmt-path")
+}
+
+// A failed read stops the plan, also right after a restart. The push is tried again later.
+func TestFailedMgmtVLANReadRetriesThePush(t *testing.T) {
+	h, d := startDevice(t, "20", nil)
+	applies := d.Applies()
+	d.failRead(errors.New("device is busy"))
+	h = h.restart()
+	h.ctl.push("v2", mgmtCfg(t, "20", addVLAN20...))
+	waitFor(t, "two failed attempts", func() bool { return h.count(core.EventError) >= 2 })
+	if h.ctl.reported() != "v1" || h.unit().HeldPlanID != 0 || d.Applies() != applies {
+		t.Fatalf("the push must wait: reported %v, applies %d", h.ctl.reported(), d.Applies())
+	}
+	d.readErr.Store(nil)
+	h.wantHeld("v2", "mgmt-path")
+}
