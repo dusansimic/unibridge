@@ -133,7 +133,11 @@ jobs:
         run: mise run e2e
       - name: Collect VM logs
         if: ${{ always() }}
-        run: deploy/vm/create-vm.sh logs "$E2E_LOGS/vm" || true
+        run: |
+          raw="$RUNNER_TEMP/vm-logs" # not in the artifact directory until the secrets are masked
+          deploy/vm/create-vm.sh logs "$raw" || true
+          scripts/redact-logs.sh "$raw"
+          if [ -d "$raw" ]; then mkdir -p "$E2E_LOGS/vm" && cp -r "$raw/." "$E2E_LOGS/vm/"; fi
       - name: Destroy the VM
         if: ${{ always() }}
         run: |
