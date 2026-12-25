@@ -115,6 +115,7 @@ type Runner struct {
 	lastInform time.Time
 	lastErr    string
 	failStreak int
+	lastReply  string // the last error reply that has an event in this fail streak
 
 	rejects int // HTTP 400 replies in a row that can mean a forget; only informOnce uses it
 }
@@ -277,14 +278,24 @@ func (r *Runner) event(kind, msg string, data map[string]any) {
 	}
 }
 
-func (r *Runner) fail(err error) {
+// fail records a failed round trip. Only the first one of a streak writes an event.
+func (r *Runner) fail(err error) { r.failed(err, false) }
+
+// failReply is fail for an error reply of the controller. A reply that differs from the last
+// one also writes an event, so an earlier failure does not hide its text.
+func (r *Runner) failReply(err error) { r.failed(err, true) }
+
+func (r *Runner) failed(err error, reply bool) {
 	r.mu.Lock()
 	r.failStreak++
-	first := r.failStreak == 1
+	report := r.failStreak == 1
 	r.lastErr = err.Error()
+	if reply && r.lastReply != r.lastErr {
+		r.lastReply, report = r.lastErr, true
+	}
 	r.mu.Unlock()
 	r.log.Warn("inform failed", "error", err)
-	if first {
+	if report {
 		r.event(EventError, "inform failed: "+err.Error(), nil)
 	}
 }
@@ -330,15 +341,14 @@ func (r *Runner) informOnce(ctx context.Context) {
 		r.good(now, false)
 		return
 	case resp.StatusCode != http.StatusOK:
-		text := errorBody(body)
-		if text == "" {
-			r.fail(fmt.Errorf("controller answered %s", resp.Status))
+		if text := errorBody(body); text == "" {
+			r.failReply(fmt.Errorf("controller answered %s", resp.Status))
 		} else {
-			r.fail(fmt.Errorf("controller answered %s: %q", resp.Status, text))
+			r.failReply(fmt.Errorf("controller answered %s: %q", resp.Status, text))
 		}
 		// The 400 after a forget has no body. A body names another cause, for example "invalid inform_ip".
 		// A hostname in the inform URL also gives a 400 without a body, so it never counts as a forget.
-		if resp.StatusCode == http.StatusBadRequest && text == "" &&
+		if resp.StatusCode == http.StatusBadRequest && len(body) == 0 &&
 			wasAdopted && key != inform.DefaultKey && ipHost(informURL) {
 			r.rejects = rejects + 1
 			if r.rejects >= r.o.ForgetAfter {
@@ -380,7 +390,7 @@ func ipHost(raw string) bool {
 	return err == nil
 }
 
-// errorBody returns the start of an error reply as text.
+// errorBody returns the start of an error reply as text, for messages only.
 func errorBody(body []byte) string {
 	if len(body) > maxErrorBody {
 		body = body[:maxErrorBody]
@@ -391,7 +401,7 @@ func errorBody(body []byte) string {
 // good records a finished round trip. ok is false for a 404.
 func (r *Runner) good(at time.Time, ok bool) {
 	r.mu.Lock()
-	r.failStreak, r.lastErr = 0, ""
+	r.failStreak, r.lastErr, r.lastReply = 0, "", ""
 	if ok {
 		r.lastInform = at
 	}

@@ -73,8 +73,9 @@ When an admin forgets a unit, the controller sends `setdefault` one time, as the
 goes back to pending adoption: unibridge writes a `forgotten` event with the reason `setdefault`, drops the held plan
 and clears the first-push mark.
 
-The unit can miss that reply, for example after a network error. Then the controller refuses every inform with the
-old key. This is what the controllers do (measured with the containers in [dev-controller.md](dev-controller.md)):
+The unit can miss that reply. A network error can lose it, and a controller restart before the next inform drops it.
+Then the controller refuses every inform with the old key. This is what the controllers do (measured with the
+containers in [dev-controller.md](dev-controller.md)):
 
 | Situation | Network 11.1.61 | Network 10.6.109 |
 | --- | --- | --- |
@@ -83,6 +84,9 @@ old key. This is what the controllers do (measured with the containers in [dev-c
 | Inform with the default key after the forget | 404 (pending adoption) | the same |
 | Adopted unit with a hostname in `inform_url` | 400, empty body | the same |
 | Controller restarts | connection error, then 200 | 503, then 200 |
+
+The `unifi-emu` library reports one difference for the older Network 10.6.106: informs with the default key get a 400
+for about a minute after the forget, then 404. A pending unit does not count these replies.
 
 After `controller.forget_after` HTTP 400 replies in a row (default 5, minimum 2) unibridge does the same reset with
 the reason `http-400`, and informs again at once. A false reset drops a working adoption, so a 400 counts only when:
