@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -327,7 +328,7 @@ func informTimes(t *testing.T, r *Runner, n int) {
 }
 
 func TestMissedForgetReturnsToDefault(t *testing.T) {
-	for _, tc := range []struct{ set, want int }{{0, DefaultForgetAfter}, {3, 3}} {
+	for _, tc := range []struct{ set, want int }{{0, DefaultForgetAfter}, {1, DefaultForgetAfter}, {3, 3}} {
 		t.Run(fmt.Sprintf("ForgetAfter=%d", tc.set), func(t *testing.T) {
 			c := adoptingController(t)
 			rec := &recorder{}
@@ -466,6 +467,30 @@ func TestHTTP400WithHostnameURLIsNotAForget(t *testing.T) {
 	}
 }
 
+func TestHTTP400AfterRedirectIsNotAForget(t *testing.T) {
+	var hits atomic.Int32
+	mux := http.NewServeMux()
+	mux.Handle("/inform", http.RedirectHandler("/other", http.StatusFound))
+	mux.HandleFunc("/other", func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	rec := &recorder{}
+	r := NewRunner(rec.opts(Options{
+		Descriptor: testIdentity(t).Descriptor, InformURL: srv.URL + "/inform",
+		Resume: &inform.SessionState{Key: testKey, CfgVersion: "c0", Adopted: true, UseAESGCM: true},
+	}))
+	informTimes(t, r, 2*DefaultForgetAfter)
+	if hits.Load() != 2*DefaultForgetAfter {
+		t.Fatalf("%d redirected informs", hits.Load())
+	}
+	if !r.Adopted() || rec.has(EventForgotten) {
+		t.Fatalf("the adoption must stay: %+v", r.SessionState())
+	}
+}
+
 // informtest reports that Network 10.6.106 answers 400 for about a minute to a forgotten device
 // that informs with the default key. 10.6.109 and 11.1.61 answered 404 at once.
 func TestHTTP400WhilePendingIsNotAForget(t *testing.T) {
@@ -490,7 +515,7 @@ func repeat(s step, n int) []step {
 
 func TestErrorReplyBodyIsReported(t *testing.T) {
 	rec := &recorder{}
-	long := "invalid inform_ip\n\x00\xff" + strings.Repeat("x", 10*maxErrorBody)
+	long := strings.Repeat(" ", 2*maxErrorBody) + "invalid inform_ip\n\x00\xff" + strings.Repeat("x", 10*maxErrorBody)
 	r := NewRunner(rec.opts(Options{
 		Descriptor: testIdentity(t).Descriptor, InformURL: "http://192.0.2.1/inform",
 		HTTPClient: &http.Client{Transport: &scripted{steps: []step{{status: http.StatusBadRequest, body: long}}}},

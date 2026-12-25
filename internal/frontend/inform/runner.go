@@ -93,7 +93,7 @@ type Options struct {
 	HTTPClient *http.Client // default: a client with DefaultTimeout
 	Interval   time.Duration
 	// ForgetAfter is the number of HTTP 400 replies in a row after which an adopted
-	// session goes back to pending adoption. Default DefaultForgetAfter.
+	// session goes back to pending adoption. A value below 2 means DefaultForgetAfter.
 	ForgetAfter int
 	Now         func() time.Time
 	Logger      *slog.Logger
@@ -131,7 +131,7 @@ func NewRunner(o Options) *Runner {
 	if o.Interval <= 0 {
 		o.Interval = DefaultInterval
 	}
-	if o.ForgetAfter <= 0 {
+	if o.ForgetAfter < 2 { // one 400 does not prove a forget
 		o.ForgetAfter = DefaultForgetAfter
 	}
 	if o.Logger == nil {
@@ -348,8 +348,9 @@ func (r *Runner) informOnce(ctx context.Context) {
 		}
 		// The 400 after a forget has no body. A body names another cause, for example "invalid inform_ip".
 		// A hostname in the inform URL also gives a 400 without a body, so it never counts as a forget.
+		// After a redirect the 400 comes from another URL and says nothing about the key.
 		if resp.StatusCode == http.StatusBadRequest && len(body) == 0 &&
-			wasAdopted && key != inform.DefaultKey && ipHost(informURL) {
+			wasAdopted && key != inform.DefaultKey && ipHost(informURL) && resp.Request.Response == nil {
 			r.rejects = rejects + 1
 			if r.rejects >= r.o.ForgetAfter {
 				r.rejects = 0
@@ -392,6 +393,7 @@ func ipHost(raw string) bool {
 
 // errorBody returns the start of an error reply as text, for messages only.
 func errorBody(body []byte) string {
+	body = bytes.TrimSpace(body)
 	if len(body) > maxErrorBody {
 		body = body[:maxErrorBody]
 	}

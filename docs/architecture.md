@@ -93,6 +93,7 @@ the reason `http-400`, and informs again at once. A false reset drops a working 
 
 - the unit is adopted and does not use the default key;
 - the reply has no body (a body names another cause, for example `invalid inform_ip`);
+- the reply did not come through an HTTP redirect;
 - the host of the inform URL is an IP literal. The controller itself can set a hostname with `set-adopt`.
 
 Any other result starts the count again.
