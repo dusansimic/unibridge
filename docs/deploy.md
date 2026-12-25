@@ -183,7 +183,7 @@ sudo runuser -u unibridge -- unibridge user create --config /etc/unibridge/unibr
    `http://127.0.0.1:8088` and sign in.
 
 ```sh
-ssh -L 8088:127.0.0.1:8088 <user>@<unibridge-host>
+ssh -L 8088:127.0.0.1:8088 user@unibridge-host
 ```
 
 Read the logs with `journalctl`:
@@ -204,11 +204,14 @@ the variable to these commands too (`... -- env VAR=value unibridge ...`).
 ```sh
 V=0.1.0-alpha.2
 A=$(dpkg --print-architecture)
-curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$V/unibridge_${V}_linux_${A}.deb
+curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$V/unibridge_${V}_linux_${A}.deb &&
 sudo runuser -u unibridge -- unibridge db backup \
-  --config /etc/unibridge/unibridge.yaml --out /var/lib/unibridge/before-$V.db
+  --config /etc/unibridge/unibridge.yaml --out /var/lib/unibridge/before-$V.db &&
 sudo apt install ./unibridge_${V}_linux_${A}.deb
 ```
+
+The `&&` stops the sequence when a command fails. Correct the problem before you continue. The backup file must
+not exist: if you do the update again, use a different file name.
 
 Then look at the web UI. The backup file holds the unit identities and inform keys. Keep a copy off the host.
 
@@ -224,7 +227,10 @@ git diff --name-only v0.1.0-alpha.1 v0.1.0-alpha.2 -- db/migrations
 If the structure did not change, download the old package and install it:
 
 ```sh
-sudo apt install --allow-downgrades ./unibridge_<old-version>_linux_<arch>.deb
+OLD=0.1.0-alpha.1   # the version that you go back to
+A=$(dpkg --print-architecture)
+curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$OLD/unibridge_${OLD}_linux_${A}.deb &&
+sudo apt install --allow-downgrades ./unibridge_${OLD}_linux_${A}.deb
 ```
 
 If the structure changed, or if you are not sure, also restore the backup. You lose the changes that you made
@@ -234,15 +240,16 @@ after the backup.
 OLD=0.1.0-alpha.1   # the version that you go back to
 NEW=0.1.0-alpha.2   # the version that you remove (its number is in the backup name)
 A=$(dpkg --print-architecture)
-curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$OLD/unibridge_${OLD}_linux_${A}.deb
-sudo systemctl stop unibridge
-sudo apt install --allow-downgrades ./unibridge_${OLD}_linux_${A}.deb
-sudo install -o unibridge -g unibridge -m 0600 /var/lib/unibridge/before-$NEW.db /var/lib/unibridge/unibridge.db
-sudo rm -f /var/lib/unibridge/unibridge.db-wal /var/lib/unibridge/unibridge.db-shm
+curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$OLD/unibridge_${OLD}_linux_${A}.deb &&
+sudo systemctl stop unibridge &&
+sudo apt install --allow-downgrades ./unibridge_${OLD}_linux_${A}.deb &&
+sudo install -o unibridge -g unibridge -m 0600 /var/lib/unibridge/before-$NEW.db /var/lib/unibridge/unibridge.db &&
+sudo rm -f /var/lib/unibridge/unibridge.db-wal /var/lib/unibridge/unibridge.db-shm &&
 sudo systemctl start unibridge
 ```
 
-The install does not start a stopped service. That is why the last command is necessary.
+The install does not start a stopped service. That is why the last command is necessary. If a command fails, the
+service stays stopped. Correct the problem, then do the remaining commands.
 
 ### Remove
 
