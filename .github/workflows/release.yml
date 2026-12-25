@@ -131,7 +131,7 @@ jobs:
         if: ${{ !contains(github.ref_name, '-') }}
         run: |
           prev="$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' HEAD^ 2>/dev/null \
-            || git rev-list --max-parents=0 HEAD)"
+            || git hash-object -t tree /dev/null)" # first release: the empty tree, so all commits are in the notes
           echo "GORELEASER_PREVIOUS_TAG=$prev" >> "$GITHUB_ENV"
       - run: mise exec -- goreleaser release --clean
         env:
