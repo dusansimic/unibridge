@@ -70,6 +70,11 @@ if [ -f web/package.json ]; then pnpm --dir web test; else echo "web/ not presen
 description = "Web UI smoke tests (Playwright)"
 run = "pnpm --dir web test:ui"
 
+[tasks."test:ui:real"]
+description = "Web UI smoke tests against the built binary with sim targets and the fake controller"
+depends = ["build"]
+run = "scripts/test-ui-real.sh"
+
 [tasks."test:hw"]
 description = "Hardware tests against a real switch (local only)"
 run = "go test -tags hardware ./internal/driver/tplinkess/..."
