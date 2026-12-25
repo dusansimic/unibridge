@@ -16,6 +16,7 @@ describe("validators", () => {
     expect(validateUsername(" lead")).toMatch(/spaces/);
     expect(validateUsername("a".repeat(64))).toBeUndefined();
     expect(validateUsername("a".repeat(65))).toMatch(/at most 64/);
+    expect(validateUsername("š".repeat(33))).toMatch(/at most 64 bytes/);
     expect(validateUsername("ok.name-1")).toBeUndefined();
   });
   it("checks passwords", () => {

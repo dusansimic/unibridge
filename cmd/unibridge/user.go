@@ -17,8 +17,6 @@ import (
 	"github.com/dusansimic/unibridge/internal/store"
 )
 
-const minPasswordLen = 8
-
 func cmdUserCreate(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := newFlagSet("user create")
 	path := fs.String("config", "", "path to the config file")
@@ -31,12 +29,16 @@ func cmdUserCreate(ctx context.Context, args []string, stdin io.Reader, stdout i
 	if strings.TrimSpace(*username) == "" {
 		return errors.New("--username is required")
 	}
+	name, err := auth.NormalizeUsername(*username)
+	if err != nil {
+		return err
+	}
 	password, err := readPassword(stdin)
 	if err != nil {
 		return err
 	}
-	if len(password) < minPasswordLen {
-		return fmt.Errorf("password must have at least %d characters", minPasswordLen)
+	if err := auth.ValidatePassword(password); err != nil {
+		return err
 	}
 	hash, err := auth.Hash(password)
 	if err != nil {
@@ -47,10 +49,10 @@ func cmdUserCreate(ctx context.Context, args []string, stdin io.Reader, stdout i
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer func() { _ = st.Close() }()
-	u, err := st.CreateUser(ctx, *username, hash, *admin)
+	u, err := st.CreateUser(ctx, name, hash, *admin)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			return fmt.Errorf("user %q already exists", *username)
+			return fmt.Errorf("user %q already exists", name)
 		}
 		return err
 	}

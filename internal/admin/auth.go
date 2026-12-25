@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -41,8 +43,11 @@ func (a *authService) Login(ctx context.Context, req *connect.Request[adminv1.Lo
 	username := req.Msg.GetUsername()
 	ip := peerIP(req.Peer().Addr)
 	key := throttleKey(username, ip)
-	if s.throttle.blocked(key) {
-		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many failed logins, try again later"))
+	if wait := s.throttle.retryAfter(key); wait > 0 {
+		err := connect.NewError(connect.CodeResourceExhausted, errors.New("too many failed logins, try again later"))
+		// Whole seconds, rounded up so that a retry at that time is not too early.
+		err.Meta().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
+		return nil, err
 	}
 	fail := func() error {
 		s.throttle.failure(key)

@@ -18,14 +18,90 @@ test("login shows field errors and a server error", async ({ page }) => {
   await installMockApi(page, { loggedIn: false });
   await page.goto("/login");
   await expect(page).toHaveTitle(/Sign in/);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  const button = page.getByRole("button", { name: "Sign in" });
+  await expect(button).toBeDisabled();
+  await page.getByLabel("Password").press("Enter");
   await expect(page.getByText("Username is required")).toBeVisible();
   await expect(page.getByText("Password is required")).toBeVisible();
+  await expect(page.getByLabel("Username")).toBeFocused();
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Password").fill("wrong");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("alert")).toContainText("invalid username or password");
+  await expect(page.getByRole("alert")).toHaveText("Wrong username or password.");
   await expect(page).toHaveURL(/\/login/);
+});
+
+test("login shows the throttle message with and without a wait time", async ({ page }) => {
+  test.skip(REAL, "would block logins of the real backend");
+  const api = await installMockApi(page, { loggedIn: false });
+  await page.goto("/login");
+  await page.getByLabel("Username").fill(USER);
+  await page.getByLabel("Password").fill(PASS);
+  const button = page.getByRole("button", { name: "Sign in" });
+  const before = await button.boundingBox();
+  api.throttleLogin(841);
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Too many failed sign-in attempts. Try again in 15 minutes.",
+  );
+  expect(await button.boundingBox()).toEqual(before);
+  api.throttleLogin();
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Too many failed sign-in attempts. Try again later.",
+  );
+});
+
+test("the real backend blocks too many failed logins and sends the wait time", async ({ page }) => {
+  test.skip(!REAL, "needs the real backend");
+  await page.goto("/login");
+  // An unknown username, so that the logins of the other tests are not blocked.
+  await page.getByLabel("Username").fill(`ghost-${Date.now()}`);
+  await page.getByLabel("Password").fill("wrong");
+  const button = page.getByRole("button", { name: "Sign in" });
+  for (let i = 0; i < 5; i++) {
+    const response = page.waitForResponse(/AuthService\/Login$/);
+    await button.click();
+    expect((await response).status()).toBe(401);
+    await expect(page.getByRole("alert")).toHaveText("Wrong username or password.");
+  }
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Too many failed sign-in attempts. Try again in 15 minutes.",
+  );
+});
+
+test("an unreachable server has its own message and login works again without a reload", async ({
+  page,
+}) => {
+  if (!REAL) await installMockApi(page, { loggedIn: false });
+  await page.goto("/login");
+  await page.getByLabel("Username").fill(USER);
+  await page.getByLabel("Password").fill(PASS);
+  await page.route(/AuthService\/Login$/, (route) => route.abort("connectionrefused"));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Cannot reach the server. Check your connection and try again.",
+  );
+  await page.unroute(/AuthService\/Login$/);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/units$/);
+});
+
+test("login works when the browser fills the form without events", async ({ page }) => {
+  if (!REAL) await installMockApi(page, { loggedIn: false });
+  await page.goto("/login");
+  await expect(page.getByLabel("Username")).toBeFocused();
+  await page.evaluate(
+    ([user, pass]) => {
+      document.querySelector<HTMLInputElement>("#username")!.value = user!;
+      document.querySelector<HTMLInputElement>("#password")!.value = pass!;
+    },
+    [USER, PASS],
+  );
+  // The button is still marked as disabled, so skip the Playwright check for that.
+  await page.getByRole("button", { name: "Sign in" }).click({ force: true });
+  await expect(page).toHaveURL(/\/units$/);
 });
 
 test("login then logout", async ({ page }) => {

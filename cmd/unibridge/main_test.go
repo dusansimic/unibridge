@@ -63,7 +63,14 @@ func TestUserCreateAndBackup(t *testing.T) {
 	if _, err := run(t, "short\n", "user", "create", "--config", cfg, "--username", "alice", "--admin"); err == nil {
 		t.Fatal("short password must fail")
 	}
-	out, err := run(t, "longenough-pw\n", "user", "create", "--config", cfg, "--username", "alice", "--admin")
+	// The web UI does not send a login outside these limits, so the command must not create such a user.
+	if _, err := run(t, strings.Repeat("x", 257)+"\n", "user", "create", "--config", cfg, "--username", "alice"); err == nil {
+		t.Fatal("password over 256 bytes must fail")
+	}
+	if _, err := run(t, "longenough-pw\n", "user", "create", "--config", cfg, "--username", "two words"); err == nil {
+		t.Fatal("username with a space must fail")
+	}
+	out, err := run(t, "longenough-pw\n", "user", "create", "--config", cfg, "--username", " alice ", "--admin")
 	if err != nil || !strings.Contains(out, "alice") {
 		t.Fatalf("user create: %q %v", out, err)
 	}

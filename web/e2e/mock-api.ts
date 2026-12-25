@@ -340,15 +340,24 @@ export interface MockApi {
     sessions: Json[];
     events: Json[];
   };
+  /** Block logins as after too many failures; `retryAfter` is the Retry-After header in seconds. */
+  throttleLogin(retryAfter?: number): void;
   /** Force the next request(s) of a method to fail; pass null to clear. */
   failMethod(method: string, status: number | null): void;
   /** Expire the session: the next calls return unauthenticated. */
   expireSession(): void;
 }
 
-function connectError(route: Route, status: number, code: string, message: string) {
+function connectError(
+  route: Route,
+  status: number,
+  code: string,
+  message: string,
+  headers: Record<string, string> = {},
+) {
   return route.fulfill({
     status,
+    headers,
     contentType: "application/json",
     body: JSON.stringify({ code, message }),
   });
@@ -406,6 +415,9 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
       ],
       events: makeEvents(),
     },
+    throttleLogin(retryAfter) {
+      throttled = { retryAfter };
+    },
     failMethod(method, status) {
       if (status === null) failing.delete(method);
       else failing.set(method, status);
@@ -415,6 +427,7 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
     },
   };
   const failing = new Map<string, number>();
+  let throttled: { retryAfter?: number } | undefined;
 
   await page.route(/\/unibridge\.admin\.v1\.[A-Za-z]+\/[A-Za-z]+$/, async (route) => {
     const req = route.request();
@@ -438,6 +451,16 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
     if (forced) return connectError(route, forced, "internal", "forced failure");
 
     if (service === "AuthService" && method === "Login") {
+      if (throttled) {
+        const { retryAfter } = throttled;
+        return connectError(
+          route,
+          429,
+          "resource_exhausted",
+          "too many failed logins, try again later",
+          retryAfter === undefined ? {} : { "Retry-After": String(retryAfter) },
+        );
+      }
       if (body["username"] === CREDENTIALS.username && body["password"] === CREDENTIALS.password) {
         api.state.loggedIn = true;
         return route.fulfill({ json: { user: me } });
