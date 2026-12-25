@@ -94,6 +94,72 @@ func TestCloseWithoutRunAndSubscribeAfterClose(t *testing.T) {
 	}
 }
 
+// openTargets counts the targets of the driver "counted" that are open now.
+var openTargets atomic.Int32
+
+type countedTarget struct{ *sim.Sim }
+
+func (c countedTarget) Close() error {
+	openTargets.Add(-1)
+	return c.Sim.Close()
+}
+
+func init() {
+	driver.Register("counted", "sim driver that counts its open targets", func(_ context.Context, cfg driver.TargetConfig) (driver.Target, error) {
+		s, err := sim.New(cfg)
+		if err != nil {
+			return nil, err
+		}
+		openTargets.Add(1)
+		return countedTarget{s}, nil
+	})
+}
+
+// Close can come before Run or while Run starts. In both cases nothing may keep running.
+func TestCloseWhileRunStarts(t *testing.T) {
+	h := &harness{t: t, ctl: newPushController(t), dir: t.TempDir()}
+	h.cfg = testConfig(t, h.ctl.URL(), filepath.Join(h.dir, "fail"))
+	h.cfg.Targets[0].Driver = "counted"
+	st, err := store.OpenSQLite(t.Context(), filepath.Join(h.dir, "u.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	openTargets.Store(0)
+
+	run := func(closeFirst bool) {
+		t.Helper()
+		e, err := core.New(t.Context(), h.cfg, st, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if closeFirst {
+			_ = e.Close()
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = e.Run(t.Context()) // only Close can stop it
+		}()
+		_ = e.Close()
+		if n := openTargets.Load(); n != 0 {
+			t.Fatalf("%d targets are open after Close", n)
+		}
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Run did not return after Close")
+		}
+		if n := openTargets.Load(); n != 0 {
+			t.Fatalf("%d targets are open after Run", n)
+		}
+	}
+	run(true)
+	for range 50 {
+		run(false)
+	}
+}
+
 func TestEventRetention(t *testing.T) {
 	h := &harness{t: t, ctl: newPushController(t), dir: t.TempDir()}
 	h.cfg = testConfig(t, h.ctl.URL(), filepath.Join(h.dir, "fail"))
