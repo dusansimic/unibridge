@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -227,11 +228,12 @@ func TestConfigPushPendingAndMarkApplied(t *testing.T) {
 	if v != "v2" || !strings.Contains(cfg, "switch.port.1.status") {
 		t.Fatalf("pending %q %q", v, cfg)
 	}
-	rec.mu.Lock()
-	if len(rec.cfgs) != 1 || rec.cfgs[0] != "v2" {
-		t.Fatalf("OnCfgPending calls: %v", rec.cfgs)
-	}
-	rec.mu.Unlock()
+	// The runner calls OnCfgPending after the push is pending, so wait for the call.
+	waitFor(t, "OnCfgPending v2", func() bool {
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+		return slices.Equal(rec.cfgs, []string{"v2"})
+	})
 	// Still the old cfgversion while the push is held: the controller keeps re-sending it.
 	time.Sleep(60 * time.Millisecond)
 	if l, _ := c.LastInform(); l.Fields["cfgversion"] != "c0" {
