@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,6 +165,10 @@ func exercise(t *testing.T, tg *remote.Target) {
 		t.Fatal("want error for unit 5")
 	}
 	// Missing facet.
+	_, err = tg.CurrentSystem(ctx, 0)
+	if connect.CodeOf(err) != connect.CodeUnimplemented || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("CurrentSystem: want unimplemented, got %v", err)
+	}
 	_, err = tg.PlanSystem(ctx, 0, &modelv1.SystemConfig{})
 	if connect.CodeOf(err) != connect.CodeUnimplemented {
 		t.Fatalf("PlanSystem: want unimplemented, got %v", err)
@@ -291,6 +297,56 @@ func TestHealthErrorAndDeadlineMapping(t *testing.T) {
 	err = tg.Health(t.Context())
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("want deadline error, got %v", err)
+	}
+}
+
+// systemTarget adds a system facet to fakeTarget.
+type systemTarget struct {
+	fakeTarget
+	readErr error
+}
+
+func (s *systemTarget) CurrentSystem(_ context.Context, unit int32) (*modelv1.SystemConfig, error) {
+	return &modelv1.SystemConfig{MgmtVlan: 20 + unit}, s.readErr
+}
+
+func (s *systemTarget) PlanSystem(context.Context, int32, *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
+	return &modelv1.SystemPlan{}, nil
+}
+
+func (s *systemTarget) ApplySystem(context.Context, int32, *modelv1.SystemPlan) (*modelv1.ApplyResult, error) {
+	return &modelv1.ApplyResult{}, nil
+}
+
+func TestCurrentSystem(t *testing.T) {
+	st := &systemTarget{}
+	h := serve.NewHandler(st, "")
+	old := false // an old server does not have the RPC
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if old && strings.HasSuffix(r.URL.Path, "/CurrentSystem") {
+			http.NotFound(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	tg := open(t, srv.URL, nil)
+
+	sc, err := tg.CurrentSystem(t.Context(), 1)
+	if err != nil || sc.GetMgmtVlan() != 21 {
+		t.Fatalf("got %v %v", sc, err)
+	}
+	st.readErr = errors.New("switch down")
+	if _, err := tg.CurrentSystem(t.Context(), 1); err == nil || errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("a failed read is not an unsupported read: %v", err)
+	}
+	st.readErr = errors.ErrUnsupported
+	if _, err := tg.CurrentSystem(t.Context(), 1); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("want unsupported, got %v", err)
+	}
+	st.readErr, old = nil, true
+	if _, err := tg.CurrentSystem(t.Context(), 1); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("old server: want unsupported, got %v", err)
 	}
 }
 

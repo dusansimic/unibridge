@@ -167,7 +167,8 @@ func bearer(token string) connect.Interceptor {
 }
 
 // mapErr keeps the connect error in the chain (use connect.CodeOf to read the code)
-// and makes deadline and cancel errors match the context errors.
+// and makes deadline and cancel errors match the context errors. An RPC that the server
+// does not have matches errors.ErrUnsupported.
 func (t *Target) mapErr(op string, err error) error {
 	if err == nil {
 		return nil
@@ -177,6 +178,8 @@ func (t *Target) mapErr(op string, err error) error {
 		return fmt.Errorf("remote %s: %w: %w", op, context.DeadlineExceeded, err)
 	case connect.CodeCanceled:
 		return fmt.Errorf("remote %s: %w: %w", op, context.Canceled, err)
+	case connect.CodeUnimplemented:
+		return fmt.Errorf("remote %s: %w: %w", op, errors.ErrUnsupported, err)
 	default:
 		return fmt.Errorf("remote %s: %w", op, err)
 	}
@@ -241,6 +244,16 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 		return nil, t.mapErr("apply ports", err)
 	}
 	return r.Msg.GetResult(), nil
+}
+
+// CurrentSystem implements driver.SystemFacet. A server that is older than this RPC gives an
+// error that matches errors.ErrUnsupported.
+func (t *Target) CurrentSystem(ctx context.Context, unit int32) (*modelv1.SystemConfig, error) {
+	r, err := t.sys.CurrentSystem(ctx, connect.NewRequest(&driverv1.CurrentSystemRequest{Unit: unit}))
+	if err != nil {
+		return nil, t.mapErr("current system", err)
+	}
+	return r.Msg.GetConfig(), nil
 }
 
 // PlanSystem implements driver.SystemFacet.

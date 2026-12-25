@@ -41,7 +41,7 @@ A `Target` has `Describe`, `Health` and `Close`. Facets are extra interfaces tha
 | Interface | Methods | List in `Describe` as |
 | --- | --- | --- |
 | `driver.SwitchFacet` | `SwitchInfo`, `CollectPorts`, `PlanPorts`, `ApplyPorts` | `FACET_SWITCH` |
-| `driver.SystemFacet` | `PlanSystem`, `ApplySystem` | `FACET_SYSTEM` |
+| `driver.SystemFacet` | `CurrentSystem`, `PlanSystem`, `ApplySystem` | `FACET_SYSTEM` |
 
 Rules:
 
@@ -51,6 +51,13 @@ Rules:
 - `SwitchInfo` returns the port list and `Capabilities`. Set a capability to true only if you can read **and** write it.
   Core refuses UniFi settings that the capabilities do not cover. Hardware facts (port count, table size) do not
   change: read them once.
+- `CurrentSystem` reads the system settings from the device and never writes. The safety gate uses its `mgmt_vlan` to
+  hold changes that can cut the management path. Return the VLAN that carries the management traffic now, not the
+  last value that unibridge applied. Return 0 if the driver does not know it, never a guess. If the driver cannot read
+  the settings, return an error that matches `errors.ErrUnsupported`. In both cases core holds each PVID and membership
+  change for approval. After any other error core does not plan the push and tries again later.
+- For a target without `SystemFacet`, core uses VLAN 1 as the management VLAN. If the device can use another VLAN,
+  implement the facet so that core can read it.
 - All device indices are **device** port numbers. Core maps UniFi port numbers.
 - `Health` must prove that the device answers and the credentials work. Keep it cheap.
 - Every method takes a `context.Context`. Respect its deadline: core polls on a timer.
@@ -188,9 +195,11 @@ There are three services. Each RPC mirrors a Go facet method. Requests carry a `
 | --- | --- |
 | `TargetService` | `Describe`, `Health` |
 | `SwitchService` | `GetSwitchInfo`, `CollectPorts`, `PlanPorts`, `ApplyPorts` |
-| `SystemService` | `PlanSystem`, `ApplySystem` |
+| `SystemService` | `CurrentSystem`, `PlanSystem`, `ApplySystem` |
 
 A facet that the server does not have must answer `CodeUnimplemented`, and `Describe` must not list it.
+A server that has the system facet but not the `CurrentSystem` RPC (for example, an older one) also answers
+`CodeUnimplemented` for it, and core treats the management VLAN as unknown.
 Map a deadline to `CodeDeadlineExceeded`. The plan and apply rules of section 1 are the same.
 
 ### Transport and authentication

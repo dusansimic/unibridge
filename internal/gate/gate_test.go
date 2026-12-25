@@ -65,7 +65,7 @@ func TestEvaluate(t *testing.T) {
 		{name: "first push holds even a small plan", cfg: def, in: Input{FirstPush: true, Switch: sw(enables(1)...)}, want: []Rule{FirstPush}},
 		{name: "wide change over max", cfg: def, in: Input{Switch: sw(enables(1, 2, 3)...)}, want: []Rule{WideChange}},
 		{name: "wide change at max is fine", cfg: with(func(c *Config) { c.MaxPorts = 3 }), in: Input{Switch: sw(enables(1, 2, 3)...)}},
-		{name: "same port many fields is one port", cfg: def, in: Input{Switch: sw(
+		{name: "same port many fields is one port", cfg: def, in: Input{MgmtVLAN: 1, Switch: sw(
 			ch(kEnable, 1, 0, "enabled", "disabled"), ch(kName, 1, 0, "a", "b"), ch(kPVID, 1, 0, "5", "6"),
 			ch(kEnable, 2, 0, "enabled", "disabled"))}},
 		{name: "max ports zero holds any port change", cfg: with(func(c *Config) { c.MaxPorts = 0 }), in: Input{Switch: sw(enables(1)...)}, want: []Rule{WideChange}},
@@ -93,7 +93,9 @@ func TestEvaluate(t *testing.T) {
 		{name: "mgmt membership via tag all", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1", "U:1 T:*"))}, want: []Rule{MgmtPath}},
 		{name: "membership change that keeps mgmt", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:10", "U:1 T:10,20"))}},
 		{name: "membership change by vlan field", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 10, "", ""))}, want: []Rule{MgmtPath}},
-		{name: "membership with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kMember, 1, 0, "U:1", "U:2"))}},
+		{name: "membership with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kMember, 1, 0, "U:1", "U:2"))}, want: []Rule{MgmtPath}},
+		{name: "pvid with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kPVID, 1, 0, "1", "2"))}, want: []Rule{MgmtPath}},
+		{name: "other port change with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(enables(1)...)}},
 		{name: "system mgmt vlan change", cfg: def, in: Input{System: sys(ch(kMgmt, 0, 20, "1", "20"))}, want: []Rule{MgmtPath}},
 		{name: "system mgmt vlan change with mgmt unknown", cfg: def, in: Input{MgmtVLAN: 0, System: sys(ch(kMgmt, 0, 20, "", "20"))}, want: []Rule{MgmtPath}},
 		{name: "system other change", cfg: def, in: Input{MgmtVLAN: 1, System: sys(ch(kOther, 0, 0, "UTC", "CET"))}},

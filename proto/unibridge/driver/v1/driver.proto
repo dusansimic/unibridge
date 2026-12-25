@@ -64,8 +64,19 @@ message ApplyPortsResponse {
 }
 
 service SystemService {
+  // CurrentSystem reads the system settings from the device. It never writes.
+  rpc CurrentSystem(CurrentSystemRequest) returns (CurrentSystemResponse);
   rpc PlanSystem(PlanSystemRequest) returns (PlanSystemResponse);
   rpc ApplySystem(ApplySystemRequest) returns (ApplySystemResponse);
+}
+
+message CurrentSystemRequest {
+  int32 unit = 1;
+}
+
+message CurrentSystemResponse {
+  // mgmt_vlan 0 means that the driver does not know the management VLAN.
+  unibridge.model.v1.SystemConfig config = 1;
 }
 
 message PlanSystemRequest {

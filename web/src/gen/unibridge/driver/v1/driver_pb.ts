@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file unibridge/driver/v1/driver.proto.
  */
 export const file_unibridge_driver_v1_driver: GenFile = /*@__PURE__*/
-  fileDesc("CiB1bmlicmlkZ2UvZHJpdmVyL3YxL2RyaXZlci5wcm90bxITdW5pYnJpZGdlLmRyaXZlci52MSIRCg9EZXNjcmliZVJlcXVlc3QiQAoQRGVzY3JpYmVSZXNwb25zZRIsCgRpbmZvGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlRhcmdldEluZm8iDwoNSGVhbHRoUmVxdWVzdCIQCg5IZWFsdGhSZXNwb25zZSIkChRHZXRTd2l0Y2hJbmZvUmVxdWVzdBIMCgR1bml0GAEgASgFIkUKFUdldFN3aXRjaEluZm9SZXNwb25zZRIsCgRpbmZvGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaEluZm8iIwoTQ29sbGVjdFBvcnRzUmVxdWVzdBIMCgR1bml0GAEgASgFIkwKFENvbGxlY3RQb3J0c1Jlc3BvbnNlEjQKCHNuYXBzaG90GAEgASgLMiIudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFNuYXBzaG90IlMKEFBsYW5Qb3J0c1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIxCgdkZXNpcmVkGAIgASgLMiAudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaENvbmZpZyJBChFQbGFuUG9ydHNSZXNwb25zZRIsCgRwbGFuGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFBsYW4iTwoRQXBwbHlQb3J0c1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIsCgRwbGFuGAIgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFBsYW4iRQoSQXBwbHlQb3J0c1Jlc3BvbnNlEi8KBnJlc3VsdBgBIAEoCzIfLnVuaWJyaWRnZS5tb2RlbC52MS5BcHBseVJlc3VsdCJUChFQbGFuU3lzdGVtUmVxdWVzdBIMCgR1bml0GAEgASgFEjEKB2Rlc2lyZWQYAiABKAsyIC51bmlicmlkZ2UubW9kZWwudjEuU3lzdGVtQ29uZmlnIkIKElBsYW5TeXN0ZW1SZXNwb25zZRIsCgRwbGFuGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN5c3RlbVBsYW4iUAoSQXBwbHlTeXN0ZW1SZXF1ZXN0EgwKBHVuaXQYASABKAUSLAoEcGxhbhgCIAEoCzIeLnVuaWJyaWRnZS5tb2RlbC52MS5TeXN0ZW1QbGFuIkYKE0FwcGx5U3lzdGVtUmVzcG9uc2USLwoGcmVzdWx0GAEgASgLMh8udW5pYnJpZGdlLm1vZGVsLnYxLkFwcGx5UmVzdWx0MrsBCg1UYXJnZXRTZXJ2aWNlElcKCERlc2NyaWJlEiQudW5pYnJpZGdlLmRyaXZlci52MS5EZXNjcmliZVJlcXVlc3QaJS51bmlicmlkZ2UuZHJpdmVyLnYxLkRlc2NyaWJlUmVzcG9uc2USUQoGSGVhbHRoEiIudW5pYnJpZGdlLmRyaXZlci52MS5IZWFsdGhSZXF1ZXN0GiMudW5pYnJpZGdlLmRyaXZlci52MS5IZWFsdGhSZXNwb25zZTKXAwoNU3dpdGNoU2VydmljZRJmCg1HZXRTd2l0Y2hJbmZvEikudW5pYnJpZGdlLmRyaXZlci52MS5HZXRTd2l0Y2hJbmZvUmVxdWVzdBoqLnVuaWJyaWRnZS5kcml2ZXIudjEuR2V0U3dpdGNoSW5mb1Jlc3BvbnNlEmMKDENvbGxlY3RQb3J0cxIoLnVuaWJyaWRnZS5kcml2ZXIudjEuQ29sbGVjdFBvcnRzUmVxdWVzdBopLnVuaWJyaWRnZS5kcml2ZXIudjEuQ29sbGVjdFBvcnRzUmVzcG9uc2USWgoJUGxhblBvcnRzEiUudW5pYnJpZGdlLmRyaXZlci52MS5QbGFuUG9ydHNSZXF1ZXN0GiYudW5pYnJpZGdlLmRyaXZlci52MS5QbGFuUG9ydHNSZXNwb25zZRJdCgpBcHBseVBvcnRzEiYudW5pYnJpZGdlLmRyaXZlci52MS5BcHBseVBvcnRzUmVxdWVzdBonLnVuaWJyaWRnZS5kcml2ZXIudjEuQXBwbHlQb3J0c1Jlc3BvbnNlMtABCg1TeXN0ZW1TZXJ2aWNlEl0KClBsYW5TeXN0ZW0SJi51bmlicmlkZ2UuZHJpdmVyLnYxLlBsYW5TeXN0ZW1SZXF1ZXN0GicudW5pYnJpZGdlLmRyaXZlci52MS5QbGFuU3lzdGVtUmVzcG9uc2USYAoLQXBwbHlTeXN0ZW0SJy51bmlicmlkZ2UuZHJpdmVyLnYxLkFwcGx5U3lzdGVtUmVxdWVzdBooLnVuaWJyaWRnZS5kcml2ZXIudjEuQXBwbHlTeXN0ZW1SZXNwb25zZUJLWklnaXRodWIuY29tL2R1c2Fuc2ltaWMvdW5pYnJpZGdlL2ludGVybmFsL2dlbi91bmlicmlkZ2UvZHJpdmVyL3YxO2RyaXZlcnYxYgZwcm90bzM", [file_unibridge_model_v1_model]);
+  fileDesc("CiB1bmlicmlkZ2UvZHJpdmVyL3YxL2RyaXZlci5wcm90bxITdW5pYnJpZGdlLmRyaXZlci52MSIRCg9EZXNjcmliZVJlcXVlc3QiQAoQRGVzY3JpYmVSZXNwb25zZRIsCgRpbmZvGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlRhcmdldEluZm8iDwoNSGVhbHRoUmVxdWVzdCIQCg5IZWFsdGhSZXNwb25zZSIkChRHZXRTd2l0Y2hJbmZvUmVxdWVzdBIMCgR1bml0GAEgASgFIkUKFUdldFN3aXRjaEluZm9SZXNwb25zZRIsCgRpbmZvGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaEluZm8iIwoTQ29sbGVjdFBvcnRzUmVxdWVzdBIMCgR1bml0GAEgASgFIkwKFENvbGxlY3RQb3J0c1Jlc3BvbnNlEjQKCHNuYXBzaG90GAEgASgLMiIudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFNuYXBzaG90IlMKEFBsYW5Qb3J0c1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIxCgdkZXNpcmVkGAIgASgLMiAudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaENvbmZpZyJBChFQbGFuUG9ydHNSZXNwb25zZRIsCgRwbGFuGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFBsYW4iTwoRQXBwbHlQb3J0c1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIsCgRwbGFuGAIgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFBsYW4iRQoSQXBwbHlQb3J0c1Jlc3BvbnNlEi8KBnJlc3VsdBgBIAEoCzIfLnVuaWJyaWRnZS5tb2RlbC52MS5BcHBseVJlc3VsdCIkChRDdXJyZW50U3lzdGVtUmVxdWVzdBIMCgR1bml0GAEgASgFIkkKFUN1cnJlbnRTeXN0ZW1SZXNwb25zZRIwCgZjb25maWcYASABKAsyIC51bmlicmlkZ2UubW9kZWwudjEuU3lzdGVtQ29uZmlnIlQKEVBsYW5TeXN0ZW1SZXF1ZXN0EgwKBHVuaXQYASABKAUSMQoHZGVzaXJlZBgCIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5TeXN0ZW1Db25maWciQgoSUGxhblN5c3RlbVJlc3BvbnNlEiwKBHBsYW4YASABKAsyHi51bmlicmlkZ2UubW9kZWwudjEuU3lzdGVtUGxhbiJQChJBcHBseVN5c3RlbVJlcXVlc3QSDAoEdW5pdBgBIAEoBRIsCgRwbGFuGAIgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN5c3RlbVBsYW4iRgoTQXBwbHlTeXN0ZW1SZXNwb25zZRIvCgZyZXN1bHQYASABKAsyHy51bmlicmlkZ2UubW9kZWwudjEuQXBwbHlSZXN1bHQyuwEKDVRhcmdldFNlcnZpY2USVwoIRGVzY3JpYmUSJC51bmlicmlkZ2UuZHJpdmVyLnYxLkRlc2NyaWJlUmVxdWVzdBolLnVuaWJyaWRnZS5kcml2ZXIudjEuRGVzY3JpYmVSZXNwb25zZRJRCgZIZWFsdGgSIi51bmlicmlkZ2UuZHJpdmVyLnYxLkhlYWx0aFJlcXVlc3QaIy51bmlicmlkZ2UuZHJpdmVyLnYxLkhlYWx0aFJlc3BvbnNlMpcDCg1Td2l0Y2hTZXJ2aWNlEmYKDUdldFN3aXRjaEluZm8SKS51bmlicmlkZ2UuZHJpdmVyLnYxLkdldFN3aXRjaEluZm9SZXF1ZXN0GioudW5pYnJpZGdlLmRyaXZlci52MS5HZXRTd2l0Y2hJbmZvUmVzcG9uc2USYwoMQ29sbGVjdFBvcnRzEigudW5pYnJpZGdlLmRyaXZlci52MS5Db2xsZWN0UG9ydHNSZXF1ZXN0GikudW5pYnJpZGdlLmRyaXZlci52MS5Db2xsZWN0UG9ydHNSZXNwb25zZRJaCglQbGFuUG9ydHMSJS51bmlicmlkZ2UuZHJpdmVyLnYxLlBsYW5Qb3J0c1JlcXVlc3QaJi51bmlicmlkZ2UuZHJpdmVyLnYxLlBsYW5Qb3J0c1Jlc3BvbnNlEl0KCkFwcGx5UG9ydHMSJi51bmlicmlkZ2UuZHJpdmVyLnYxLkFwcGx5UG9ydHNSZXF1ZXN0GicudW5pYnJpZGdlLmRyaXZlci52MS5BcHBseVBvcnRzUmVzcG9uc2UyuAIKDVN5c3RlbVNlcnZpY2USZgoNQ3VycmVudFN5c3RlbRIpLnVuaWJyaWRnZS5kcml2ZXIudjEuQ3VycmVudFN5c3RlbVJlcXVlc3QaKi51bmlicmlkZ2UuZHJpdmVyLnYxLkN1cnJlbnRTeXN0ZW1SZXNwb25zZRJdCgpQbGFuU3lzdGVtEiYudW5pYnJpZGdlLmRyaXZlci52MS5QbGFuU3lzdGVtUmVxdWVzdBonLnVuaWJyaWRnZS5kcml2ZXIudjEuUGxhblN5c3RlbVJlc3BvbnNlEmAKC0FwcGx5U3lzdGVtEicudW5pYnJpZGdlLmRyaXZlci52MS5BcHBseVN5c3RlbVJlcXVlc3QaKC51bmlicmlkZ2UuZHJpdmVyLnYxLkFwcGx5U3lzdGVtUmVzcG9uc2VCS1pJZ2l0aHViLmNvbS9kdXNhbnNpbWljL3VuaWJyaWRnZS9pbnRlcm5hbC9nZW4vdW5pYnJpZGdlL2RyaXZlci92MTtkcml2ZXJ2MWIGcHJvdG8z", [file_unibridge_model_v1_model]);
 
 /**
  * @generated from message unibridge.driver.v1.DescribeRequest
@@ -219,6 +219,42 @@ export const ApplyPortsResponseSchema: GenMessage<ApplyPortsResponse> = /*@__PUR
   messageDesc(file_unibridge_driver_v1_driver, 11);
 
 /**
+ * @generated from message unibridge.driver.v1.CurrentSystemRequest
+ */
+export type CurrentSystemRequest = Message<"unibridge.driver.v1.CurrentSystemRequest"> & {
+  /**
+   * @generated from field: int32 unit = 1;
+   */
+  unit: number;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.CurrentSystemRequest.
+ * Use `create(CurrentSystemRequestSchema)` to create a new message.
+ */
+export const CurrentSystemRequestSchema: GenMessage<CurrentSystemRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 12);
+
+/**
+ * @generated from message unibridge.driver.v1.CurrentSystemResponse
+ */
+export type CurrentSystemResponse = Message<"unibridge.driver.v1.CurrentSystemResponse"> & {
+  /**
+   * mgmt_vlan 0 means that the driver does not know the management VLAN.
+   *
+   * @generated from field: unibridge.model.v1.SystemConfig config = 1;
+   */
+  config?: SystemConfig | undefined;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.CurrentSystemResponse.
+ * Use `create(CurrentSystemResponseSchema)` to create a new message.
+ */
+export const CurrentSystemResponseSchema: GenMessage<CurrentSystemResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 13);
+
+/**
  * @generated from message unibridge.driver.v1.PlanSystemRequest
  */
 export type PlanSystemRequest = Message<"unibridge.driver.v1.PlanSystemRequest"> & {
@@ -238,7 +274,7 @@ export type PlanSystemRequest = Message<"unibridge.driver.v1.PlanSystemRequest">
  * Use `create(PlanSystemRequestSchema)` to create a new message.
  */
 export const PlanSystemRequestSchema: GenMessage<PlanSystemRequest> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 12);
+  messageDesc(file_unibridge_driver_v1_driver, 14);
 
 /**
  * @generated from message unibridge.driver.v1.PlanSystemResponse
@@ -255,7 +291,7 @@ export type PlanSystemResponse = Message<"unibridge.driver.v1.PlanSystemResponse
  * Use `create(PlanSystemResponseSchema)` to create a new message.
  */
 export const PlanSystemResponseSchema: GenMessage<PlanSystemResponse> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 13);
+  messageDesc(file_unibridge_driver_v1_driver, 15);
 
 /**
  * @generated from message unibridge.driver.v1.ApplySystemRequest
@@ -277,7 +313,7 @@ export type ApplySystemRequest = Message<"unibridge.driver.v1.ApplySystemRequest
  * Use `create(ApplySystemRequestSchema)` to create a new message.
  */
 export const ApplySystemRequestSchema: GenMessage<ApplySystemRequest> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 14);
+  messageDesc(file_unibridge_driver_v1_driver, 16);
 
 /**
  * @generated from message unibridge.driver.v1.ApplySystemResponse
@@ -294,7 +330,7 @@ export type ApplySystemResponse = Message<"unibridge.driver.v1.ApplySystemRespon
  * Use `create(ApplySystemResponseSchema)` to create a new message.
  */
 export const ApplySystemResponseSchema: GenMessage<ApplySystemResponse> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 15);
+  messageDesc(file_unibridge_driver_v1_driver, 17);
 
 /**
  * @generated from service unibridge.driver.v1.TargetService
@@ -362,6 +398,16 @@ export const SwitchService: GenService<{
  * @generated from service unibridge.driver.v1.SystemService
  */
 export const SystemService: GenService<{
+  /**
+   * CurrentSystem reads the system settings from the device. It never writes.
+   *
+   * @generated from rpc unibridge.driver.v1.SystemService.CurrentSystem
+   */
+  currentSystem: {
+    methodKind: "unary";
+    input: typeof CurrentSystemRequestSchema;
+    output: typeof CurrentSystemResponseSchema;
+  },
   /**
    * @generated from rpc unibridge.driver.v1.SystemService.PlanSystem
    */

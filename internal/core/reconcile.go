@@ -23,7 +23,6 @@ type planSet struct {
 	sw      *modelv1.SwitchPlan
 	sys     *modelv1.SystemPlan
 	changes []*modelv1.Change
-	mgmt    int32 // the management VLAN the push sets, 0 when it sets none
 }
 
 // heldPlan is a plan that waits for approval. It lives in memory next to its database row.
@@ -69,6 +68,10 @@ func (u *unitRT) reconcileLoop(ctx context.Context) {
 
 // plan parses raw and asks the drivers for plans. It does not write.
 func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
+	// The gate decides with this value, so it must be what the device uses now.
+	if err := u.loadMgmtVLAN(ctx, u.sys); err != nil {
+		return nil, err
+	}
 	uc := *u.uc.Load()
 	parsed, err := class.ParseSystemCfg(raw, uc)
 	if err != nil {
@@ -105,7 +108,6 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 				return nil, fmt.Errorf("plan system: %w", err)
 			}
 			out.ps.sys = p
-			out.ps.mgmt = parsed.System.GetMgmtVlan()
 		}
 	}
 	out.ps.changes = append(slices.Clone(out.ps.sw.GetChanges()), out.ps.sys.GetChanges()...)
@@ -290,6 +292,9 @@ func (u *unitRT) execute(ctx context.Context, ps *planSet) *modelv1.ApplyResult 
 		r, err := u.sys.ApplySystem(actx, u.index, ps.sys)
 		add(r, err, n, nsw)
 	}
+	if err := u.loadMgmtVLAN(ctx, u.sys); err != nil {
+		u.e.log.Warn("reading the management VLAN after the apply failed", "unit", u.id, "error", err)
+	}
 	return out
 }
 
@@ -338,11 +343,6 @@ func (u *unitRT) conclude(ctx context.Context, ver, sha string, ps *planSet, res
 	u.setCommitErrors(errs)
 	if failed == 0 {
 		u.markFirstPush()
-		if ps.mgmt > 0 && ps.sys != nil {
-			uc := *u.uc.Load()
-			uc.MgmtVLAN = ps.mgmt
-			u.uc.Store(&uc)
-		}
 	}
 	if err := u.runner.MarkApplied(ver); err != nil {
 		u.e.log.Warn("mark applied failed", "unit", u.id, "error", err)

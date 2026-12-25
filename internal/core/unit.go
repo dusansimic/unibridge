@@ -209,8 +209,14 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	}
 
 	pm := buildPortMap(u.cfg, ident.Profile, sinf)
-	uc := class.UnitContext{Model: ident.Descriptor.Model, PortMap: pm, Caps: sinf.GetCaps(), MgmtVLAN: 1}
+	uc := class.UnitContext{Model: ident.Descriptor.Model, PortMap: pm, Caps: sinf.GetCaps()}
 	u.uc.Store(&uc)
+	// A failed read does not stop the start: the VLAN stays unknown and plan reads it again.
+	if err := u.loadMgmtVLAN(ctx, sys); err != nil {
+		u.e.log.Warn("reading the management VLAN failed", "unit", u.id, "error", err)
+	} else if u.uc.Load().MgmtVLAN == 0 {
+		u.e.log.Warn("the driver does not report the management VLAN, every PVID and VLAN membership change needs approval", "unit", u.id)
+	}
 
 	runner := finform.NewRunner(finform.Options{
 		Descriptor: ident.Descriptor,
@@ -248,6 +254,30 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 		u.unhandledSeen[k.Key] = true
 	}
 	u.applyMu.Unlock()
+	return nil
+}
+
+// loadMgmtVLAN reads the management VLAN from the device into the unit context. After an
+// error, or when the driver cannot report it, the VLAN is 0 (unknown), never a guess.
+func (u *unitRT) loadMgmtVLAN(ctx context.Context, sys driver.SystemFacet) error {
+	uc := *u.uc.Load()
+	uc.MgmtVLAN = 0
+	var err error
+	if sys == nil {
+		// Without a system facet the management VLAN is not a setting: it is always the default.
+		uc.MgmtVLAN = 1
+	} else {
+		rctx, cancel := context.WithTimeout(ctx, u.e.tun.collectTimeout)
+		defer cancel()
+		var cur *modelv1.SystemConfig
+		if cur, err = sys.CurrentSystem(rctx, u.index); err == nil {
+			uc.MgmtVLAN = cur.GetMgmtVlan()
+		}
+	}
+	u.uc.Store(&uc)
+	if err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return fmt.Errorf("read system settings: %w", err)
+	}
 	return nil
 }
 
