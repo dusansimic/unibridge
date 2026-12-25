@@ -1,24 +1,21 @@
 # Deploy unibridge
 
-unibridge runs as one container. The image has the static `unibridge` binary with the admin web UI inside.
-It is based on distroless (`gcr.io/distroless/static-debian13:nonroot`), runs as user 65532 and keeps its
-SQLite database in the `/data` volume. Images exist for `linux/amd64` and `linux/arm64`.
+You can run unibridge in two ways:
 
-Image: `ghcr.io/dusansimic/unibridge`. These tags exist:
+- As one container, from the [container image](#container-image).
+- As a systemd service, from the [Debian package](#debian-package). Use it, for example, on a Raspberry Pi 3
+  with a 64-bit OS.
 
-| Tag | Moves when | Use for |
-| --- | --- | --- |
-| `X.Y.Z` | never (one release) | production (pin) |
-| `stable` | a new non-prerelease `vX.Y.Z` tag is the newest | follow releases |
-| `latest` | every commit on `main` that passes CI | testing, not production |
+The next three sections apply to both. Before you upgrade the UniFi Network version of the console, read
+[upgrade-unifi.md](upgrade-unifi.md).
 
 ## Why host networking
 
-The TP-Link switch answers every ESCP request with a broadcast to UDP port 29809. The container must see
-these broadcasts, and a bridged container network does not forward them. So the compose file uses
-`network_mode: host`. Inform to the controller is only outbound HTTP, so host networking costs nothing there.
-Consequence: the admin listener (`admin.listen`) binds on the host. Keep it on `127.0.0.1` and put a reverse
-proxy with TLS in front of it if you need remote access.
+The TP-Link switch answers every ESCP request with a broadcast to UDP port 29809. unibridge must see these
+broadcasts. A bridged container network does not forward them, so the compose file uses `network_mode: host`.
+The Debian package uses the host network directly. Inform to the controller is only outbound HTTP, so host
+networking costs nothing there. Consequence: the admin listener (`admin.listen`) binds on the host. Keep it on
+`127.0.0.1` and put a reverse proxy with TLS in front of it if you need remote access.
 
 ## Firewall
 
@@ -32,7 +29,36 @@ proxy with TLS in front of it if you need remote access.
 The unibridge host needs a leg in the management VLAN of the switch (the broadcast does not cross VLANs).
 The controller never connects to unibridge.
 
-## Install
+## Health
+
+The admin listener answers on `/healthz`. From the host:
+
+```sh
+curl -fsS http://127.0.0.1:8088/healthz
+```
+
+Use that URL in your monitoring. unibridge has no `healthcheck` subcommand. When the process stops with an
+error, the restart policy starts it again (`unless-stopped` in the compose file, `on-failure` in the systemd
+unit). The container image is distroless (no shell and no curl), so the compose file has no `healthcheck`.
+
+## Container image
+
+The image has the static `unibridge` binary with the admin web UI inside. It is based on distroless
+(`gcr.io/distroless/static-debian13:nonroot`), runs as user 65532 and keeps its SQLite database in the `/data`
+volume. Images exist for `linux/amd64` and `linux/arm64`.
+
+Image: `ghcr.io/dusansimic/unibridge`. These tags exist:
+
+| Tag | Moves when | Use for |
+| --- | --- | --- |
+| `X.Y.Z` | never (one release) | production (pin) |
+| `X.Y.Z-alpha.N` | never (one pre-release) | test a pre-release |
+| `stable` | each new tag without `-` (`vX.Y.Z`) | follow releases |
+| `latest` | every commit on `main` that passes CI | testing, not production |
+
+`stable` does not exist before the first stable release. Until then, use a fixed tag or `latest`.
+
+### Install
 
 1. Create a directory and copy the files from `deploy/`:
    `compose.yaml`, `unibridge.env.example` (as `unibridge.env`) and `../unibridge.example.yaml` (as `unibridge.yaml`).
@@ -42,7 +68,9 @@ The controller never connects to unibridge.
    - `admin.listen`: keep `127.0.0.1:8088` unless you know why not.
    - `targets`: one entry per real switch. Credentials are names of environment variables.
 3. Put the credentials in `unibridge.env` and run `chmod 600 unibridge.env`.
-4. Check the config, then start:
+4. Set the image tag in `compose.yaml`. The file uses `:stable`. This tag does not exist before the first
+   stable release. Until then, use a fixed tag (for example `0.1.0-alpha.1`) or `latest`.
+5. Check the config, then start:
 
 ```sh
 docker compose run --rm --no-deps --entrypoint /unibridge unibridge config check --config /etc/unibridge/unibridge.yaml   # optional
@@ -53,7 +81,7 @@ docker compose logs -f unibridge
 The image starts `/unibridge run --config /etc/unibridge/unibridge.yaml`. To run another subcommand,
 replace the entrypoint with `--entrypoint /unibridge` (see the next sections).
 
-## First user
+### First user
 
 The admin UI has no default account. Create the first admin from the command line. The command reads the
 password from standard input (a terminal prompts twice; a pipe reads one line). The minimum length is checked.
@@ -66,18 +94,7 @@ docker compose run --rm --no-deps -i --entrypoint /unibridge unibridge \
 Both commands use the same `/data` volume, so the new user is in the same database.
 Then open `http://127.0.0.1:8088` and sign in.
 
-## Health
-
-The image is distroless: no shell and no curl. The binary has no `healthcheck` subcommand, so the compose file
-has no `healthcheck`. The restart policy (`unless-stopped`) restarts the process when it exits. From the host:
-
-```sh
-curl -fsS http://127.0.0.1:8088/healthz
-```
-
-Use that URL in your monitoring.
-
-## Upgrade
+### Upgrade
 
 1. Back up the database (below).
 2. Change the image tag in `compose.yaml` (or pull `:stable`).
@@ -86,9 +103,7 @@ Use that URL in your monitoring.
 The binary applies database migrations when it starts. Do not downgrade after a migration: restore the backup
 and use the old image together.
 
-Before you upgrade the UniFi Network version of the console, read [upgrade-unifi.md](upgrade-unifi.md).
-
-## Backup
+### Backup
 
 `unibridge db backup` makes a consistent copy of the SQLite database while the service runs.
 The output file must not exist.
@@ -104,7 +119,153 @@ service, put the file in the volume as `unibridge.db`, remove `unibridge.db-wal`
 The database holds the unit identities and inform keys. Without it, the controller sees every unit as a new
 device and you must forget and adopt them again.
 
-## Rootless podman
+### Rootless podman
 
 The same compose file works with `podman compose`. On SELinux hosts the `:z` flag on the config mount relabels
 the file. Rootless podman with host networking works for ESCP, because UDP port 29809 is above 1024.
+
+## Debian package
+
+The package installs these items:
+
+| Item | Path |
+| --- | --- |
+| Binary (with the web UI) | `/usr/bin/unibridge` |
+| Config | `/etc/unibridge/unibridge.yaml` |
+| Credentials (only root can read it) | `/etc/unibridge/unibridge.env` |
+| systemd service, user `unibridge` | `unibridge.service` |
+| Database (created at the first start) | `/var/lib/unibridge/unibridge.db` |
+
+If you installed the binary by hand before, first read [Replace a manual install](#replace-a-manual-install).
+
+### Install the package
+
+1. Check the architecture of the OS. The result must be `arm64` or `amd64`. There is no 32-bit package.
+
+```sh
+dpkg --print-architecture
+```
+
+2. Download and install the package. Set `V` to the release that you want.
+
+```sh
+V=0.1.0-alpha.1
+A=$(dpkg --print-architecture)
+curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$V/unibridge_${V}_linux_${A}.deb
+sudo apt install ./unibridge_${V}_linux_${A}.deb
+```
+
+3. Edit the config with `sudoedit /etc/unibridge/unibridge.yaml`:
+   - `controller.inform_url`: the inform URL of the controller. The host must be an IP address.
+   - `targets`: one entry per real switch. Set `address` to the address of the switch.
+4. Put the credentials in the env file with `sudoedit /etc/unibridge/unibridge.env`. The variable names must
+   match `username_env` and `password_env` in the config.
+5. Check the config:
+
+```sh
+unibridge config check --config /etc/unibridge/unibridge.yaml
+```
+
+6. Start the service. The install does not start it.
+
+```sh
+sudo systemctl enable --now unibridge
+```
+
+7. Create the first admin user. Do this after the first start, because the start creates
+   `/var/lib/unibridge`. The user `unibridge` cannot create this directory itself.
+
+```sh
+sudo runuser -u unibridge -- unibridge user create --config /etc/unibridge/unibridge.yaml --username admin --admin
+```
+
+8. The admin UI listens only on the host. To open it, start an SSH tunnel on your computer. Then open
+   `http://127.0.0.1:8088` and sign in.
+
+```sh
+ssh -L 8088:127.0.0.1:8088 <user>@<unibridge-host>
+```
+
+Read the logs with `journalctl`:
+
+```sh
+journalctl -u unibridge -f
+```
+
+The commands that you run yourself do not read `unibridge.env`. If you use `${VAR}` in `unibridge.yaml`, give
+the variable to these commands too (`... -- env VAR=value unibridge ...`).
+
+### Update
+
+1. Download the new package.
+2. Back up the database.
+3. Install the package. The service restarts if it runs. Your config and database stay.
+
+```sh
+V=0.1.0-alpha.2
+A=$(dpkg --print-architecture)
+curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$V/unibridge_${V}_linux_${A}.deb
+sudo runuser -u unibridge -- unibridge db backup \
+  --config /etc/unibridge/unibridge.yaml --out /var/lib/unibridge/before-$V.db
+sudo apt install ./unibridge_${V}_linux_${A}.deb
+```
+
+Then look at the web UI. The backup file holds the unit identities and inform keys. Keep a copy off the host.
+
+### Go back
+
+The binary applies database migrations when it starts. An older version must not use a newer database
+structure. To see if the structure changed, run this in a clone of the repository. No output means no change.
+
+```sh
+git diff --name-only v0.1.0-alpha.1 v0.1.0-alpha.2 -- db/migrations
+```
+
+If the structure did not change, download the old package and install it:
+
+```sh
+sudo apt install --allow-downgrades ./unibridge_<old-version>_linux_<arch>.deb
+```
+
+If the structure changed, or if you are not sure, also restore the backup. You lose the changes that you made
+after the backup.
+
+```sh
+OLD=0.1.0-alpha.1   # the version that you go back to
+NEW=0.1.0-alpha.2   # the version that you remove (its number is in the backup name)
+A=$(dpkg --print-architecture)
+curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$OLD/unibridge_${OLD}_linux_${A}.deb
+sudo systemctl stop unibridge
+sudo apt install --allow-downgrades ./unibridge_${OLD}_linux_${A}.deb
+sudo install -o unibridge -g unibridge -m 0600 /var/lib/unibridge/before-$NEW.db /var/lib/unibridge/unibridge.db
+sudo rm -f /var/lib/unibridge/unibridge.db-wal /var/lib/unibridge/unibridge.db-shm
+sudo systemctl start unibridge
+```
+
+The install does not start a stopped service. That is why the last command is necessary.
+
+### Remove
+
+```sh
+sudo apt remove unibridge
+```
+
+This stops and disables the service. It keeps `/etc/unibridge` and `/var/lib/unibridge`. `apt purge` also
+removes the config files.
+
+### Replace a manual install
+
+A unit file in `/etc/systemd/system` hides the unit of the package. A binary in `/usr/local/bin` comes first in
+`PATH`. Remove both before you install the package:
+
+```sh
+sudo systemctl disable --now unibridge
+sudo rm /usr/local/bin/unibridge /etc/systemd/system/unibridge.service
+sudo systemctl daemon-reload
+```
+
+If `apt` asks about a config file, keep your version. Then make sure of these points:
+
+- `database.path` points to your database, and the user `unibridge` can write it. The service can write only
+  below `/var/lib/unibridge` and in its private `/tmp`.
+- Only root can read `/etc/unibridge/unibridge.env` (`sudo chmod 600`).
