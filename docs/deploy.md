@@ -204,14 +204,15 @@ the variable to these commands too (`... -- env VAR=value unibridge ...`).
 ```sh
 V=0.1.0-alpha.2
 A=$(dpkg --print-architecture)
+BACKUP=/var/lib/unibridge/before-$V.db   # must not exist
 curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$V/unibridge_${V}_linux_${A}.deb &&
 sudo runuser -u unibridge -- unibridge db backup \
-  --config /etc/unibridge/unibridge.yaml --out /var/lib/unibridge/before-$V.db &&
+  --config /etc/unibridge/unibridge.yaml --out "$BACKUP" &&
 sudo apt install ./unibridge_${V}_linux_${A}.deb
 ```
 
-The `&&` stops the sequence when a command fails. Correct the problem before you continue. The backup file must
-not exist: if you do the update again, use a different file name.
+The `&&` stops the sequence when a command fails. Correct the problem before you continue. If you do the update
+again, set `BACKUP` to a new file name. Write down the name: you need it to go back.
 
 Then look at the web UI. The backup file holds the unit identities and inform keys. Keep a copy off the host.
 
@@ -234,17 +235,19 @@ sudo apt install --allow-downgrades ./unibridge_${OLD}_linux_${A}.deb
 ```
 
 If the structure changed, or if you are not sure, also restore the backup. You lose the changes that you made
-after the backup.
+after the backup. First set `BACKUP` to the file that you made before the update, and `DB` to the value of
+`database.path` in your config.
 
 ```sh
 OLD=0.1.0-alpha.1   # the version that you go back to
-NEW=0.1.0-alpha.2   # the version that you remove (its number is in the backup name)
+BACKUP=/var/lib/unibridge/before-0.1.0-alpha.2.db
+DB=/var/lib/unibridge/unibridge.db
 A=$(dpkg --print-architecture)
 curl -fLO https://github.com/dusansimic/unibridge/releases/download/v$OLD/unibridge_${OLD}_linux_${A}.deb &&
 sudo systemctl stop unibridge &&
 sudo apt install --allow-downgrades ./unibridge_${OLD}_linux_${A}.deb &&
-sudo install -o unibridge -g unibridge -m 0600 /var/lib/unibridge/before-$NEW.db /var/lib/unibridge/unibridge.db &&
-sudo rm -f /var/lib/unibridge/unibridge.db-wal /var/lib/unibridge/unibridge.db-shm &&
+sudo install -o unibridge -g unibridge -m 0600 "$BACKUP" "$DB" &&
+sudo rm -f "$DB-wal" "$DB-shm" &&
 sudo systemctl start unibridge
 ```
 
