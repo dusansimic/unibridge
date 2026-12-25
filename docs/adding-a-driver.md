@@ -250,3 +250,11 @@ Options of the `remote` driver: `token` (or the credentials password), `ca_file`
 
 `internal/driver/remote/remote_test.go` serves a fake `Target` over a unix socket and over TCP and calls it through
 the `remote` driver: copy that pattern. Test the token rejection and the `Unimplemented` facet too.
+
+The reference for the behaviour with core is [`internal/core/remote_test.go`](../internal/core/remote_test.go). It runs
+the engine with `driver: remote` against a sim driver server on a unix socket. The tests in `core_test.go` that use
+`inBothModes` (adoption, held first push, approval, automatic apply, restart, forget) must give the same result with the
+driver in process and behind the server. `TestKilledSidecarMakesUnitUnhealthy` stops the server: after
+`unhealthy_after` failed polls the unit is unhealthy and the informs stop. When a server listens on the same socket
+again, the unit continues without a new adoption.
+`TestSIGKILLOfDriverServeMakesUnitUnhealthy` in `cmd/unibridge` does the same with a `unibridge driver serve` process.

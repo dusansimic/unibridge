@@ -100,6 +100,8 @@ type harness struct {
 	evMu  sync.Mutex
 	evs   []core.Event
 	unsub func()
+	side  *sidecar     // nil: the driver runs in the engine process
+	log   slog.Handler // nil: no log
 }
 
 func testConfig(t *testing.T, informURL, failFile string) *config.Config {
@@ -133,8 +135,17 @@ targets:
 	return cfg
 }
 
-// start builds a harness. The sim target is captured through a wrapper driver registered once.
+// start runs an engine with the in-process sim driver. The sim target is captured through a
+// wrapper driver registered once.
 func start(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t)
+	h.launch()
+	return h
+}
+
+// newHarness builds a harness with the in-process sim driver and does not start the engine.
+func newHarness(t *testing.T) *harness {
 	t.Helper()
 	ctl := newPushController(t)
 	h := &harness{t: t, ctl: ctl, dir: t.TempDir()}
@@ -150,13 +161,16 @@ func start(t *testing.T) *harness {
 		core.WithOpenBackoff(10*time.Millisecond, 50*time.Millisecond),
 		core.WithRetryDelay(100 * time.Millisecond),
 	}
-	h.launch()
 	return h
 }
 
 func (h *harness) launch() {
 	h.t.Helper()
-	e, err := core.New(h.t.Context(), h.cfg, h.st, slog.New(slog.DiscardHandler), h.opts...)
+	log := h.log
+	if log == nil {
+		log = slog.DiscardHandler
+	}
+	e, err := core.New(h.t.Context(), h.cfg, h.st, slog.New(log), h.opts...)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -269,8 +283,17 @@ func lastSim() *sim.Sim {
 	return simLast
 }
 
-func TestAdoptionHealthAndPayload(t *testing.T) {
-	h := start(t)
+// sim returns the simulated device, in this process or behind the sidecar.
+func (h *harness) sim() *sim.Sim {
+	if h.side != nil {
+		return h.side.dev
+	}
+	return lastSim()
+}
+
+func TestAdoptionHealthAndPayload(t *testing.T) { inBothModes(t, testAdoptionHealthAndPayload) }
+
+func testAdoptionHealthAndPayload(t *testing.T, h *harness) {
 	h.waitConnected()
 	u := h.unit()
 	if !u.Adopted || u.MAC == "" || u.Serial == "" || u.Model != "US8" || u.SwitchInfo.GetPortCount() != 8 || u.PortMap.Uplink != 1 {
@@ -325,8 +348,9 @@ func TestUnhealthyPausesInformAndRecovers(t *testing.T) {
 	}
 }
 
-func TestFirstPushHeldThenApproved(t *testing.T) {
-	h := start(t)
+func TestFirstPushHeldThenApproved(t *testing.T) { inBothModes(t, testFirstPushHeldThenApproved) }
+
+func testFirstPushHeldThenApproved(t *testing.T, h *harness) {
 	h.waitConnected()
 	h.ctl.push("v1", demoCfg(t))
 
@@ -343,7 +367,7 @@ func TestFirstPushHeldThenApproved(t *testing.T) {
 	if h.ctl.reported() != "c0" {
 		t.Fatalf("cfgversion moved while held: %v", h.ctl.reported())
 	}
-	if lastSim().Applies() != 0 {
+	if h.sim().Applies() != 0 {
 		t.Fatal("nothing may be written while held")
 	}
 	if h.count(core.EventPlanHeld) != 1 || h.count(core.EventCfgPending) == 0 {
@@ -353,7 +377,7 @@ func TestFirstPushHeldThenApproved(t *testing.T) {
 	if err := h.e.ApprovePlan(t.Context(), held[0].ID, "alice"); err != nil {
 		t.Fatal(err)
 	}
-	cfg := lastSim().Config()
+	cfg := h.sim().Config()
 	if len(cfg.Vlans) != 3 || cfg.Ports[2].GetPvid() != 10 || cfg.Ports[4].GetPvid() != 20 || cfg.Ports[6].GetEnabled() {
 		t.Fatalf("approved config not applied: %v", cfg)
 	}
@@ -430,8 +454,9 @@ func TestNewPushSupersedesHeldPlan(t *testing.T) {
 	}
 }
 
-func TestSmallChangeAutoApplies(t *testing.T) {
-	h := start(t)
+func TestSmallChangeAutoApplies(t *testing.T) { inBothModes(t, testSmallChangeAutoApplies) }
+
+func testSmallChangeAutoApplies(t *testing.T, h *harness) {
 	h.waitConnected()
 	// First push: approve it so the flag is set.
 	h.ctl.push("v1", demoCfg(t))
@@ -451,7 +476,7 @@ func TestSmallChangeAutoApplies(t *testing.T) {
 	if len(auto) != 1 || auto[0].CfgVersion != "v2" || auto[0].DecidedBy != "auto" {
 		t.Fatalf("auto plans %+v", auto)
 	}
-	if lastSim().Config().Ports[3].GetEnabled() {
+	if h.sim().Config().Ports[3].GetEnabled() {
 		t.Fatal("port 4 must be disabled")
 	}
 }
@@ -481,7 +506,10 @@ func TestUnhandledKeyReportedOnce(t *testing.T) {
 }
 
 func TestResumeKeepsAdoptionAndHeldPlan(t *testing.T) {
-	h := start(t)
+	inBothModes(t, testResumeKeepsAdoptionAndHeldPlan)
+}
+
+func testResumeKeepsAdoptionAndHeldPlan(t *testing.T, h *harness) {
 	h.waitConnected()
 	h.ctl.push("v1", demoCfg(t))
 	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
@@ -489,7 +517,7 @@ func TestResumeKeepsAdoptionAndHeldPlan(t *testing.T) {
 	h.shutdown()
 	before := h.ctl.Count()
 
-	h2 := &harness{t: t, ctl: h.ctl, dir: h.dir, cfg: h.cfg, st: h.st, opts: h.opts}
+	h2 := &harness{t: t, ctl: h.ctl, dir: h.dir, cfg: h.cfg, st: h.st, opts: h.opts, side: h.side}
 	h2.launch()
 	h2.waitConnected()
 	for _, in := range h.ctl.Informs()[before:] {
@@ -507,8 +535,9 @@ func TestResumeKeepsAdoptionAndHeldPlan(t *testing.T) {
 	waitFor(t, "v1 reported", func() bool { return h.ctl.reported() == "v1" })
 }
 
-func TestForgetClearsHeldAndFirstPush(t *testing.T) {
-	h := start(t)
+func TestForgetClearsHeldAndFirstPush(t *testing.T) { inBothModes(t, testForgetClearsHeldAndFirstPush) }
+
+func testForgetClearsHeldAndFirstPush(t *testing.T, h *harness) {
 	h.waitConnected()
 	h.ctl.push("v1", demoCfg(t))
 	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
