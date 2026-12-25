@@ -10,11 +10,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"oddparts.dev/unifi-emu/inform"
 	"oddparts.dev/unifi-emu/informtest"
 
@@ -22,6 +25,7 @@ import (
 	"github.com/dusansimic/unibridge/internal/core"
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/driver/sim"
+	"github.com/dusansimic/unibridge/internal/redact"
 	"github.com/dusansimic/unibridge/internal/store"
 	devctldata "github.com/dusansimic/unibridge/testdata/devctl"
 )
@@ -478,6 +482,55 @@ func testSmallChangeAutoApplies(t *testing.T, h *harness) {
 	}
 	if h.sim().Config().Ports[3].GetEnabled() {
 		t.Fatal("port 4 must be disabled")
+	}
+}
+
+// A push that only asks for a protected port makes no plan. The refusal must still reach the admin and the controller.
+func TestRefusedOnlyPushIsReported(t *testing.T) { inBothModes(t, testRefusedOnlyPushIsReported) }
+
+func testRefusedOnlyPushIsReported(t *testing.T, h *harness) {
+	h.waitConnected()
+	// Without its VLAN lines port 1 has the UniFi default, so the first push has nothing to refuse.
+	cfg := regexp.MustCompile(`(?m)^switch\.vlan\.\d+\.port\.1\.mode=.*\n`).ReplaceAllString(demoCfg(t), "")
+	h.ctl.push("v1", cfg)
+	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
+	if err := h.e.ApprovePlan(t.Context(), h.unit().HeldPlanID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "v1 reported", func() bool { return h.ctl.reported() == "v1" })
+	if l, _ := h.ctl.LastInform(); l.Fields["commit_errors"] != nil {
+		t.Fatalf("the first push must have no commit errors: %v", l.Fields["commit_errors"])
+	}
+	before, applies := h.sim().Config(), h.sim().Applies()
+
+	h.ctl.push("v2", strings.ReplaceAll(cfg, "switch.port.1.status=enabled", "switch.port.1.status=disabled"))
+	waitFor(t, "v2 reported", func() bool { return h.ctl.reported() == "v2" })
+	if !proto.Equal(before, h.sim().Config()) || h.sim().Applies() != applies {
+		t.Fatal("the push must not write to the device")
+	}
+	// The engine reports the cfgversion before it saves the event.
+	var ev store.Event
+	waitFor(t, "the plan.applied event of v2", func() bool {
+		evs, err := h.st.ListEvents(t.Context(), "lab/1", 100, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(evs, func(e store.Event) bool {
+			return e.Kind == core.EventPlanApplied && e.Data["cfgversion"] == "v2"
+		})
+		if i >= 0 {
+			ev = evs[i]
+		}
+		return i >= 0
+	})
+	// The admin API redacts the event data.
+	if !strings.Contains(ev.Message, "switch.port.1") ||
+		!strings.Contains(fmt.Sprint(redact.Map(ev.Data)["refused"]), "switch.port.1") {
+		t.Fatalf("the event must name the refused port: %q %v", ev.Message, ev.Data)
+	}
+	l, _ := h.ctl.LastInform()
+	if !strings.Contains(fmt.Sprint(l.Fields["commit_errors"]), "switch.port.1") {
+		t.Fatalf("commit_errors must name port 1: %v", l.Fields["commit_errors"])
 	}
 }
 

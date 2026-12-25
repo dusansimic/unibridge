@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dusansimic/unibridge/internal/class"
@@ -146,7 +147,19 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		if err := u.runner.MarkApplied(ver); err != nil {
 			u.e.log.Warn("mark applied failed", "unit", u.id, "error", err)
 		}
-		u.emit(EventPlanApplied, "config push needs no changes", map[string]any{"cfgversion": ver, "changes": 0})
+		// No plan is stored for this push, so the event is the only place where an admin sees refused settings.
+		msg, data := "config push needs no changes", map[string]any{"cfgversion": ver, "changes": 0}
+		if len(pl.rejected) > 0 {
+			names, refused := make([]string, 0, len(pl.rejected)), make([]map[string]any, 0, len(pl.rejected))
+			for _, e := range pl.rejected {
+				names = append(names, e.Key)
+				// Not "key": the admin API masks fields with that name.
+				refused = append(refused, map[string]any{"setting": e.Key, "message": e.Message})
+			}
+			msg += ", refused: " + strings.Join(names, ", ")
+			data["refused"] = refused
+		}
+		u.emit(EventPlanApplied, msg, data)
 		u.runner.Kick()
 		return false
 	}
