@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: BSD-2-Clause
+[Unit]
+Description=unibridge
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=unibridge
+Group=unibridge
+# systemd reads this file as root, so the service user needs no access to it.
+EnvironmentFile=/etc/unibridge/unibridge.env
+ExecStart=/usr/bin/unibridge run --config /etc/unibridge/unibridge.yaml
+Restart=on-failure
+RestartSec=5
+# Creates /var/lib/unibridge for the database.
+StateDirectory=unibridge
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
