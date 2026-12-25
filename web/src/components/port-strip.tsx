@@ -83,6 +83,10 @@ export function PortTip({ port, stats }: { port: PortView; stats?: PortStatsView
   );
 }
 
+function hasMarker(p: PortView): boolean {
+  return p.isUplink || p.isProtected;
+}
+
 export interface PortStripProps {
   ports: PortView[];
   /** Per-port details for the tooltip. */
@@ -110,6 +114,8 @@ export function PortStrip({
         aria-label="Switch ports"
         className={cn(
           "inline-flex flex-wrap items-end gap-2 rounded-lg border bg-muted/60 p-2.5",
+          // Room for the markers below each line of ports.
+          ports.some(hasMarker) && "gap-y-5.5 pb-5.5",
           className,
         )}
       >
@@ -124,17 +130,12 @@ export function PortStrip({
           const inner = (
             <>
               <span>{p.index}</span>
-              {p.isUplink && (
-                <ArrowUpToLine
-                  aria-hidden
-                  className="absolute -top-2 -right-2 size-3.5 ring-1 ring-border rounded-full bg-card p-px text-link"
-                />
-              )}
-              {p.isProtected && (
-                <Lock
-                  aria-hidden
-                  className="absolute -right-2 -bottom-2 size-3.5 ring-1 ring-border rounded-full bg-card p-px text-foreground"
-                />
+              {hasMarker(p) && (
+                // Below the box and not wider than it, so the markers stay clear of the other ports.
+                <span className="absolute top-full left-1/2 mt-1.5 flex -translate-x-1/2 gap-0.5">
+                  {p.isUplink && <ArrowUpToLine aria-hidden className="size-3 text-link" />}
+                  {p.isProtected && <Lock aria-hidden className="size-3 text-foreground" />}
+                </span>
               )}
             </>
           );

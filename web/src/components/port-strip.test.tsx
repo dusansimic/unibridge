@@ -29,6 +29,14 @@ describe("PortStrip", () => {
     expect(screen.getByTestId("port-1")).toHaveAccessibleName(/uplink, protected/);
   });
 
+  it("shows hidden marker icons only on marked ports", () => {
+    render(<PortStrip ports={us8Unit.ports} />);
+    const icons = screen.getByTestId("port-1").querySelectorAll("svg");
+    expect(icons).toHaveLength(2);
+    for (const icon of icons) expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByTestId("port-2").querySelector("svg")).toBeNull();
+  });
+
   it("calls onSelect with the port", async () => {
     const onSelect = vi.fn();
     render(<PortStrip ports={us8Unit.ports} onSelect={onSelect} />);
