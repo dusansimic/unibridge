@@ -63,8 +63,8 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
 - A target without a system facet and without the `mgmt_vlan` capability (for example `tplink-ess`) has no management
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
 
-A change to a protected port is refused and reported in `commit_errors`. Unsupported keys are refused and
-saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
+A change to a protected port is refused and reported in `commit_errors`. When a push has only refused settings,
+there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
 Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
 
 ## Forget
