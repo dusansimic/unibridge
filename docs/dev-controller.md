@@ -55,8 +55,8 @@ Measured on the dev laptop (rootless podman, images already pulled):
 
 | Flavour | up to healthy | setup | e2e total |
 | --- | --- | --- | --- |
-| 11.1.61 (UniFi OS) | about 50 s | about 11 s | about 90 s |
-| 10.6.109 (classic) | about 25 s | a few seconds | about 60 s |
+| 11.1.61 (UniFi OS) | about 60 s | about 11 s | about 5 min |
+| 10.6.109 (classic) | about 30 s | a few seconds | about 3.5 min |
 
 First start also pulls the images (the UniFi OS image is about 1 GB).
 
@@ -112,8 +112,8 @@ Classic flavour:
 
 Readiness gotchas: while it boots, the classic controller answers HTTP 200 with an HTML placeholder on every
 path (`/status` has `meta.up=false`), and the UniFi OS console answers on 443 before the Network application is
-ready. The scripts test for the JSON answer, not for the status code. A repeated failed login is rate limited
-by UniFi OS.
+ready. The scripts test for the JSON answer, not for the status code. UniFi OS limits the number of logins: a script
+can give its `CTL_TMP` directory to the scripts that it runs, so that they use the same session (`ctl_session`).
 
 ## Adoption and the inform address
 
@@ -129,10 +129,32 @@ Gotchas:
   this has no effect on unibridge. A real device would break; do not use this controller for real devices.
 - `scripts/controller-adopt.sh` adopts every device that is not yet adopted (state 2, pending). Adoption of a
   unibridge unit takes a few seconds.
-- A unit stays in controller **state 5 (provisioning)** after adoption while the first config push is held for
-  approval by the safety gate. `e2e.sh` accepts states 1 and 5 for now (`ADOPT_OK_STATES="1 5"`). Once the
-  approve flow exists in the e2e script the test must wait for state 1 (see the TODO in `scripts/e2e.sh`).
-- Sim units use a random MAC per database. A new database means a new device in the controller.
+- A unit stays in controller **state 5 (provisioning)** while a config push is held for approval by the safety
+  gate. The controller refuses to forget it in this state (`api.err.DeviceBusy`). `controller-adopt.sh` waits for
+  state 1; set `ADOPT_OK_STATES="1 5"` to accept a unit with a held push.
+- The MAC of a sim unit comes from the target name, so it is the same with a new database. Set the sim option `mac`
+  (or `mac` of the unit) to get another device in the controller.
+
+## What the e2e test does
+
+`scripts/e2e.sh` has one function for each step. The list of calls is at the end of the file.
+
+| Step | In the controller | Expected in unibridge |
+| --- | --- | --- |
+| First push | Adopt the unit | Plan held with `first-push`; after the approval the controller shows state 1 |
+| New VLANs | Create VLAN 10 and 20 | Plan held with `wide-change`: each "Allow All" port gets the new VLANs |
+| One port, VLAN 1 to 20 | Native VLAN of port 3 | Plan held with `mgmt-path`: the port leaves the management VLAN 1 |
+| One port, VLAN 20 to 10 | Native VLAN of port 3 | Plan applied without approval, PVID 10, no new push after two informs |
+| Three ports | Native VLAN of ports 4 to 6 | Plan held with `wide-change` and `mgmt-path` |
+| Protected port | Native VLAN of port 1 | No plan, a commit error for port 1 in the event, port 1 stays the same |
+| Forget | Forget the unit | Event `forgotten` (`setdefault`), pending again, the next first push is held again |
+| Missed forget | Forget while unibridge is stopped, then restart the controller | Event `forgotten` (`http-400`), then the same |
+
+The missed forget is skipped with `NETWORK=vm`: there is no container to restart. The API calls are the same for
+11.1.61 and 10.6.109. The test logs in to the controller as few times as possible, because UniFi OS limits logins.
+
+The logs go to `.data/e2e-logs/<network>/` (or `E2E_LOGS`): controller log, unibridge log, and the device, plan and
+event lists. `scripts/redact-logs.sh` masks keys, tokens and passwords before the files get there.
 
 ## Troubleshooting
 

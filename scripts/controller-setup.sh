@@ -6,9 +6,7 @@
 here="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=lib/controller.sh
 . "$here/lib/controller.sh"
-trap 'rm -rf "$CTL_TMP"' EXIT
-
-ctl_network_up() { ctl_login && [ "$(ctl_api GET "/api/s/$CTL_SITE/stat/sysinfo" | jq -r '.meta.rc // empty' 2> /dev/null)" = ok ]; }
+trap ctl_tmp_rm EXIT
 
 setup_uos() {
   # The UniFi OS wizard (what the browser does): start -> "set up offline" -> POST the account.
@@ -46,7 +44,9 @@ if ctl_login; then
 else
   echo "running first-run setup ($CTL_FLAVOUR)"
   "setup_$CTL_FLAVOUR"
+  ctl_wait "${UB_CTRL_TIMEOUT:-600}" "the login of the dev admin" ctl_login
 fi
+# Do not log in again while the Network application starts: UniFi OS limits the number of logins.
 ctl_wait "${UB_CTRL_TIMEOUT:-600}" "Network application API" ctl_network_up
 ctl_api GET "/api/s/$CTL_SITE/stat/sysinfo" | jq -r '.data[0] | "network \(.version) (\(.build)), site '"$CTL_SITE"', login ok as '"$CTL_USER"'"'
 echo "devices: $(ctl_api GET "/api/s/$CTL_SITE/stat/device" | jq '.data | length')"

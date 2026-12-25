@@ -53,12 +53,16 @@ fi
 
 [tasks.test]
 description = "Run all unit tests"
-depends = ["test:go", "test:web"]
+depends = ["test:go", "test:web", "test:scripts"]
 
 [tasks."test:go"]
 description = "Go tests with race detector and coverage"
 env = { CGO_ENABLED = "1" }
 run = "go test -race -coverprofile=coverage.out ./..."
+
+[tasks."test:scripts"]
+description = "Test the log masking of the e2e scripts"
+run = "scripts/redact-logs-test.sh"
 
 [tasks."test:web"]
 description = "Web unit tests (skipped when web/ is missing)"

@@ -10,7 +10,7 @@
 here="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=lib/controller.sh
 . "$here/lib/controller.sh"
-trap 'rm -rf "$CTL_TMP"' EXIT
+trap ctl_tmp_rm EXIT
 
 wait_s=0
 ok_states=" ${ADOPT_OK_STATES:-1} "
@@ -18,7 +18,7 @@ state_ok() { [ -n "$1" ] && [[ "$ok_states" == *" $1 "* ]]; }
 if [ "${1:-}" = --wait ]; then wait_s="$2"; shift 2; fi
 only=("$@")
 
-ctl_login || { echo "login failed (run controller:setup first)" >&2; exit 1; }
+ctl_session || { echo "login failed (run controller:setup first)" >&2; exit 1; }
 
 # Pending devices: not adopted yet. State 2 on the wire is "pending adoption" for both dialects.
 pending() {

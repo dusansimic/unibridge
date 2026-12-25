@@ -76,6 +76,7 @@ jobs:
           key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
       - run: mise run test:go
+      - run: mise run test:scripts
       - name: Coverage summary
         run: |
           {
