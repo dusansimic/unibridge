@@ -253,7 +253,16 @@ func hasAt(n *yaml.Node) bool {
 // a value where a list or an object must be, a field of credentials, a value that starts with "*"
 // and, with hideNames, the names of unknown fields. The value of a number or a time stays.
 func hideValues(err error, hideNames bool, fromEnv []string) error {
-	s := yamlValue.ReplaceAllStringFunc(err.Error(), func(m string) string {
+	// The names come first: a "`" in a name looks like the start of a value.
+	s := yamlField.ReplaceAllLiteralString(err.Error(), "credentials can have only username_env and password_env")
+	// In { address: https://a:x,y@host }, YAML cuts the value at the comma, and "y@host" is a field. The "@" can also be in
+	// the value of that field, so no name is sure.
+	if hideNames {
+		const why = " (not shown because the config has an @; a value with a comma needs quotes)"
+		s = yamlName.ReplaceAllString(s, "field "+redact.Mask+" not found in type $1"+why)
+		s = yamlTwice.ReplaceAllLiteralString(s, "mapping key "+redact.Mask+why+" already defined at")
+	}
+	s = yamlValue.ReplaceAllStringFunc(s, func(m string) string {
 		p := yamlValue.FindStringSubmatch(m)
 		start := strings.TrimSuffix(p[1], "...") // yaml cuts a long value
 		if yamlScalar.MatchString(p[2]) && !slices.ContainsFunc(fromEnv, func(v string) bool { return v != "" && strings.Contains(start, v[:min(len(v), 7)]) }) {
@@ -262,14 +271,6 @@ func hideValues(err error, hideNames bool, fromEnv []string) error {
 		return "`" + redact.Mask + "` into " + p[2]
 	})
 	s = yamlForced.ReplaceAllString(s, "cannot decode `"+redact.Mask+"` as a $1")
-	s = yamlField.ReplaceAllLiteralString(s, "credentials can have only username_env and password_env")
-	// In { address: https://a:x,y@host }, YAML cuts the value at the comma, and "y@host" is a field. The "@" can also be in
-	// the value of that field, so no name is sure.
-	if hideNames {
-		const why = " (not shown because the config has an @; a value with a comma needs quotes)"
-		s = yamlName.ReplaceAllString(s, "field "+redact.Mask+" not found in type $1"+why)
-		s = yamlTwice.ReplaceAllLiteralString(s, "mapping key "+redact.Mask+why+" already defined at")
-	}
 	return errors.New(yamlAnchor.ReplaceAllLiteralString(s, "a value that starts with * needs quotes"))
 }
 

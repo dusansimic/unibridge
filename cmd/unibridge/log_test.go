@@ -214,6 +214,7 @@ func TestErrorsHaveNoSecret(t *testing.T) {
 		"address comma dup":  {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,x,S3cret,S3cret,y@192.0.2.5, units: [{ model: US8 }] }]\n")},
 		"address comma enc":  {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret%40192.0.2.5, units: [{ model: US8 }] }]\n")},
 		"address comma #":    {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret #x@192.0.2.5\n  , units: [{ model: US8 }] }]\n")},
+		"address comma tick": {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3b`cret@192.0.2.5, credentials: SW, units: [{ model: US8 }] }]\n")},
 		"address key env":    {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, \"${ADDR}\", units: [{ model: US8 }] }]\n")},
 		"url from env":       {"run", "--config", writeFile(t, "controller: { inform_url: \"${SHORT_PASS}\" }\n")},
 		"option":             {"driver", "serve", "--driver", "sim", "--listen", "unix:///x", "--option", "S3cret"},
