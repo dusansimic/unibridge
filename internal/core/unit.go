@@ -379,7 +379,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	if err := u.loadMgmtVLAN(ctx, sys); err != nil {
 		u.log.Warn("reading the management VLAN failed", "error", err)
 	} else if !u.wireless() && u.uc.Load().MgmtVLAN == 0 {
-		u.log.Warn("the driver does not report the management VLAN, every PVID and VLAN membership change needs approval")
+		u.log.Warn("the driver does not report the management VLAN: each change of a PVID or a VLAN membership, each disable of a port, each new mirror port and each delete of a VLAN in use needs approval")
 	}
 
 	opts := finform.Options{

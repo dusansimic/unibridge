@@ -256,6 +256,7 @@ A port of a LAG or a mirror port is another case: this device type has no LAG an
 commit error, and the port keeps its VLANs. When UniFi then removes one of these VLANs, the VLAN stays on the device, and
 the change gets an error (`still has members`). Each later push gets this error again and waits for approval
 (`vlan-removal`). Remove the LAG or the mirror session in UniFi to end this.
+A push does not enable such a port when it is disabled.
 
 ### Apply order
 

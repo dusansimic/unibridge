@@ -41,7 +41,6 @@
         ]
       },
       {
-        "enabled": true,
         "index": 4,
         "name": "Port 4",
         "speedMbps": 0

@@ -44,6 +44,22 @@ func (h *harness) pushAndApprove(ver, cfg string) {
 	})
 }
 
+// freshConfig returns the settings that the device has now. A collect that runs already can have read the ports before the
+// last push, so this waits for the second new snapshot.
+func (h *harness) freshConfig() *modelv1.SwitchConfig {
+	h.t.Helper()
+	var snap *modelv1.SwitchSnapshot
+	since := time.Now()
+	for range 2 {
+		waitFor(h.t, "a new snapshot", func() bool {
+			snap = h.unit().Snapshot
+			return snap != nil && snap.GetAt().AsTime().After(since)
+		})
+		since = snap.GetAt().AsTime()
+	}
+	return snap.GetConfig()
+}
+
 // wantRefused checks that the admin and the controller see that the push did not change the key. The admin sees it in
 // the plan, or in the event of a push that has nothing to change.
 func (h *harness) wantRefused(ver, key string) {
@@ -247,13 +263,7 @@ func TestMirrorOnTPLinkESS(t *testing.T) {
 	h.launch()
 	h.waitConnected()
 	h.pushAndApprove("v1", demoCfg(t))
-	// Read the switch after the push. The last snapshot of the unit can be older.
-	config := func() *modelv1.SwitchConfig {
-		t.Helper()
-		since := time.Now()
-		waitFor(t, "a new snapshot", func() bool { s := h.unit().Snapshot; return s != nil && s.GetAt().AsTime().After(since) })
-		return h.unit().Snapshot.GetConfig()
-	}
+	config := h.freshConfig
 	wantPort3 := func(name string, cfg *modelv1.SwitchConfig) {
 		t.Helper()
 		if pc := cfg.GetPorts()[2]; pc.GetPvid() != 10 || !slices.Equal(pc.GetUntagged(), []int32{10}) || len(pc.GetTagged()) != 0 {

@@ -506,7 +506,9 @@ func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) erro
 			if gone(p.GetPvid()) {
 				p.Pvid = nil
 			}
-			p.NoVlan = !p.GetTagAll() && len(p.Untagged)+len(p.Tagged) == 0
+			if p.NoVlan = !p.GetTagAll() && len(p.Untagged)+len(p.Tagged) == 0; p.NoVlan {
+				p.Pvid = nil // it can still have the PVID of a VLAN that it is not in
+			}
 		}
 	case modelv1.ChangeKind_CHANGE_KIND_PORT_PVID:
 		have, want, err := port()
