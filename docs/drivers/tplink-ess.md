@@ -137,8 +137,9 @@ change that is not in effect gets an error.
 The switch has no transaction, so a write can fail alone, and an apply can be interrupted after each write. The table is
 safe after each write:
 
-- The driver reads the VLAN table again before and after each write that takes a VLAN from a port, before it moves PVIDs,
-  and after each write that fails. A write without an answer can be done or not, and only a reading shows it.
+- When the driver takes a VLAN from a port, it uses a reading of the VLAN table that is newer than all its writes. When it
+  moves a PVID, the reading is newer than all its changes of VLAN members. It also reads the table after each write that
+  fails. A write without an answer can be done or not, and only a reading shows it.
 - A port loses an old VLAN only when it is in another VLAN, and has all its new VLANs and its new PVID. If not, it keeps
   the old VLAN. So after a failure, a port can be in its old and its new VLANs at the same time. There is one exception:
   a new VLAN that waits for a free place in a full table does not count (see below).
@@ -149,7 +150,7 @@ safe after each write:
 all in another VLAN too. Sometimes there is no safe order: the table is full, and each old VLAN is the only VLAN of a
 port, or the VLAN of its PVID. For example, a port has only VLAN 20 and must move to the new VLAN 30. The driver also
 stops its search for an order after a limit, so it can miss one when many VLANs change at once in a full table. Then the
-changes get an error. Take one VLAN away in UniFi first, and add the new one after that.
+changes get an error. Take an old VLAN away in UniFi first (repeat this if necessary), and add the new one after that.
 
 What is not measured on a real TL-SG108E (issue #13):
 

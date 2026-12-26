@@ -19,7 +19,7 @@ import (
 
 // The order of the VLAN writes. A write can fail and an apply can be interrupted after each write, so the
 // table must be safe after each one: a port first gets its new VLANs and its new PVID, and only then loses
-// its old VLANs. Before a write that takes a VLAN from a port, the driver reads the table again. It does not
+// its old VLANs. Such a write uses a reading of the table that is newer than all other writes. The driver does not
 // take a VLAN from a port that would be in no VLAN after that, or that did not get all its new settings. Only a
 // new VLAN that waits for a free place in the table does not count: an old VLAN must go first then.
 
