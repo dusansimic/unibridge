@@ -521,8 +521,8 @@ func validateUnit(where string, u *Unit, seen map[int32]bool) []error {
 	return errs
 }
 
-// CheckAddress refuses a driver address with user information, such as https://user:password@host. The address gets into
-// errors and logs, and no driver takes credentials from it. The error does not show the address.
+// CheckAddress refuses a driver address or an inform URL with user information, such as https://user:password@host. The
+// address gets into errors and logs, and nothing takes credentials from it. The error does not show the address.
 //
 // It looks for the "@" and does not trust the parts of url.Parse: a password with a "/" moves the "@" into the path. So
 // a URL path must have its "@" as %40. An "@" is normal only in the path or the abstract name of a unix socket.
@@ -548,6 +548,9 @@ func validateInformURL(raw string) error {
 	if raw == "" {
 		return errors.New("is required")
 	}
+	if err := CheckAddress(raw); err != nil {
+		return err
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return errors.New("is not a valid URL") // the cause has the URL, and a URL can have a password
@@ -556,7 +559,7 @@ func validateInformURL(raw string) error {
 		return errors.New("must use the http scheme")
 	}
 	if _, err := netip.ParseAddr(u.Hostname()); err != nil {
-		return fmt.Errorf("host %q must be an IP literal, not a hostname", u.Hostname())
+		return errors.New("host must be an IP literal, not a hostname") // in http://user:1 #2@host, the host is the user name
 	}
 	return nil
 }

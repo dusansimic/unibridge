@@ -189,6 +189,37 @@ func TestAddress(t *testing.T) {
 	}
 }
 
+func TestInformURL(t *testing.T) {
+	parse := func(line string) (*Config, error) {
+		return Parse([]byte(strings.Replace(minimal, "http://127.0.0.1:8080/inform", line, 1)), env(nil))
+	}
+	for _, u := range []string{
+		"http://192.0.2.1:8080/inform", "http://192.0.2.1/inform", "http://[2001:db8::1]:8080/inform", "http://[2001:db8::1]/inform",
+		"http://[fe80::1%25eth0]:8080/inform", "http://192.0.2.1:8080/a%40b",
+	} {
+		if cfg, err := parse(u); err != nil || cfg.Controller.InformURL != u {
+			t.Errorf("%q must be valid: %v", u, err)
+		}
+	}
+	const refused = "must not have a user name or a password"
+	for u, want := range map[string]string{
+		"http://admin:S3cret@192.0.2.1:8080/inform":     refused,
+		"http://admin:S3cret@[2001:db8::1]:8080/inform": refused,
+		"http://S3token@192.0.2.1:8080/inform":          refused,
+		"http://:S3cret@192.0.2.1:8080/inform":          refused,
+		"http://admin:12/S3@192.0.2.1:8080/inform":      refused,
+		"http://admin:S3cret%40192.0.2.1:8080/inform":   refused,
+		"http://admin:12/S3%40192.0.2.1:8080/inform":    "IP literal",
+		"http://admin:12 #S3@192.0.2.1:8080/inform":     "IP literal", // YAML cuts the value at the " #"
+	} {
+		_, err := parse(u)
+		if err == nil || !strings.Contains(err.Error(), "controller.inform_url: ") || !strings.Contains(err.Error(), want) ||
+			strings.Contains(err.Error(), "S3") || strings.Contains(err.Error(), "admin") {
+			t.Errorf("%q: %v", u, err)
+		}
+	}
+}
+
 func TestYAMLTags(t *testing.T) {
 	src := strings.Replace(minimal, "driver: sim", "driver: sim\n    options: { a: !!str 12, b: \"!x\", c: \"${V}\" }", 1)
 	cfg, err := Parse([]byte(src), env(map[string]string{"V": "!y"}))
