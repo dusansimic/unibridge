@@ -250,9 +250,12 @@ type apDevice struct {
 	applies     int
 	refuseSSID  string                      // refuses a config with this WLAN
 	tag         bool                        // each change can cut the management path
-	noResults   bool                        // an apply does nothing and gives no results
+	noResults   int                         // so many applies do nothing and give no results
+	silent      bool                        // an apply works, but gives no results
 	info        func(*modelv1.WirelessInfo) // changes the answer of WirelessInfo
 	onPlan      func(*modelv1.WirelessConfig)
+	needNew     bool // the config of the device changed: only a plan from after that works
+	newPlan     *modelv1.WirelessPlan
 }
 
 func (d *apDevice) WirelessInfo(ctx context.Context, unit int32) (*modelv1.WirelessInfo, error) {
@@ -301,6 +304,7 @@ func (d *apDevice) PlanWireless(ctx context.Context, unit int32, desired *modelv
 			c.OldValue = "was " + apKey
 		}
 	}
+	d.newPlan = p
 	return p, err
 }
 
@@ -311,8 +315,16 @@ func (d *apDevice) ApplyWireless(ctx context.Context, unit int32, plan *modelv1.
 		return nil, d.applyErr
 	}
 	d.applies++
-	if d.noResults {
+	if d.needNew && plan != d.newPlan {
+		return nil, errors.New("the config changed after the plan was made")
+	}
+	if d.noResults > 0 {
+		d.noResults--
 		return &modelv1.ApplyResult{}, nil
+	}
+	if d.silent {
+		_, err := d.Sim.ApplyWireless(ctx, unit, plan)
+		return &modelv1.ApplyResult{}, err
 	}
 	for _, c := range plan.GetChanges() {
 		if d.failKinds[c.GetKind()] > 0 {
@@ -854,14 +866,100 @@ func TestAccessPointRadiosAwayForAMoment(t *testing.T) {
 	waitFor(t, "WPA2", func() bool { return d.wlans() == "home WPA2, home WPA2" })
 }
 
+// Somebody changes another part of the device config while a plan waits. The changes of the plan are still the same, so
+// the approval must write them, and not an old plan that the driver refuses.
+func TestAccessPointApproveAfterChangeOnDevice(t *testing.T) {
+	h, d, push := openToWPA2(t, nil)
+	h.ctl.push("v2", strings.ReplaceAll(push, "countrycode=840", "countrycode=276"))
+	id := h.held("v2")
+	d.set(func(d *apDevice) { d.needNew, d.newPlan = true, nil })
+	h.approve(id)
+	if got := d.Wireless().GetCountry(); got != "DE" || d.wlans() != "home WPA2, home WPA2" || len(h.plans(store.PlanFailed)) != 0 {
+		t.Fatalf("country %s, WLANs %s, commit errors %s", got, d.wlans(), h.commitErrors())
+	}
+}
+
 // Without a result nothing tells that the change was made.
 func TestAccessPointMissingResults(t *testing.T) {
 	h, d, push := openToWPA2(t, nil)
-	d.set(func(d *apDevice) { d.noResults = true })
+	d.set(func(d *apDevice) { d.noResults = 1 })
 	h.ctl.push("v2", push)
 	waitFor(t, "the failed plan", func() bool { return len(h.plans(store.PlanFailed)) == 1 })
-	d.set(func(d *apDevice) { d.noResults = false })
-	waitFor(t, "no open WLAN", func() bool { return !strings.Contains(d.wlans(), "open") })
+	waitFor(t, "WPA2", func() bool { return d.wlans() == "home WPA2, home WPA2" })
+
+	// The config is correct now, but the driver never said that the WLAN runs with it: the commit error stays.
+	works := func() int { return h.events("work now") }
+	waitFor(t, "the event", func() bool { return works() == 1 })
+	for _, tc := range []struct {
+		ver, ssid, want string
+		set             func(d *apDevice)
+	}{
+		{"v3", "cafe", "no result", func(d *apDevice) { d.silent = true }},
+		{"v4", "bar", "write failed", func(d *apDevice) { // also after a second try without a result
+			d.silent = false
+			d.failKinds = map[modelv1.ChangeKind]int{modelv1.ChangeKind_CHANGE_KIND_WLAN_SSID: 1}
+			d.afterFail = func() { d.silent = true }
+		}},
+	} {
+		d.set(tc.set)
+		h.ctl.push(tc.ver, strings.ReplaceAll(push, "ssid=home", "ssid="+tc.ssid))
+		waitFor(t, "the new SSID", func() bool { return d.wlans() == tc.ssid+" WPA2, "+tc.ssid+" WPA2" })
+		waitFor(t, "the commit error", func() bool { return strings.Contains(h.commitErrors(), tc.want) })
+		time.Sleep(200 * time.Millisecond) // the time for the look at the result
+		if errs := h.commitErrors(); !strings.Contains(errs, tc.want) || works() != 1 {
+			t.Fatalf("%s: commit errors %q, %d events", tc.ver, errs, works())
+		}
+	}
+}
+
+// The mask must know the key of a WLAN that the parser refuses: the device can still have the WLAN.
+func TestAccessPointRefusedWLANIsMasked(t *testing.T) {
+	h, d, push := openToWPA2(t, nil)
+	h.ctl.push("v2", push)
+	waitFor(t, "WPA2", func() bool { return d.wlans() == "home WPA2, home WPA2" })
+	h.shutdown() // the next engine does not know the key
+	d.set(func(d *apDevice) { d.leakChanges = true })
+	h.launch()
+	h.ctl.push("v3", push+"aaa.1.ft.status=enabled\naaa.2.ft.status=enabled\n")
+	waitFor(t, "no WLAN", func() bool { return d.wlans() == "" })
+	waitFor(t, "v3 reported", func() bool { return h.ctl.reported() == "v3" })
+	h.noKey("after the refusal")
+}
+
+// A radio can come up after unibridge. The unit does not present it, so a plan would remove its WLANs.
+func TestAccessPointRadioComesLater(t *testing.T) {
+	h, d, push := openToWPA2(t, nil)
+	h.shutdown()
+	d.set(func(d *apDevice) { d.info = func(i *modelv1.WirelessInfo) { i.Radios = i.Radios[:1] } })
+	h.ctl.push("", "")
+	h.launch()
+	h.waitAP()
+	d.set(func(d *apDevice) { d.info = nil })
+	h.ctl.push("v2", push)
+	waitFor(t, "the event", func() bool { return h.hasEvent("did not report radio 2 when unibridge started") })
+	if got := d.wlans(); got != "home open, home open" {
+		t.Fatalf("WLANs %q", got)
+	}
+}
+
+// The order of the VLANs in the capabilities has no meaning, so it is not another driver.
+func TestAccessPointFailedChangeVLANOrder(t *testing.T) {
+	h, d, push := openToWPA2(t, nil)
+	flip := false
+	d.set(func(d *apDevice) {
+		d.info = func(i *modelv1.WirelessInfo) {
+			if i.Caps.VlanIds = []int32{0, 20}; flip {
+				i.Caps.VlanIds = []int32{20, 0}
+			}
+			flip = !flip
+		}
+		d.failKinds = map[modelv1.ChangeKind]int{modelv1.ChangeKind_CHANGE_KIND_WLAN_SECURITY: 1}
+	})
+	h.ctl.push("v2", push)
+	waitFor(t, "WPA2", func() bool { return d.wlans() == "home WPA2, home WPA2" })
+	if h.hasEvent("the capabilities of the driver changed") {
+		t.Fatal("the order of the VLANs counts as a change")
+	}
 }
 
 // The driver refuses the WLAN in the second try: it is removed, and the controller gets the reason.
@@ -899,11 +997,21 @@ func TestAccessPointDriverRefusesOneWLAN(t *testing.T) {
 
 func (h *apHarness) hasEvent(text string) bool {
 	h.t.Helper()
+	return h.events(text) > 0
+}
+
+func (h *apHarness) events(text string) (n int) {
+	h.t.Helper()
 	events, err := h.st.ListEvents(h.t.Context(), "", 500, 0)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return slices.ContainsFunc(events, func(e store.Event) bool { return strings.Contains(e.Message, text) })
+	for _, e := range events {
+		if strings.Contains(e.Message, text) {
+			n++
+		}
+	}
+	return n
 }
 
 // The database never has the push of an access point. So after a restart the unit asks for it again, also when it was

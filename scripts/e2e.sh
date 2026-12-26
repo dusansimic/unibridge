@@ -8,6 +8,9 @@
 #   NETWORK=11.1.61|10.6|unihosted|vm   controller flavour (default 11.1.61); vm needs UB_CTRL_HOST and E2E_REUSE=1.
 #                          10.6 has no API keys, so the seed runs on 10.6.109 only with unihosted
 #   E2E_AP=1               test a wireless access point unit instead of a switch unit
+#   E2E_AP_URL=URL         with E2E_AP=1: use this remote driver (unibridge-agent) in place of the sim. Its token is in
+#                          E2E_AP_TOKEN and its CA file in E2E_AP_CA. E2E_AP_CHECK is a command that checks the
+#                          device before the WLANs are deleted. scripts/openwrt-vm.sh sets them.
 #   E2E_KEEP=1             leave the controller running (and keep its data) afterwards
 #   E2E_REUSE=1            do not start the controller; use the one that already runs (it must not have the unit or VLAN 10 and 20)
 #   E2E_LOGS=DIR           where to write logs (default .data/e2e-logs/<network>)
@@ -56,7 +59,14 @@ die() { echo "e2e: $*" >&2; exit 1; }
 
 ub_configure() {
   local options='{ ports: "8" }' model=US8 ports='        ports: { uplink: 1, protected: [1] }'
+  local driver=sim address=''
   [ "${E2E_AP:-0}" != 1 ] || options='{ radios: "2g,5g" }' model=UAL6 ports=''
+  if [ "${E2E_AP:-0}" = 1 ] && [ -n "${E2E_AP_URL:-}" ]; then
+    export E2E_AP_TOKEN="${E2E_AP_TOKEN:?}"
+    driver=remote options="{ ca_file: \"${E2E_AP_CA:?}\" }"
+    address="    address: $E2E_AP_URL
+    credentials: { password_env: E2E_AP_TOKEN }"
+  fi
   cat > "$work/unibridge.yaml" <<YAML
 controller:
   inform_url: $CTL_INFORM_URL
@@ -67,7 +77,8 @@ database:
   path: $work/unibridge.db
 targets:
   - name: $ub_name
-    driver: sim
+    driver: $driver
+$address
     options: $options
     poll: 5s
     units:
@@ -673,6 +684,8 @@ if [ "${E2E_AP:-0}" = 1 ]; then
   ap_wlans
   ap_restart
   ap_country
+  # shellcheck disable=SC2086 # a command with its arguments
+  [ -z "${E2E_AP_CHECK:-}" ] || $E2E_AP_CHECK
   ap_no_wlans
   check_secrets
   kill -0 "$ub_pid" # unibridge must still run

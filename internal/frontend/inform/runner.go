@@ -192,6 +192,7 @@ type Runner struct {
 	pushMu  sync.Mutex // held while the session or written changes, so that the pending push stays the same
 	written *Written   // see SavedState
 	writing bool       // between StartWrite and MarkWritten
+	part    bool       // the device has only a part of the applied push
 	// rebasing is true during rebase: its steps are not saved, because a restart cannot go on in the middle of it.
 	rebasing bool
 
@@ -364,8 +365,12 @@ func (r *Runner) apply(reply []byte) (effects []inform.Effect, back bool) {
 	if _, _, after := r.sess.Pending(); !before || after {
 		return effects, false
 	}
-	if r.written != nil && !r.writing { // MarkWritten does it after a write
-		if err := r.rebase(*r.written, r.applied()); err != nil {
+	written := r.written
+	if written == nil && r.part { // the same push, with the version that the unit reported
+		written = &Written{Push: r.applied()}
+	}
+	if written != nil && !r.writing { // MarkWritten does it after a write
+		if err := r.rebase(*written, r.applied()); err != nil {
 			effects = append(effects, inform.Effect{Kind: inform.EffectStateSaveFailed, Text: err.Error()})
 		}
 	}
@@ -395,7 +400,7 @@ func (r *Runner) rebase(written Written, wanted Push) error {
 	}
 	r.rebasing = true
 	err := errors.Join(r.setPending(p), r.sess.MarkApplied(p.CfgVersion), r.setPending(wanted))
-	r.rebasing, r.written = false, nil
+	r.rebasing, r.written, r.part = false, nil, !written.Complete
 	return errors.Join(err, r.save())
 }
 
@@ -437,7 +442,7 @@ func (r *Runner) MarkApplied(cfgversion, systemCfg string) error {
 }
 
 func (r *Runner) markPending(cfgversion string) error {
-	r.written = nil
+	r.written, r.part = nil, false
 	if err := r.sess.MarkApplied(cfgversion); err != nil {
 		return fmt.Errorf("inform: save session state: %w", err)
 	}

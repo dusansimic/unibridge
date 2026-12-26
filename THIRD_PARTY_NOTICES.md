@@ -6,7 +6,7 @@ text of each Go module is in its source repository and in the module cache
 (`go-licenses save ./...` collects them).
 
 The Go list comes from `go-licenses report ./...` and covers every module linked into the binary
-(direct and indirect). The web list holds the production dependencies of `web/package.json`; their own
+(direct and indirect). `unibridge-agent` links a part of these modules. The web list holds the production dependencies of `web/package.json`; their own
 dependencies are installed by pnpm (see `web/pnpm-lock.yaml`) and are permissively licensed (MIT, ISC, Apache-2.0, BSD).
 `mise run licenses` fails the build for a forbidden or restricted Go license.
 

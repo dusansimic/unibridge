@@ -1,0 +1,30 @@
+Survey data from phy0-ap1
+	frequency:			2412 MHz
+	noise:				-92 dBm
+	channel active time:		120 ms
+	channel busy time:		15 ms
+Survey data from phy0-ap1
+	frequency:			2417 MHz
+	noise:				-92 dBm
+	channel active time:		120 ms
+	channel busy time:		15 ms
+Survey data from phy0-ap1
+	frequency:			2422 MHz
+	noise:				-92 dBm
+	channel active time:		120 ms
+	channel busy time:		15 ms
+Survey data from phy0-ap1
+	frequency:			2427 MHz
+	noise:				-92 dBm
+	channel active time:		130 ms
+	channel busy time:		16 ms
+Survey data from phy0-ap1
+	frequency:			2432 MHz
+	noise:				-92 dBm
+	channel active time:		120 ms
+	channel busy time:		15 ms
+Survey data from phy0-ap1
+	frequency:			2437 MHz
+	noise:				-92 dBm
+	channel active time:		120 ms
+	channel busy time:		15 ms

@@ -3,9 +3,9 @@
 A unit with a UniFi access point model is a wireless unit. The controller adopts it as an access point, pushes the WLANs
 and radio settings, and unibridge applies them through a driver with the wireless facet.
 
-> **Experimental.** Only the `sim` driver has a wireless facet in this repository (and `remote`, which forwards to a
-> driver server). No driver for a real access point exists yet. The behaviour was measured with the dev controllers
-> (Network 10.6.109 and 11.1.61).
+> **Experimental.** Nobody has tested this on a real access point. The drivers with a wireless facet are
+> [`openwrt`](drivers/openwrt.md) (on the access point, through `remote`) and `sim`. The behaviour was measured with the
+> dev controllers (Network 10.6.109 and 11.1.61) and with an OpenWrt virtual machine.
 
 ## Models and units
 
@@ -88,7 +88,7 @@ When the push says that Wi-Fi is off, unibridge removes all WLANs that it made.
 A WLAN must not run with old settings, because it can be open or in a wrong VLAN. When the device does not take a change
 of a WLAN:
 
-1. unibridge tries the change one more time.
+1. unibridge tries the change one more time. The commit error goes away only when the driver confirms the new settings.
 2. When this fails too, it removes the WLAN. The controller shows a commit error. To get the WLAN back, change a setting
    in UniFi, so that the controller sends a new push.
 3. When it cannot remove the WLAN, for example because the device does not answer, it tries again after 30 seconds, then
@@ -99,9 +99,10 @@ There are three exceptions:
 - When the driver marks the removal of a WLAN with `mgmt-path`, unibridge does not remove it. The WLAN keeps its **old
   settings**, and an event names it. unibridge tries the change again and again, because it was approved. The other WLANs
   do not wait for it.
-- When the next try needs a change with `mgmt-path` that nobody approved, unibridge makes a new plan of the push, and this
-  plan waits for an approval. This happens, for example, when the driver refuses the WLAN now. Until then **all WLANs with
-  failed changes keep their old settings**, because the plan makes all its changes or none. So look at the plan soon.
+- When the next try needs a change with `mgmt-path` that nobody approved, unibridge makes a new plan of the push after 30
+  seconds, and this plan waits for an approval. This happens, for example, when the driver refuses the WLAN now. Until
+  then **all WLANs with failed changes keep their old settings**, because the plan makes all its changes or none. So look
+  at the plan soon.
 - When a newer push with other WLANs waits for an approval, unibridge writes nothing of the older push. The WLANs stay as
   they are until you approve the plan, so do not wait long when a plan makes an open WLAN secure.
 
@@ -113,7 +114,8 @@ A radio or country change that fails is not tried again. The commit error stays 
 - unibridge ignores the site setting for wireless meshing and a management VLAN that UniFi sets for the access point.
 - Access point models with more than one Ethernet port are not tested.
 - When the device does not report one of its radios for some time, unibridge plans no push until the radio is back. After a
-  radio is removed for good, restart unibridge.
+  radio is removed for good, restart unibridge. Restart it also when an event says that the device did not report a radio
+  when unibridge started: the unit does not present that radio, so unibridge plans no push.
 - When the device does not report its radios at the start, the whole target tries again with longer delays, as for a switch.
   When it answers but reports no radios, the unit stays off until you change the target or restart unibridge.
 - The controller allows only 4 WLANs on each radio as long as the site settings for wireless meshing are on.

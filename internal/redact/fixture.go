@@ -330,7 +330,7 @@ const (
 // wlanMessage is a commit error of one WLAN: the fixed texts of internal/class and of diff.ValidateWireless, after the
 // quoted SSID.
 var wlanMessage = regexp.MustCompile(`^WLAN ("(?:[^"\\]|\\.)*"): ((` + strings.Join([]string{
-	`its settings do not fit together`, `the device has no radio for it`, `WPA-Enterprise is not supported`,
+	`its settings do not fit together`, `the device has no radio for it`, `its radio is off in UniFi, and the device cannot turn the radio off`, `WPA-Enterprise is not supported`,
 	`the guest portal is not supported`, `a WLAN schedule is not supported`, `the MAC address filter is not supported`,
 	`private pre-shared keys are not supported`, `fast roaming \(802\.11r\) is not supported`, `Hotspot 2\.0 is not supported`,
 	`wireless uplink and mesh are not supported`, `dynamic VLAN is not supported`, `its usage is not supported`,

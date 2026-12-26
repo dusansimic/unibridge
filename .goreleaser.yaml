@@ -4,19 +4,39 @@
 version: 2
 project_name: unibridge
 builds:
-  - main: ./cmd/unibridge
+  - id: unibridge
+    main: ./cmd/unibridge
     env: [CGO_ENABLED=0]
     goos: [linux]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: ["-s -w -X main.version=v{{ .Version }} -X main.commit={{ .ShortCommit }}"]
+  # The small binary for the devices that run a driver (OpenWrt access points, Linux switches).
+  - id: unibridge-agent
+    main: ./cmd/unibridge-agent
+    binary: unibridge-agent
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64, arm, mips, mipsle, "386"]
+    goarm: ["5"] # software floating point: it runs on each ARM device of OpenWrt
+    gomips: [softfloat]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version=v{{ .Version }} -X main.commit={{ .ShortCommit }}"]
 archives:
-  - wrap_in_directory: true
+  - id: unibridge
+    ids: [unibridge]
+    wrap_in_directory: true
     files: [LICENSE, THIRD_PARTY_NOTICES.md, README.md, unibridge.example.yaml]
+  - id: unibridge-agent
+    ids: [unibridge-agent]
+    name_template: "unibridge-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}{{ with .Mips }}_{{ . }}{{ end }}"
+    wrap_in_directory: true
+    files: [LICENSE, THIRD_PARTY_NOTICES.md, docs/drivers/openwrt.md, deploy/openwrt/*]
 checksum:
   name_template: checksums.txt
 nfpms:
-  - formats: [deb]
+  - ids: [unibridge]
+    formats: [deb]
     maintainer: Dušan Simić <dusan.simic1810@gmail.com>
     description: Presents non-Ubiquiti devices to a UniFi Network controller
     homepage: https://github.com/dusansimic/unibridge

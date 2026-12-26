@@ -1,0 +1,225 @@
+Wiphy phy0
+	Band 1:
+		HT TX/RX MCS rate indexes supported: 0-15
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+		Frequencies:
+			* 2412.0 MHz [1] (30.0 dBm)
+			* 2417.0 MHz [2] (30.0 dBm)
+			* 2422.0 MHz [3] (30.0 dBm)
+			* 2427.0 MHz [4] (30.0 dBm)
+			* 2432.0 MHz [5] (30.0 dBm)
+			* 2437.0 MHz [6] (30.0 dBm)
+			* 2442.0 MHz [7] (30.0 dBm)
+			* 2447.0 MHz [8] (30.0 dBm)
+			* 2452.0 MHz [9] (30.0 dBm)
+			* 2457.0 MHz [10] (30.0 dBm)
+			* 2462.0 MHz [11] (30.0 dBm)
+			* 2467.0 MHz [12] (disabled)
+			* 2472.0 MHz [13] (disabled)
+			* 2484.0 MHz [14] (disabled)
+	Band 2:
+		HT TX/RX MCS rate indexes supported: 0-15
+			1 streams: MCS 0-9
+			2 streams: MCS 0-9
+			3 streams: MCS 0-9
+			4 streams: MCS 0-9
+			5 streams: MCS 0-9
+			6 streams: MCS 0-9
+			7 streams: MCS 0-9
+			8 streams: MCS 0-9
+			1 streams: MCS 0-9
+			2 streams: MCS 0-9
+			3 streams: MCS 0-9
+			4 streams: MCS 0-9
+			5 streams: MCS 0-9
+			6 streams: MCS 0-9
+			7 streams: MCS 0-9
+			8 streams: MCS 0-9
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+		Frequencies:
+			* 5180.0 MHz [36] (23.0 dBm)
+			* 5200.0 MHz [40] (23.0 dBm)
+			* 5220.0 MHz [44] (23.0 dBm)
+			* 5240.0 MHz [48] (23.0 dBm)
+			* 5260.0 MHz [52] (24.0 dBm) (radar detection)
+			* 5280.0 MHz [56] (24.0 dBm) (radar detection)
+			* 5300.0 MHz [60] (24.0 dBm) (radar detection)
+			* 5320.0 MHz [64] (24.0 dBm) (radar detection)
+			* 5500.0 MHz [100] (24.0 dBm) (radar detection)
+			* 5520.0 MHz [104] (24.0 dBm) (radar detection)
+			* 5540.0 MHz [108] (24.0 dBm) (radar detection)
+			* 5560.0 MHz [112] (24.0 dBm) (radar detection)
+			* 5580.0 MHz [116] (24.0 dBm) (radar detection)
+			* 5600.0 MHz [120] (24.0 dBm) (radar detection)
+			* 5620.0 MHz [124] (24.0 dBm) (radar detection)
+			* 5640.0 MHz [128] (24.0 dBm) (radar detection)
+			* 5660.0 MHz [132] (24.0 dBm) (radar detection)
+			* 5680.0 MHz [136] (24.0 dBm) (radar detection)
+			* 5700.0 MHz [140] (24.0 dBm) (radar detection)
+			* 5745.0 MHz [149] (30.0 dBm)
+			* 5765.0 MHz [153] (30.0 dBm)
+			* 5785.0 MHz [157] (30.0 dBm)
+			* 5805.0 MHz [161] (30.0 dBm)
+			* 5825.0 MHz [165] (30.0 dBm)
+			* 5845.0 MHz [169] (27.0 dBm) (no IR)
+			* 5855.0 MHz [171] (27.0 dBm) (no IR)
+			* 5860.0 MHz [172] (27.0 dBm) (no IR)
+			* 5865.0 MHz [173] (27.0 dBm) (no IR)
+			* 5870.0 MHz [174] (27.0 dBm) (no IR)
+			* 5875.0 MHz [175] (27.0 dBm) (no IR)
+			* 5880.0 MHz [176] (27.0 dBm) (no IR)
+			* 5885.0 MHz [177] (27.0 dBm) (no IR)
+			* 5890.0 MHz [178] (disabled)
+			* 5895.0 MHz [179] (disabled)
+			* 5900.0 MHz [180] (disabled)
+			* 5905.0 MHz [181] (disabled)
+			* 5910.0 MHz [182] (disabled)
+			* 5915.0 MHz [183] (disabled)
+			* 5920.0 MHz [184] (disabled)
+			* 5925.0 MHz [185] (disabled)
+	Band 4:
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+				1 streams: MCS 0-11
+				2 streams: MCS 0-11
+		Frequencies:
+			* 5955.0 MHz [1] (12.0 dBm) (no IR)
+			* 5975.0 MHz [5] (12.0 dBm) (no IR)
+			* 5995.0 MHz [9] (12.0 dBm) (no IR)
+			* 6015.0 MHz [13] (12.0 dBm) (no IR)
+			* 6035.0 MHz [17] (12.0 dBm) (no IR)
+			* 6055.0 MHz [21] (12.0 dBm) (no IR)
+			* 6075.0 MHz [25] (12.0 dBm) (no IR)
+			* 6095.0 MHz [29] (12.0 dBm) (no IR)
+			* 6115.0 MHz [33] (12.0 dBm) (no IR)
+			* 6135.0 MHz [37] (12.0 dBm) (no IR)
+			* 6155.0 MHz [41] (12.0 dBm) (no IR)
+			* 6175.0 MHz [45] (12.0 dBm) (no IR)
+			* 6195.0 MHz [49] (12.0 dBm) (no IR)
+			* 6215.0 MHz [53] (12.0 dBm) (no IR)
+			* 6235.0 MHz [57] (12.0 dBm) (no IR)
+			* 6255.0 MHz [61] (12.0 dBm) (no IR)
+			* 6275.0 MHz [65] (12.0 dBm) (no IR)
+			* 6295.0 MHz [69] (12.0 dBm) (no IR)
+			* 6315.0 MHz [73] (12.0 dBm) (no IR)
+			* 6335.0 MHz [77] (12.0 dBm) (no IR)
+			* 6355.0 MHz [81] (12.0 dBm) (no IR)
+			* 6375.0 MHz [85] (12.0 dBm) (no IR)
+			* 6395.0 MHz [89] (12.0 dBm) (no IR)
+			* 6415.0 MHz [93] (12.0 dBm) (no IR)
+			* 6435.0 MHz [97] (12.0 dBm) (no IR)
+			* 6455.0 MHz [101] (12.0 dBm) (no IR)
+			* 6475.0 MHz [105] (12.0 dBm) (no IR)
+			* 6495.0 MHz [109] (12.0 dBm) (no IR)
+			* 6515.0 MHz [113] (12.0 dBm) (no IR)
+			* 6535.0 MHz [117] (12.0 dBm) (no IR)
+			* 6555.0 MHz [121] (12.0 dBm) (no IR)
+			* 6575.0 MHz [125] (12.0 dBm) (no IR)
+			* 6595.0 MHz [129] (12.0 dBm) (no IR)
+			* 6615.0 MHz [133] (12.0 dBm) (no IR)
+			* 6635.0 MHz [137] (12.0 dBm) (no IR)
+			* 6655.0 MHz [141] (12.0 dBm) (no IR)
+			* 6675.0 MHz [145] (12.0 dBm) (no IR)
+			* 6695.0 MHz [149] (12.0 dBm) (no IR)
+			* 6715.0 MHz [153] (12.0 dBm) (no IR)
+			* 6735.0 MHz [157] (12.0 dBm) (no IR)
+			* 6755.0 MHz [161] (12.0 dBm) (no IR)
+			* 6775.0 MHz [165] (12.0 dBm) (no IR)
+			* 6795.0 MHz [169] (12.0 dBm) (no IR)
+			* 6815.0 MHz [173] (12.0 dBm) (no IR)
+			* 6835.0 MHz [177] (12.0 dBm) (no IR)
+			* 6855.0 MHz [181] (12.0 dBm) (no IR)
+			* 6875.0 MHz [185] (12.0 dBm) (no IR)
+			* 6895.0 MHz [189] (12.0 dBm) (no IR)
+			* 6915.0 MHz [193] (12.0 dBm) (no IR)
+			* 6935.0 MHz [197] (12.0 dBm) (no IR)
+			* 6955.0 MHz [201] (12.0 dBm) (no IR)
+			* 6975.0 MHz [205] (12.0 dBm) (no IR)
+			* 6995.0 MHz [209] (12.0 dBm) (no IR)
+			* 7015.0 MHz [213] (12.0 dBm) (no IR)
+			* 7035.0 MHz [217] (12.0 dBm) (no IR)
+			* 7055.0 MHz [221] (12.0 dBm) (no IR)
+			* 7075.0 MHz [225] (12.0 dBm) (no IR)
+			* 7095.0 MHz [229] (12.0 dBm) (no IR)
+			* 7115.0 MHz [233] (12.0 dBm) (no IR)
+	Band 5:
+		HT TX/RX MCS rate indexes supported: 0-15
+		Frequencies:

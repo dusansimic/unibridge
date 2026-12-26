@@ -647,6 +647,14 @@ func TestPendAgain(t *testing.T) {
 			t.Fatalf("pending %q %q %v, reported %q", ver, cfg, ok, r.SessionState().CfgVersion)
 		}
 	}
+	// The controller took over the version of the unit, and sends the same content with it. The device still needs it.
+	if _, back := r.apply([]byte(`{"_type":"setparam","cfgversion":"0","system_cfg":"a=1\n"}`)); !back {
+		t.Fatal("not back")
+	}
+	if ver, cfg, ok := r.Pending(); !ok || ver != partVersion || cfg != "a=1\n" || r.SessionState().CfgVersion != noVersion {
+		t.Fatalf("pending %q %q %v, reported %q", ver, cfg, ok, r.SessionState().CfgVersion)
+	}
+	r.apply([]byte(`{"_type":"setparam","cfgversion":"v1","system_cfg":"a=1\n"}`))
 	if err := r.MarkApplied("v1", "a=1\n"); err != nil || r.SessionState().CfgVersion != "v1" {
 		t.Fatalf("reported %q, %v", r.SessionState().CfgVersion, err)
 	}

@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,7 +87,8 @@ type wifiFix struct {
 	want    *modelv1.WirelessConfig // asked, without the WLANs that are given up; no country and no radios
 	decided []*modelv1.Change       // the changes of the plan, which the gate or an admin let through
 	caps    proto.Message           // the capabilities that the plan was made with
-	failed  map[string]bool         // the ids of the WLANs with a failed change
+	first   map[string]bool         // the ids of the WLANs that failed in the apply of the push
+	failed  map[diff.WlanKey]bool   // WLANs whose last change failed: the driver did not say yet that they run as wanted
 	removed map[string]string       // id -> SSID of the WLANs that are given up
 	refused []class.CommitError     // the reasons of the driver for some of them
 	kept    map[diff.WlanKey]bool   // WLANs that must not be removed: that can cut the management path
@@ -97,10 +99,10 @@ type wifiFix struct {
 
 // newWifiFix returns the work for the failed WLAN changes of an apply, nil when none failed.
 func newWifiFix(ps *planSet, res *modelv1.ApplyResult) *wifiFix {
-	failed := map[string]bool{}
+	first, failed := map[string]bool{}, map[diff.WlanKey]bool{}
 	for _, cr := range res.GetResults() {
 		if i := int(cr.GetChangeIndex()); !cr.GetOk() && i >= 0 && i < len(ps.changes) && ps.changes[i].GetWlan() != "" {
-			failed[ps.changes[i].GetWlan()] = true
+			first[ps.changes[i].GetWlan()], failed[keyOfChange(ps.changes[i])] = true, true
 		}
 	}
 	if len(failed) == 0 {
@@ -108,7 +110,28 @@ func newWifiFix(ps *planSet, res *modelv1.ApplyResult) *wifiFix {
 	}
 	return &wifiFix{
 		asked: ps.wifi.GetWlans(), want: &modelv1.WirelessConfig{Wlans: ps.wifi.GetWlans()}, decided: ps.changes, caps: ps.caps,
-		failed: failed, removed: map[string]string{}, kept: map[diff.WlanKey]bool{},
+		first: first, failed: failed, removed: map[string]string{}, kept: map[diff.WlanKey]bool{},
+	}
+}
+
+func keyOfChange(c *modelv1.Change) diff.WlanKey {
+	return diff.WlanKey{Radio: c.GetRadio(), ID: c.GetWlan()}
+}
+
+// again records the result of another try. A WLAN that is not in the plan keeps its failure: the plan compares only the
+// config, and a WLAN with the correct config can still not run.
+func (f *wifiFix) again(changes []*modelv1.Change, res *modelv1.ApplyResult, err error) {
+	ok := map[int32]bool{}
+	for _, cr := range res.GetResults() {
+		ok[cr.GetChangeIndex()] = err == nil && cr.GetOk()
+	}
+	for _, c := range changes {
+		delete(f.failed, keyOfChange(c))
+	}
+	for i, c := range changes {
+		if c.GetWlan() != "" && !ok[int32(i)] {
+			f.failed[keyOfChange(c)] = true
+		}
 	}
 }
 
@@ -131,7 +154,7 @@ func oldOnAir(p *modelv1.WirelessPlan) map[diff.WlanKey]bool {
 	out := map[diff.WlanKey]bool{}
 	for _, c := range p.GetChanges() {
 		if c.GetWlan() != "" && c.GetKind() != modelv1.ChangeKind_CHANGE_KIND_WLAN_CREATE {
-			out[diff.WlanKey{Radio: c.GetRadio(), ID: c.GetWlan()}] = true
+			out[keyOfChange(c)] = true
 		}
 	}
 	return out
@@ -144,6 +167,7 @@ const (
 	fixEnd   fixStep = iota // nothing to do now
 	fixAgain                // the next round, at once
 	fixLater                // the next round, after a delay
+	fixPlan                 // the reconciler plans the push again, after a delay
 )
 
 // fixWifi tries the failed WLAN changes one more time. WLANs that then still have old settings are removed. It returns
@@ -153,8 +177,11 @@ func (u *unitRT) fixWifi(ctx context.Context) time.Duration {
 	for i := 0; i < 4 && step == fixAgain; i++ { // try, give up, remove, look at the result
 		step = u.fixRound(ctx)
 	}
-	if step == fixEnd {
+	switch step {
+	case fixEnd:
 		return 0
+	case fixPlan: // with a delay: the apply of the new plan can fail in the same way
+		return u.e.tun.retryDelay
 	}
 	u.applyMu.Lock()
 	defer u.applyMu.Unlock()
@@ -228,9 +255,11 @@ func (u *unitRT) fixRound(ctx context.Context) fixStep {
 	f.tried = true
 	actx, cancel := context.WithTimeout(u.e.applyCtx, u.e.tun.applyTimeout)
 	defer cancel()
-	if _, err := u.wifi.ApplyWireless(actx, u.index, plan); err != nil {
+	res, err := u.wifi.ApplyWireless(actx, u.index, plan)
+	if err != nil {
 		u.log.Warn("trying the failed Wi-Fi changes again failed", "error", u.t.maskErr(err))
 	}
+	f.again(plan.GetChanges(), res, err)
 	if u.held != nil { // its plan is from before this write: the next round and an approval make it again
 		u.held = nil
 		return fixLater
@@ -260,8 +289,7 @@ func (u *unitRT) planAgain(why string) fixStep {
 	}
 	u.fix, u.held = nil, nil
 	u.emit(EventError, why+": planning the config push again", nil)
-	u.wakeUp()
-	return fixEnd
+	return fixPlan
 }
 
 // giveUpOld gives up the WLANs in old, except the ones that the gate does not let unibridge remove.
@@ -275,7 +303,7 @@ func (u *unitRT) giveUpOld(ctx context.Context, old map[diff.WlanKey]bool) error
 		return err
 	}
 	for _, c := range plan.GetChanges() {
-		if key := (diff.WlanKey{Radio: c.GetRadio(), ID: c.GetWlan()}); old[key] && u.gateHolds(c) {
+		if key := keyOfChange(c); old[key] && u.gateHolds(c) {
 			f.kept[key] = true
 		}
 	}
@@ -311,21 +339,25 @@ func sameWlans(a, b []*modelv1.WlanConfig) bool {
 func (u *unitRT) fixDone(rest *modelv1.WirelessPlan) {
 	f := u.fix
 	u.fix = nil
-	if !f.tried {
-		return // no WLAN has old settings: only new ones failed, and the commit errors say so
-	}
 	for _, c := range rest.GetChanges() {
-		delete(f.failed, c.GetWlan()) // still failed: keep its commit error
+		f.failed[keyOfChange(c)] = true
+	}
+	work := maps.Clone(f.first) // failed first and work now: the commit errors of the others stay
+	for k := range f.failed {
+		delete(work, k.ID)
 	}
 	for id := range f.removed {
-		delete(f.failed, id) // its commit error has the reason
+		delete(work, id)
+	}
+	if len(work) == 0 && len(f.removed) == 0 {
+		return
 	}
 	var errs []class.CommitError
 	if p := u.commit.Load(); p != nil {
 		errs = slices.DeleteFunc(slices.Clone(*p), func(e class.CommitError) bool {
 			rest, ok := strings.CutPrefix(e.Key, "wireless.") // wireless.<id>.<field>, see changeKey
 			id, _, change := strings.Cut(rest, ".")
-			return ok && change && f.failed[id]
+			return ok && change && work[id]
 		})
 	}
 	names := make([]string, 0, len(f.removed))
@@ -340,7 +372,7 @@ func (u *unitRT) fixDone(rest *modelv1.WirelessPlan) {
 		u.emit(EventError, "changes of WLANs failed, so these WLANs are removed from the device: "+u.t.mask(strings.Join(names, ", ")),
 			map[string]any{"wlans": len(names)})
 	} else {
-		u.emit(EventPlanApplied, "the WLAN changes that failed before work now", map[string]any{"wlans": len(f.failed)})
+		u.emit(EventPlanApplied, "the WLAN changes that failed before work now", map[string]any{"wlans": len(work)})
 	}
 	u.collectSoon()
 	u.runner.Kick()
