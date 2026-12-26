@@ -238,11 +238,14 @@ var (
 	yamlValue  = regexp.MustCompile("(?ms)`(.*?)` into (\\S+)$")
 	yamlScalar = regexp.MustCompile(`^(u?int\d*|bool|time\.Duration)$`)
 	yamlField  = regexp.MustCompile(`field .* not found in type config\.Credentials`)
+	yamlName   = regexp.MustCompile(`(?s)field (.*?) not found in type (\S+)`)
+	yamlNameOK = regexp.MustCompile(`^[\w.-]+$`)
 	yamlAnchor = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
 )
 
 // hideValues removes the values from a YAML error that can be a secret in the wrong place: a value from the environment,
-// a value where a list or an object must be, a field of credentials, and a value that starts with "*". The value of a number or a time stays.
+// a value where a list or an object must be, a field of credentials, a part of a value that
+// YAML cut at a comma, and a value that starts with "*". The value of a number or a time stays.
 func hideValues(err error, fromEnv []string) error {
 	s := yamlValue.ReplaceAllStringFunc(err.Error(), func(m string) string {
 		p := yamlValue.FindStringSubmatch(m)
@@ -254,6 +257,10 @@ func hideValues(err error, fromEnv []string) error {
 	})
 	s = yamlForced.ReplaceAllString(s, "cannot decode `"+redact.Mask+"` as a $1")
 	s = yamlField.ReplaceAllLiteralString(s, "credentials can have only username_env and password_env")
+	// In { address: https://a:x,y@host }, YAML takes "y@host" as a field. With more commas, the other names are also parts.
+	if slices.ContainsFunc(yamlName.FindAllStringSubmatch(s, -1), func(m []string) bool { return !yamlNameOK.MatchString(m[1]) }) {
+		s = yamlName.ReplaceAllString(s, "field "+redact.Mask+" not found in type $2 (a value with a comma needs quotes)")
+	}
 	return errors.New(yamlAnchor.ReplaceAllLiteralString(s, "a value that starts with * needs quotes"))
 }
 

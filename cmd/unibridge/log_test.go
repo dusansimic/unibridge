@@ -207,6 +207,8 @@ func TestErrorsHaveNoSecret(t *testing.T) {
 		"url":                {"run", "--config", writeFile(t, "controller: { inform_url: https://admin:S3cret@10.0.0.1/inform }\n")},
 		"variable name":      {"run", "--config", writeFile(t, target+"    options: { token: \"${S3cret}\" }"+unit)},
 		"credentials key":    {"run", "--config", writeFile(t, target+"    credentials: { admin, S3cret }"+unit)},
+		"address comma":      {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret@192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address commas":     {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret,x@192.0.2.5, units: [{ model: US8 }] }]\n")},
 		"url from env":       {"run", "--config", writeFile(t, "controller: { inform_url: \"${SHORT_PASS}\" }\n")},
 		"option":             {"driver", "serve", "--driver", "sim", "--listen", "unix:///x", "--option", "S3cret"},
 		"option value":       {"driver", "serve", "--driver", "sim", "--listen", "unix:///x", "--option", "token=S3cret", "--option", "ports=S3cret"},

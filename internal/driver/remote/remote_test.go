@@ -407,6 +407,11 @@ func TestAddressValidation(t *testing.T) {
 		{"ftp://x", nil, false},
 		{"admin:S3cret", nil, false},
 		{"https://admin:S3cret", nil, false},
+		{"https://S3token%2540192.0.2.5", nil, false},
+		{"https://admin%253AS3cret%252540192.0.2.5", nil, false},
+		{"http://S3token%2540192.0.2.5", nil, false},
+		{"http://S3token/x%40192.0.2.5", nil, false},
+		{"https://[fe80::1%25eth0]:9443", nil, true},
 		{"", nil, false},
 	} {
 		_, err := remote.New(driver.TargetConfig{Address: tc.addr, Options: tc.opts})
@@ -416,6 +421,35 @@ func TestAddressValidation(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "S3") {
 			t.Errorf("%q: the password is in the error: %v", tc.addr, err)
 		}
+	}
+}
+
+// A failed call does not show the address: a wrong one can have a password in its path.
+func TestCallErrorHidesTheAddress(t *testing.T) {
+	paths := make(chan string, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths <- r.URL.Path
+		c, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_ = c.(*net.TCPConn).SetLinger(0) // a reset: net/http puts the URL into this error
+		_ = c.Close()
+	}))
+	defer srv.Close()
+	tg := open(t, srv.URL+"/S3%25cret%40192.0.2.5", nil)
+	err := tg.Health(t.Context())
+	if err == nil || strings.Contains(err.Error(), "S3") || !strings.Contains(err.Error(), `"driver server"`) {
+		t.Errorf("health: %v", err)
+	}
+	select {
+	case got := <-paths:
+		if !strings.HasPrefix(got, "/S3%cret@192.0.2.5/") {
+			t.Errorf("path: %q", got)
+		}
+	default:
+		t.Error("no request")
 	}
 }
 
