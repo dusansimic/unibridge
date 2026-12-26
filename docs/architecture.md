@@ -20,7 +20,7 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `internal/targets` | The target config in the database: import from the YAML file, checks, safety changes, edits |
 | `internal/secretbox` | Encryption of the stored secrets with a key file |
 | `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet`, `WirelessFacet` interfaces (core does not present wireless units yet) |
-| `internal/driver/{sim,tplinkess,linuxbridge,remote,serve}` | Drivers and the remote driver adapter and server |
+| `internal/driver/{sim,tplinkess,linuxbridge,mikrotik,remote,serve}` | Drivers and the remote driver adapter and server |
 | `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
 | `internal/gate` | Safety gate rules |
 | `internal/model/diff` | Diff helpers: current config to desired config as `Change` list |
@@ -77,6 +77,9 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
 - When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change.
 - A target without a system facet and without the `mgmt_vlan` capability (for example `tplink-ess`) has no management
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
+
+The `mikrotik` driver finds the management VLAN from the IP address that it connects to, and reports 0 (unknown) when
+it cannot, for example behind NAT (see [drivers/mikrotik.md](drivers/mikrotik.md#management-vlan)).
 
 A change to a protected port is refused and reported in `commit_errors`. When a push has only refused settings,
 there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held plan stays held until an admin approves it, another push supersedes it, or the
