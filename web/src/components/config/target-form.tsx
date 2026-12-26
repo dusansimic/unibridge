@@ -4,7 +4,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { AlertCircle, Plus } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useCreateTarget, useUpdateTarget } from "@/api/hooks";
@@ -13,18 +13,11 @@ import { Field, FieldMessage, SecretField } from "@/components/config/fields";
 import { OptionsEditor } from "@/components/config/options-editor";
 import { SlowNote } from "@/components/config/slow-note";
 import { UnitBlock } from "@/components/config/unit-block";
+import { LeaveDialog } from "@/components/leave-dialog";
 import { NativeSelect } from "@/components/native-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -44,6 +37,7 @@ import {
 import { errorMessage } from "@/lib/errors";
 import type { ConfigOptionsView } from "@/lib/types";
 import { useAuthStore } from "@/stores/auth";
+import { useUnsavedStore } from "@/stores/unsaved";
 
 export interface TargetSource {
   initial: TargetForm;
@@ -91,7 +85,12 @@ interface ServerError {
   fields: FieldErrors;
   /** The values of the refused request. A field error goes away when the field changes. */
   sent: TargetForm;
+  /** No answer came, so the target can be saved or not. */
+  unknown?: boolean;
 }
+
+/** The codes of a request without an answer of unibridge, for example a timeout of a proxy. */
+const NO_ANSWER = new Set([Code.Unavailable, Code.Unknown]);
 
 function Section({
   title,
@@ -143,12 +142,22 @@ export function TargetFormView({
   const [reloading, setReloading] = useState(false);
   /** Grows when the first error must get the focus. */
   const [focusRequest, setFocusRequest] = useState(0);
+  /** A save got no answer, so a newer version can be the user's own. */
+  const [maybeSaved, setMaybeSaved] = useState(false);
   const saved = useRef(false);
+  const mounted = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
-  // Typed secrets must not outlive the page.
-  useEffect(() => () => form.reset(), [form]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // Typed secrets must not outlive the page.
+      form.reset();
+    };
+  }, [form]);
 
+  const before = useMemo(() => toSpec(source.initial), [source.initial]);
   const dirty = isChanged(source.initial, values);
   // A save without a change starts a target with a problem again.
   const savable = dirty || source.problem !== "";
@@ -174,22 +183,28 @@ export function TargetFormView({
   const blocker = useBlocker(
     useCallback(
       ({ currentLocation, nextLocation }) =>
-        dirty &&
+        (dirty || pending) &&
         !saved.current &&
         useAuthStore.getState().status === "authenticated" &&
         currentLocation.pathname + currentLocation.search !==
           nextLocation.pathname + nextLocation.search,
-      [dirty],
+      [dirty, pending],
     ),
   );
+  const unsaved = pending ? "saving" : dirty ? "edits" : null;
+  const setUnsaved = useUnsavedStore((s) => s.setUnsaved);
   useEffect(() => {
-    if (!dirty) return;
+    setUnsaved(unsaved);
+    return () => setUnsaved(null);
+  }, [unsaved, setUnsaved]);
+  useEffect(() => {
+    if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => {
       if (!saved.current) e.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [unsaved]);
 
   useEffect(() => {
     if (focusRequest === 0) return;
@@ -224,11 +239,30 @@ export function TargetFormView({
       form.reset(withoutSecrets(sent), { keepDefaultValues: true });
       setConfirm(null);
       toast.success(`Target ${spec.name} ${create ? "created" : "saved"}.`);
-      void navigate("/config");
+      // The user can be on another page already.
+      if (mounted.current) void navigate("/config");
     } catch (e) {
       setConfirm(null);
       const err = ConnectError.from(e);
       const detail = err.findDetails(ConfirmationRequiredSchema)[0];
+      const unknown = NO_ANSWER.has(err.code);
+      if (!mounted.current) {
+        if (err.code === Code.Unauthenticated) {
+          // Takes the place of the general message.
+          toast.error(`Your session expired. Target ${spec.name} was not saved. Sign in again.`, {
+            id: "session-expired",
+          });
+          return;
+        }
+        const why = detail ? "The changes need a confirmation." : errorMessage(e);
+        toast.error(
+          unknown
+            ? `No answer from the server: it is not known if target ${spec.name} was saved.`
+            : `Target ${spec.name} was not saved. ${why}`,
+        );
+        return;
+      }
+      if (unknown) setMaybeSaved(true);
       if (!again && err.code === Code.FailedPrecondition && detail) {
         setConfirm({ spec, changes: detail.changes });
         return;
@@ -239,7 +273,7 @@ export function TargetFormView({
         setServer({ ...serverErrors(err.rawMessage), sent });
       } else if (err.code === Code.AlreadyExists) {
         setServer({ lines: [err.rawMessage], fields: { name: err.rawMessage }, sent });
-      } else setServer({ lines: [errorMessage(e)], fields: {}, sent });
+      } else setServer({ lines: [errorMessage(e)], fields: {}, sent, unknown });
       setFocusRequest((n) => n + 1);
     } finally {
       // Drops the request with its secrets from the mutation.
@@ -509,8 +543,9 @@ export function TargetFormView({
             <Alert variant="destructive" data-testid="save-errors" tabIndex={-1}>
               <AlertCircle />
               <AlertTitle>
-                Someone else {conflict === "deleted" ? "deleted" : "changed"} this target after you
-                opened it. Your changes are not saved.
+                {maybeSaved
+                  ? `This target ${conflict === "deleted" ? "does not exist any more" : "changed after you opened it"}. Your save without an answer can be the reason.`
+                  : `Someone else ${conflict === "deleted" ? "deleted" : "changed"} this target after you opened it. Your changes are not saved.`}
               </AlertTitle>
               {conflict === "changed" && (
                 <AlertDescription className="space-y-2">
@@ -534,13 +569,24 @@ export function TargetFormView({
           {server && (
             <Alert variant="destructive" data-testid="save-errors" tabIndex={-1}>
               <AlertCircle />
-              <AlertTitle>The target was not saved</AlertTitle>
+              <AlertTitle>
+                {server.unknown
+                  ? "It is not known if the target was saved"
+                  : "The target was not saved"}
+              </AlertTitle>
               <AlertDescription className="max-h-32 overflow-y-auto break-words">
                 <ul>
                   {server.lines.map((l) => (
                     <li key={l}>{l}</li>
                   ))}
                 </ul>
+                {server.unknown && (
+                  <p className="!mb-0">
+                    {create
+                      ? "Look at the list of targets before you save again."
+                      : "You can save again. If the first save worked, you see that the target changed."}
+                  </p>
+                )}
               </AlertDescription>
             </Alert>
           )}
@@ -556,7 +602,12 @@ export function TargetFormView({
                 <p className="text-xs text-muted-foreground">Unsaved changes</p>
               )}
             </div>
-            <Button type="button" variant="outline" onClick={() => void navigate("/config")}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => void navigate("/config")}
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={!savable || pending || conflict !== null}>
@@ -568,32 +619,20 @@ export function TargetFormView({
 
       <ConfirmChangesDialog
         target={create ? values.name.trim() : source.initial.name}
-        changes={confirm?.changes ?? null}
-        create={create}
+        request={confirm}
+        before={create ? undefined : before}
         pending={pending}
         onCancel={() => setConfirm(null)}
         onConfirm={() => confirm && void save(confirm.spec)}
       />
 
-      <Dialog
+      <LeaveDialog
         open={blocker.state === "blocked"}
-        onOpenChange={(o) => !o && blocker.state === "blocked" && blocker.reset()}
-      >
-        <DialogContent showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>Leave without saving?</DialogTitle>
-            <DialogDescription>Your changes to this target are not saved.</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => blocker.reset?.()}>
-              Stay
-            </Button>
-            <Button type="button" variant="destructive" onClick={() => blocker.proceed?.()}>
-              Leave
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        saving={pending}
+        action="Leave"
+        onStay={() => blocker.reset?.()}
+        onLeave={() => blocker.proceed?.()}
+      />
     </>
   );
 }

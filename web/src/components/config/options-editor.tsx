@@ -11,13 +11,15 @@ import { emptyOption, SECRET_NAME_PATTERN, type OptionForm } from "@/lib/config-
 
 /** Makes the row secret or plain. A typed value does not move from a secret to a plain field. */
 function withSecret(o: OptionForm, secret: boolean): OptionForm {
-  if (!secret) return { ...o, secret, secretValue: { ...o.secretValue, value: "" } };
+  if (!secret) {
+    return { ...o, secret, value: o.loadedValue, secretValue: { ...o.secretValue, value: "" } };
+  }
   const s = o.secretValue;
   return {
     ...o,
     secret,
     value: "",
-    secretValue: s.mode === "none" ? { ...s, mode: "stored", value: o.value } : s,
+    secretValue: s.mode !== "env" && !s.hasStored ? { ...s, mode: "stored", value: o.value } : s,
   };
 }
 

@@ -2,6 +2,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuthStore } from "@/stores/auth";
+import { useUnsavedStore } from "@/stores/unsaved";
 
 let expiring = false;
 
@@ -10,9 +11,15 @@ export function handleSessionExpired(queryClient: QueryClient) {
   const { status, setUser } = useAuthStore.getState();
   if (status !== "authenticated" || expiring) return;
   expiring = true;
+  const edits = useUnsavedStore.getState().unsaved !== null;
   setUser(null);
   queryClient.clear();
-  toast.error("Your session expired. Sign in again.", { id: "session-expired" });
+  toast.error(
+    edits
+      ? "Your session expired and your changes were not saved. Sign in again."
+      : "Your session expired. Sign in again.",
+    { id: "session-expired", duration: edits ? 15_000 : undefined },
+  );
   setTimeout(() => {
     expiring = false;
   }, 500);

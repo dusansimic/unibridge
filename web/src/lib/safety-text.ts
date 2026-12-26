@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // The text of the safety changes that a create or an update needs a confirmation for.
-import { SafetyChangeKind, type SafetyChange } from "@/gen/unibridge/admin/v1/admin_pb";
+import {
+  SafetyChangeKind,
+  type SafetyChange,
+  type TargetSpec,
+  type UnitSpec,
+} from "@/gen/unibridge/admin/v1/admin_pb";
 
 export interface SafetyGroup {
   kind: SafetyChangeKind;
@@ -13,8 +18,8 @@ export interface SafetyGroup {
 
 export interface SafetyText {
   groups: SafetyGroup[];
-  /** One warning for each unit where a port loses its protection. */
-  lostProtection: string[];
+  /** Ports that lose their protection, and units whose next push does not wait. */
+  warnings: string[];
   consequences: string;
   /** The confirm button uses the destructive style. */
   destructive: boolean;
@@ -24,7 +29,11 @@ const GROUPS: [SafetyChangeKind, string, string?][] = [
   [SafetyChangeKind.UPLINK, "Uplink"],
   [SafetyChangeKind.PROTECTED_PORTS, "Protected ports"],
   [SafetyChangeKind.PORT_MAP, "Port map"],
-  [SafetyChangeKind.DEVICE, "Device", "The target can be another device now."],
+  [
+    SafetyChangeKind.DEVICE,
+    "Device",
+    "The target can be another device now. If its MAC address is different, you must adopt it again.",
+  ],
   [
     SafetyChangeKind.IDENTITY,
     "Identity",
@@ -48,7 +57,7 @@ function ports(text: string): number[] {
     .filter((p) => p > 0);
 }
 
-function listPorts(list: number[]): string {
+function listNumbers(list: number[]): string {
   if (list.length === 1) return String(list[0]);
   return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 }
@@ -56,8 +65,16 @@ function listPorts(list: number[]): string {
 function lostText(unit: number, lost: number[]): string {
   const one = lost.length === 1;
   return (
-    `Unit ${unit}: ${one ? "port" : "ports"} ${listPorts(lost)} ${one ? "is" : "are"} no longer protected. ` +
+    `Unit ${unit}: ${one ? "port" : "ports"} ${listNumbers(lost)} ${one ? "is" : "are"} no longer protected. ` +
     `UniFi can change ${one ? "it" : "them"}. If ${one ? "this port" : "one of these ports"} carries the management network, you can lose access to the switch.`
+  );
+}
+
+function lostDeviceText(lost: number[]): string {
+  const one = lost.length === 1;
+  return (
+    `Device ${one ? "port" : "ports"} ${listNumbers(lost)} ${one ? "is" : "are"} no longer protected. ` +
+    `If ${one ? "this port" : "one of these ports"} carries the management network, you can lose access to the switch.`
   );
 }
 
@@ -102,9 +119,52 @@ function fieldLabel(field: string): string {
   return field;
 }
 
+/** The device ports that no unit of the target may change, as the server finds them. */
+function protectedDevicePorts(spec: TargetSpec): Set<number> {
+  const out = new Set<number>();
+  for (const u of spec.units) {
+    const map = u.ports?.map ?? {};
+    for (const p of [u.ports?.uplink || 1, ...(u.ports?.protected ?? [])]) out.add(map[p] ?? p);
+  }
+  return out;
+}
+
+/** The gate holds the first push of the unit. */
+function holdsFirstPush(u: UnitSpec): boolean {
+  return (u.gate?.enabled ?? true) && !(u.gate?.autoApprove ?? []).includes("first-push");
+}
+
+/** Changes after which the server handles the next push of a unit as a first push. */
+const FIRST_PUSH_KINDS = new Set([
+  SafetyChangeKind.UPLINK,
+  SafetyChangeKind.PROTECTED_PORTS,
+  SafetyChangeKind.PORT_MAP,
+  SafetyChangeKind.DEVICE,
+  SafetyChangeKind.IDENTITY,
+]);
+
+/** The units of `spec` whose next push is a first push after an update. */
+function firstPushUnits(changes: SafetyChange[], spec: TargetSpec, before: TargetSpec) {
+  const own = changes.filter((c) => FIRST_PUSH_KINDS.has(c.kind));
+  return spec.units.filter(
+    (u) =>
+      !before.units.some((b) => b.index === u.index) ||
+      own.some((c) => c.unitIndex === 0 || c.unitIndex === u.index),
+  );
+}
+
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function safetyText(changes: SafetyChange[], create = false): SafetyText {
+/**
+ * The text for the changes that the server wants to be confirmed. `spec` is the refused request and
+ * `before` the loaded target; without it the target is new.
+ */
+export function safetyText(
+  changes: SafetyChange[],
+  spec: TargetSpec,
+  before?: TargetSpec,
+): SafetyText {
+  const create = !before;
   const groups: SafetyGroup[] = [];
   for (const [kind, title, note] of GROUPS) {
     const own = changes.filter((c) => c.kind === kind);
@@ -128,31 +188,61 @@ export function safetyText(changes: SafetyChange[], create = false): SafetyText 
     });
   }
 
-  const lostProtection: string[] = [];
+  const destructive = changes.some(
+    (c) => c.kind === SafetyChangeKind.GATE || c.kind === SafetyChangeKind.UNIT_REMOVED,
+  );
+  if (!before) {
+    return {
+      groups,
+      warnings: [],
+      consequences:
+        "The safety gate does not hold the first config push. That push can change the switch without your approval.",
+      destructive,
+    };
+  }
+
+  const warnings: string[] = [];
+  const named = new Set<number>(); // device ports that a warning has already
   for (const c of changes) {
     if (c.kind !== SafetyChangeKind.PROTECTED_PORTS) continue;
     const after = new Set(ports(c.after));
     const lost = ports(c.before).filter((p) => !after.has(p));
-    if (lost.length > 0) lostProtection.push(lostText(c.unitIndex, lost));
+    if (lost.length === 0) continue;
+    warnings.push(lostText(c.unitIndex, lost));
+    const map = before.units.find((u) => u.index === c.unitIndex)?.ports?.map ?? {};
+    for (const p of lost) named.add(map[p] ?? p);
   }
+  // A new port map can move the protection to another device port.
+  const still = protectedDevicePorts(spec);
+  const lostDevice = [...protectedDevicePorts(before)]
+    .filter((p) => !still.has(p) && !named.has(p))
+    .sort((a, b) => a - b);
+  if (lostDevice.length > 0) warnings.push(lostDeviceText(lostDevice));
 
-  const holdsNextPush = changes.some(
-    (c) => c.kind !== SafetyChangeKind.GATE && c.kind !== SafetyChangeKind.UNIT_REMOVED,
+  const first = firstPushUnits(changes, spec, before);
+  const held = first.filter(holdsFirstPush);
+  const open = first.filter((u) => !holdsFirstPush(u));
+  const who = (units: UnitSpec[]) =>
+    spec.units.length === 1
+      ? "from the controller"
+      : `of ${units.length === 1 ? "unit" : "units"} ${listNumbers(units.map((u) => u.index))}`;
+  if (open.length > 0) {
+    warnings.push(
+      `The safety gate does not hold the next config push ${who(open)}. ` +
+        "That push can change the switch without your approval.",
+    );
+  }
+  // The notes of these groups say what happens to the adoption.
+  const newDevice = changes.some(
+    (c) => c.kind === SafetyChangeKind.IDENTITY || c.kind === SafetyChangeKind.DEVICE,
   );
-  // The note of the identity group says what happens to the adoption.
-  const newDevice = changes.some((c) => c.kind === SafetyChangeKind.IDENTITY);
   return {
     groups,
-    lostProtection,
-    consequences: create
-      ? "The safety gate does not hold the first config push. That push can change the switch without your approval."
-      : "unibridge restarts the units of this target only." +
-        (newDevice ? "" : " The adoption stays.") +
-        (holdsNextPush ? " The next config push from the controller waits for your approval." : ""),
-    destructive:
-      lostProtection.length > 0 ||
-      changes.some(
-        (c) => c.kind === SafetyChangeKind.GATE || c.kind === SafetyChangeKind.UNIT_REMOVED,
-      ),
+    warnings,
+    consequences:
+      "unibridge restarts the units of this target only." +
+      (newDevice ? "" : " The adoption stays.") +
+      (held.length > 0 ? ` The next config push ${who(held)} waits for your approval.` : ""),
+    destructive: destructive || warnings.length > 0,
   };
 }

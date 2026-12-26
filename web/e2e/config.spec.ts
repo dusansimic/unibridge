@@ -186,7 +186,7 @@ test("an edit of a protected port needs a confirmation", async ({ page }) => {
 
   const dialog = page.getByRole("dialog", { name: "Apply these changes to lab-8?" });
   await expect(dialog).toContainText("Unit 1: protected ports 1, 3 → 1");
-  await expect(dialog.getByTestId("lost-protection")).toContainText(
+  await expect(dialog.getByTestId("safety-warning")).toContainText(
     "port 3 is no longer protected. UniFi can change it.",
   );
   await expect(dialog).toContainText("unibridge restarts the units of this target only.");
@@ -403,6 +403,140 @@ test("leaves without a question when nothing changed", async ({ page }) => {
   await open(page, "/config/lab-8");
   await saveBar(page).getByRole("button", { name: "Cancel" }).click();
   await expect(page).toHaveURL(/\/config$/);
+});
+
+const waitDialog = (page: Page, name: string) => page.getByRole("dialog", { name });
+
+test("the confirm dialog says when the gate does not hold the next push", async ({ page }) => {
+  await open(page, "/config/lab-8");
+  await page.getByRole("switch", { name: "Hold risky plans for approval" }).click();
+  await port(page, 3).click();
+  await save(page).click();
+  const dialog = waitDialog(page, "Apply these changes to lab-8?");
+  await expect(dialog.getByTestId("safety-warning")).toHaveCount(2);
+  await expect(dialog.getByTestId("safety-warning").last()).toContainText(
+    "The safety gate does not hold the next config push",
+  );
+  await expect(dialog).not.toContainText("waits for your approval");
+});
+
+test("a port map that moves a protection shows a warning", async ({ page }) => {
+  await open(page, "/config/lab-8");
+  await page.getByRole("checkbox", { name: "Port map" }).check();
+  await page.getByLabel("Device port for port 5 of unit 1").fill("3");
+  await page.getByLabel("Device port for port 3 of unit 1").fill("5");
+  await save(page).click();
+  await expect(
+    waitDialog(page, "Apply these changes to lab-8?").getByTestId("safety-warning"),
+  ).toContainText("Device port 3 is no longer protected.");
+});
+
+test("a save goes on when the user leaves, and does not move the user", async ({ page }) => {
+  const api = await open(page, "/config/lab-8");
+  api.delayMethod("UpdateTarget", 2_000);
+  await page.getByLabel("Poll interval").fill("30");
+  await save(page).click();
+  await expect(saveBar(page).getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.getByRole("link", { name: "Units", exact: true }).click();
+  const dialog = waitDialog(page, "Leave during the save?");
+  await expect(dialog).toContainText("The save does not stop when you leave.");
+  await dialog.getByRole("button", { name: "Leave" }).click();
+  await expect(page).toHaveURL(/\/units$/);
+  await expect(page.getByText("Target lab-8 saved.")).toBeVisible();
+  await expect(page).toHaveURL(/\/units$/);
+});
+
+test("a refused save shows a message after the user left", async ({ page }) => {
+  const api = await open(page, "/config/lab-8");
+  api.delayMethod("UpdateTarget", 2_000);
+  await port(page, 3).click();
+  await save(page).click();
+  await page.getByRole("link", { name: "Units", exact: true }).click();
+  await waitDialog(page, "Leave during the save?").getByRole("button", { name: "Leave" }).click();
+  await expect(
+    page.getByText("Target lab-8 was not saved. The changes need a confirmation."),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/units$/);
+});
+
+test("a save without a network fails and is not sent later", async ({ page, context }) => {
+  const api = await open(page, "/config/lab-8");
+  await page.getByLabel("Poll interval").fill("30");
+  await page.route("**/UpdateTarget", (route) => route.abort("internetdisconnected"));
+  await context.setOffline(true);
+  await save(page).click();
+  await expect(page.getByTestId("save-errors")).toContainText("Cannot reach the server.");
+  await page.unroute("**/UpdateTarget");
+  await context.setOffline(false);
+  // The next answer from the server shows that the page is online again.
+  await page.getByRole("link", { name: "Units", exact: true }).click();
+  await waitDialog(page, "Leave without saving?").getByRole("button", { name: "Leave" }).click();
+  await expect(page.getByRole("heading", { name: "Units", level: 1 })).toBeVisible();
+  expect(calls(api, "UpdateTarget")).toHaveLength(0);
+});
+
+test("a save without an answer does not say that nothing was saved", async ({ page }) => {
+  const api = await open(page, "/config/lab-8");
+  await page.getByLabel("Poll interval").fill("30");
+  await page.route(
+    "**/UpdateTarget",
+    (route) => route.fulfill({ status: 504, contentType: "text/html", body: "<h1>timeout</h1>" }),
+    { times: 1 },
+  );
+  await save(page).click();
+  const alert = page.getByTestId("save-errors");
+  await expect(alert).toContainText("It is not known if the target was saved");
+  await expect(alert).not.toContainText("was not saved");
+  // The first save did work on the server.
+  api.touchTarget("lab-8");
+  await save(page).click();
+  await expect(alert).toContainText("Your save without an answer can be the reason.");
+  await expect(alert).not.toContainText("Someone else");
+});
+
+test("log out asks when there are unsaved changes", async ({ page }) => {
+  const api = await open(page, "/config/lab-8");
+  await page.getByLabel("Poll interval").fill("30");
+  const logOut = async () => {
+    await page.getByRole("button", { name: /^User menu/ }).click();
+    await page.getByRole("menuitem", { name: "Log out" }).click();
+  };
+  await logOut();
+  const dialog = waitDialog(page, "Log out without saving?");
+  await dialog.getByRole("button", { name: "Stay" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByLabel("Poll interval")).toHaveValue("30");
+  expect(calls(api, "Logout")).toHaveLength(0);
+  await logOut();
+  await dialog.getByRole("button", { name: "Log out" }).click();
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test("an expired session says that the changes were not saved", async ({ page }) => {
+  const api = await open(page, "/config/lab-8");
+  await page.getByLabel("Poll interval").fill("30");
+  api.expireSession();
+  await save(page).click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByText(/Your session expired.* (were|was) not saved/)).toBeVisible();
+});
+
+test("an empty variable name of the username is refused", async ({ page }) => {
+  const api = await open(page, "/config/lab-8");
+  await page.getByLabel("Username", { exact: true }).fill("");
+  await save(page).click();
+  await expect(page.getByText("Enter the name of an environment variable")).toBeVisible();
+  expect(calls(api, "UpdateTarget")).toHaveLength(0);
+});
+
+test("the secret switch on and off keeps the value of an option", async ({ page }) => {
+  await open(page, "/config/lab-5");
+  const row = page.getByRole("group", { name: "Option ports" });
+  const secret = row.getByRole("switch", { name: "Secret" });
+  await secret.click();
+  await secret.click();
+  await expect(row.getByLabel("Value of ports")).toHaveValue("5");
+  await expect(save(page)).toBeDisabled();
 });
 
 test("the port editor works with the keyboard", async ({ page }) => {

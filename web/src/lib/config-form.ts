@@ -42,6 +42,8 @@ export interface OptionForm {
   secret: boolean;
   /** Value of an option that is not a secret. */
   value: string;
+  /** The plain value on the server. It comes back when the user turns "Secret" on and off. */
+  loadedValue: string;
   /** Value of a secret option. */
   secretValue: SecretForm;
 }
@@ -91,7 +93,14 @@ export function emptySecret(): SecretForm {
 }
 
 export function emptyOption(): OptionForm {
-  return { id: nextId(), name: "", secret: false, value: "", secretValue: emptySecret() };
+  return {
+    id: nextId(),
+    name: "",
+    secret: false,
+    value: "",
+    loadedValue: "",
+    secretValue: emptySecret(),
+  };
 }
 
 export function newUnit(index: number, model = DEFAULT_MODEL): UnitForm {
@@ -197,7 +206,12 @@ function unitForm(u: UnitSpec): UnitForm {
 
 export function formFromSpec(spec: TargetSpec): TargetForm {
   const options: OptionForm[] = [
-    ...Object.entries(spec.options).map(([name, value]) => ({ ...emptyOption(), name, value })),
+    ...Object.entries(spec.options).map(([name, value]) => ({
+      ...emptyOption(),
+      name,
+      value,
+      loadedValue: value,
+    })),
     ...Object.entries(spec.secretOptions).map(([name, s]) => ({
       ...emptyOption(),
       name,

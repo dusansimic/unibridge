@@ -90,7 +90,7 @@ export function validateForm(f: TargetForm, ctx: ValidateContext): FieldErrors {
     }
   }
   if (f.driver === "") set("driver", "Select a driver");
-  if (f.usernameMode === "env" && f.usernameEnv !== "") {
+  if (f.usernameMode === "env") {
     set("username", envError(f.usernameEnv, ctx.initial.usernameEnv));
   }
   set("password", secretError(f.password, ctx.initial.password.env, "password"));

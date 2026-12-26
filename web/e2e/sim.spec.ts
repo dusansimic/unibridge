@@ -90,7 +90,7 @@ test.describe("config", () => {
     await page.goto("/config/lab-8");
     await port.click();
     await save(page).click();
-    await expect(dialog.getByTestId("lost-protection")).toContainText(
+    await expect(dialog.getByTestId("safety-warning")).toContainText(
       "port 3 is no longer protected",
     );
     await dialog.getByRole("button", { name: "Apply changes" }).click();

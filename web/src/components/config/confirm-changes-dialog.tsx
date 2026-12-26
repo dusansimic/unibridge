@@ -11,29 +11,31 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { SafetyChange } from "@/gen/unibridge/admin/v1/admin_pb";
+import type { SafetyChange, TargetSpec } from "@/gen/unibridge/admin/v1/admin_pb";
 import { safetyText } from "@/lib/safety-text";
 
 export function ConfirmChangesDialog({
   target,
-  changes,
-  create,
+  request,
+  before,
   pending,
   onCancel,
   onConfirm,
 }: {
   target: string;
-  /** Null: the dialog is closed. */
-  changes: SafetyChange[] | null;
-  /** The target does not exist yet. */
-  create: boolean;
+  /** The refused request and its safety changes. Null: the dialog is closed. */
+  request: { spec: TargetSpec; changes: SafetyChange[] } | null;
+  /** The loaded target. Undefined: the target does not exist yet. */
+  before: TargetSpec | undefined;
   pending: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const text = safetyText(changes ?? [], create);
+  if (!request) return null;
+  const create = !before;
+  const text = safetyText(request.changes, request.spec, before);
   return (
-    <Dialog open={changes !== null} onOpenChange={(o) => !o && !pending && onCancel()}>
+    <Dialog open onOpenChange={(o) => !o && !pending && onCancel()}>
       <DialogContent
         className="max-h-[calc(100svh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg"
         showCloseButton={!pending}
@@ -45,11 +47,11 @@ export function ConfirmChangesDialog({
           <DialogDescription>{text.consequences}</DialogDescription>
         </DialogHeader>
         <div className="-mx-4 space-y-3 overflow-y-auto px-4" data-testid="safety-changes">
-          {text.lostProtection.map((warning) => (
+          {text.warnings.map((warning) => (
             <p
               key={warning}
               className="flex gap-2 rounded-lg border border-warning/40 bg-warning/12 p-2.5 text-warning"
-              data-testid="lost-protection"
+              data-testid="safety-warning"
             >
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>{warning}</span>

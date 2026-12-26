@@ -2,6 +2,8 @@
 import { useTransport } from "@connectrpc/connect-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
+import { useState } from "react";
+import { LeaveDialog } from "@/components/leave-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { logout } from "@/lib/auth";
 import { useAuthStore } from "@/stores/auth";
+import { useUnsavedStore } from "@/stores/unsaved";
 
 export function UserMenu() {
   const user = useAuthStore((s) => s.user);
@@ -22,8 +25,11 @@ export function UserMenu() {
   const transport = useTransport();
   const queryClient = useQueryClient();
   const name = user?.username ?? "guest";
+  const unsaved = useUnsavedStore((s) => s.unsaved);
+  const [asking, setAsking] = useState(false);
 
   async function onLogout() {
+    setAsking(false);
     await logout(transport);
     queryClient.clear();
     // The route guard sends anonymous visitors to /login.
@@ -62,11 +68,18 @@ export function UserMenu() {
             </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => void onLogout()}>
+          <DropdownMenuItem onSelect={() => (unsaved ? setAsking(true) : void onLogout())}>
             <LogOut className="size-4" /> Log out
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <LeaveDialog
+        open={asking}
+        saving={unsaved === "saving"}
+        action="Log out"
+        onStay={() => setAsking(false)}
+        onLeave={() => void onLogout()}
+      />
     </div>
   );
 }

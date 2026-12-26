@@ -27,7 +27,9 @@ function deleteError(e: unknown): string {
     case Code.Aborted:
       return "Someone else changed this target. Close this dialog and check it again.";
     case Code.NotFound:
-      return "Someone else deleted this target.";
+      return "The target does not exist any more.";
+    case Code.Unavailable:
+      return "The server did not answer. The target can be deleted already: check the list.";
     default:
       return errorMessage(e);
   }

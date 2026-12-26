@@ -181,11 +181,13 @@ export function useConfigOptions(enabled: boolean) {
 }
 
 // A request with a typed secret must not stay in the mutation cache: gcTime 0 here, and the
-// caller resets the mutation. No timeout: a save waits for a running apply.
+// caller resets the mutation. No timeout: a save waits for a running apply. networkMode "always":
+// without a network a write must fail now, not start later when the user does not expect it.
 
 export function useCreateTarget() {
   const qc = useQueryClient();
   return useMutation(ConfigService.method.createTarget, {
+    networkMode: "always",
     gcTime: 0,
     onSuccess: () => qc.invalidateQueries(),
   });
@@ -194,6 +196,7 @@ export function useCreateTarget() {
 export function useUpdateTarget() {
   const qc = useQueryClient();
   return useMutation(ConfigService.method.updateTarget, {
+    networkMode: "always",
     gcTime: 0,
     onSuccess: () => qc.invalidateQueries(),
   });
@@ -202,6 +205,7 @@ export function useUpdateTarget() {
 export function useDeleteTarget() {
   const qc = useQueryClient();
   return useMutation(ConfigService.method.deleteTarget, {
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries(),
   });
 }
