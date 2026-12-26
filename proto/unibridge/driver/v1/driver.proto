@@ -22,6 +22,8 @@ message HealthRequest {}
 
 message HealthResponse {}
 
+// The unit in each request is the index of a UnitInfo in TargetInfo. The first unit is 1. The server must answer
+// with an error for a unit that Describe does not list. The same rule applies to SystemService.
 service SwitchService {
   rpc GetSwitchInfo(GetSwitchInfoRequest) returns (GetSwitchInfoResponse);
   rpc CollectPorts(CollectPortsRequest) returns (CollectPortsResponse);

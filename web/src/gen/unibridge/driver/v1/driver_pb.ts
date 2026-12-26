@@ -356,6 +356,9 @@ export const TargetService: GenService<{
   serviceDesc(file_unibridge_driver_v1_driver, 0);
 
 /**
+ * The unit in each request is the index of a UnitInfo in TargetInfo. The first unit is 1. The server must answer
+ * with an error for a unit that Describe does not list. The same rule applies to SystemService.
+ *
  * @generated from service unibridge.driver.v1.SwitchService
  */
 export const SwitchService: GenService<{

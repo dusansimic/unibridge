@@ -251,10 +251,11 @@ func (x *TargetInfo) GetUnits() []*UnitInfo {
 }
 
 type UnitInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Index         int32                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
-	Mac           string                 `protobuf:"bytes,2,opt,name=mac,proto3" json:"mac,omitempty"`
-	Facets        []Facet                `protobuf:"varint,3,rep,packed,name=facets,proto3,enum=unibridge.model.v1.Facet" json:"facets,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Number of the unit in the config and in each request. The first unit is 1.
+	Index         int32   `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	Mac           string  `protobuf:"bytes,2,opt,name=mac,proto3" json:"mac,omitempty"`
+	Facets        []Facet `protobuf:"varint,3,rep,packed,name=facets,proto3,enum=unibridge.model.v1.Facet" json:"facets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

@@ -73,6 +73,8 @@ export const TargetInfoSchema: GenMessage<TargetInfo> = /*@__PURE__*/
  */
 export type UnitInfo = Message<"unibridge.model.v1.UnitInfo"> & {
   /**
+   * Number of the unit in the config and in each request. The first unit is 1.
+   *
    * @generated from field: int32 index = 1;
    */
   index: number;

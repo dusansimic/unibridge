@@ -46,7 +46,8 @@ A `Target` has `Describe`, `Health` and `Close`. Facets are extra interfaces tha
 
 Rules:
 
-- Implement a facet only if the device supports it. Core uses only the facets that `Describe` lists.
+- Implement a facet only if the device supports it. Core uses only the facets that `Describe` lists for the
+  target. It does not read the facets of a unit, so each unit must support each facet of the target.
 - `Describe` returns `TargetInfo`: vendor, model, firmware, MAC (lower-case, colons) and the units. Unit
   numbers start at 1, as `units[].index` in the config does: core passes that number to the driver. Most devices have
   one unit with index 1. Every method that takes a `unit` must refuse a unit that does not exist, before all other work.
@@ -60,7 +61,9 @@ Rules:
   change for approval. After any other error core does not plan the push and tries again later.
 - No `SystemFacet` and `mgmt_vlan: false` in `Capabilities` together tell core that the management VLAN is always
   VLAN 1. If the device can use another management VLAN, implement `CurrentSystem`, also when the driver can only
-  answer `errors.ErrUnsupported`.
+  answer `errors.ErrUnsupported`. Only `CurrentSystem` can answer that. `PlanSystem` gets NTP, timezone and syslog
+  settings with almost each push: return a plan without changes for settings that the driver cannot write. After an
+  error core plans nothing, also not the switch part, and tries again.
 - All device indices are **device** port numbers. Core maps UniFi port numbers.
 - `Health` must prove that the device answers and the credentials work. Keep it cheap.
 - Every method takes a `context.Context`. Respect its deadline: core polls on a timer.
@@ -99,7 +102,8 @@ Core removes protected ports from the desired state before it calls the driver. 
 ### Tests
 
 - Call the shared conformance test, package `internal/driver/drivertest`, with an open target and a fake device that
-  answers. It checks the unit rule and the facet list, and it needs no other code:
+  answers. It checks the unit rule and the facet list. It does not check that a refused `Apply*` writes nothing, so
+  test that in your driver (see `TestUnknownUnit` in `internal/driver/sim`):
 
   ```go
   func TestConformance(t *testing.T) { drivertest.Run(t, openFake(t)) }
