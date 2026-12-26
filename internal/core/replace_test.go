@@ -551,33 +551,65 @@ func TestNewMACResetsTheAdoption(t *testing.T) {
 	}
 }
 
-// An edit that removes the MAC from the config: the driver reports none, so the unit gets the MAC of its name.
-func TestRemovedMACResetsTheAdoption(t *testing.T) {
+// A driver that reports no MAC: the unit keeps the MAC that the controller knows, and so its adoption.
+func TestMissingDeviceMACKeepsTheIdentity(t *testing.T) {
+	h, p := startAdopted(t)
+	h.firstPush()
+	reported := h.row().MAC
+	same := func(mac string) {
+		t.Helper()
+		h.waitConnected()
+		if row := h.row(); row.MAC != mac || !row.FirstPushDone || h.count(core.EventForgotten) != 0 {
+			t.Fatalf("row %+v", row)
+		}
+	}
+	p.set(func() { p.noMAC = true })
+	h.replace(probeTargetCfg("lab", 1), nil)
+	same(reported)
+	// Also after a delete, and when the device reports its MAC again.
+	if err := h.e.ReplaceTarget("lab", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.replace(probeTargetCfg("lab", 1), nil)
+	same(reported)
+	p.set(func() { p.noMAC = false })
+	h.replace(probeTargetCfg("lab", 1), nil)
+	same(reported)
+}
+
+func TestRemovedMACKeepsTheIdentity(t *testing.T) {
 	first := probeTargetCfg("lab", 1)
 	first.Units[0].MAC = "02:11:22:33:44:55"
 	h, _ := startProbe(t, func(*harness) { probeNow.Load().set(func() { probeNow.Load().noMAC = true }) }, first)
 	h.waitConnected()
 	h.firstPush()
+	h.replace(probeTargetCfg("lab", 1), nil)
+	h.waitConnected()
+	h.moreInforms()
+	if row := h.row(); row.MAC != first.Units[0].MAC || !row.FirstPushDone || h.count(core.EventForgotten) != 0 {
+		t.Fatalf("row %+v", row)
+	}
+}
 
-	// The same without an edit is no reason: a device can fail to report its MAC one time.
-	h.replace(first, nil)
+// A held plan shows the reasons and the device state of now, not those from before an edit.
+func TestHeldPlanGetsNewReasons(t *testing.T) {
+	h, _ := startAdopted(t)
+	h.firstPush()
+	h.replace(probeTargetCfg("lab", 1), nil) // a new sim device: the config is not on it, so the next push has changes
 	h.waitConnected()
-	if row := h.row(); !row.FirstPushDone || h.count(core.EventForgotten) != 0 {
-		t.Fatalf("row %+v", row)
+	id := h.holdPush("v2", demoCfg(t)+"# again\n")
+	before, err := h.st.GetPlan(t.Context(), id)
+	if err != nil || slices.Contains(before.GateReasons, "first-push") {
+		t.Fatalf("%+v %v", before, err)
 	}
-	next := probeTargetCfg("lab", 1)
-	h.replace(next, nil)
-	waitFor(t, "forgotten", func() bool { return h.count(core.EventForgotten) == 1 })
-	waitFor(t, "the first push held again", func() bool { return h.unit().HeldPlanID != 0 })
-	if row := h.row(); row.MAC == first.Units[0].MAC || row.FirstPushDone {
-		t.Fatalf("row %+v", row)
-	}
-	// The next start sees the same MAC again.
-	h.replace(next, nil)
-	h.waitConnected()
-	if n := h.count(core.EventForgotten); n != 1 {
-		t.Fatalf("forgotten %d times", n)
-	}
+	h.replace(probeTargetCfg("lab", 1), func() error {
+		_, err := h.st.SaveTarget(t.Context(), store.Target{Name: "lab", Spec: "{}"}, "", store.UnitReset{FirstPush: []string{"lab/1"}})
+		return err
+	})
+	waitFor(t, "a plan with the new reasons", func() bool {
+		held := h.plans(store.PlanHeld)
+		return len(held) == 1 && held[0].ID != id && slices.Contains(held[0].GateReasons, "first-push")
+	})
 }
 
 func TestBrokenManagedTargetDoesNotStopNew(t *testing.T) {
@@ -706,14 +738,44 @@ func TestReplaceWithAStuckDriver(t *testing.T) {
 	if !errors.Is(h.e.TargetProblem("lab"), core.ErrDriverStuck) || h.unit().LastError != core.ErrDriverStuck.Error() || p.count(p.opens, "lab") != 1 {
 		t.Fatalf("problem %v, unit %+v", h.e.TargetProblem("lab"), h.unit())
 	}
+	// Another target can be edited. It does not open, because the fake controller is for one device.
+	p.set(func() { p.openErr = errors.New("no such device") })
 	h.replace(probeTargetCfg("other", 1), nil)
+	if err := h.e.ReplaceTarget("other", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	p.set(func() { p.openErr = nil })
 
+	// The old config starts again by itself.
 	g.Release()
+	h.waitConnected()
+	if err := h.e.TargetProblem("lab"); err != nil || !slices.Equal(p.protected("lab"), []int32{1}) {
+		t.Fatalf("problem %v, protected %v", err, p.protected("lab"))
+	}
 	h.replace(next, nil)
 	waitFor(t, "the new config", func() bool { return slices.Equal(p.protected("lab"), []int32{1, 3}) })
 	if err := h.e.TargetProblem("lab"); err != nil || p.overlapped() {
 		t.Fatalf("problem %v, overlap %v", err, p.overlapped())
 	}
+}
+
+// The shutdown does not wait for a stuck driver, also not when an edit waits for it.
+func TestCloseWithAStuckDriver(t *testing.T) {
+	g := newGate()
+	h, _ := startProbe(t, func(h *harness) {
+		h.opts = append(h.opts, core.WithTimeouts(150*time.Millisecond, 150*time.Millisecond))
+		probeNow.Load().set(func() { probeNow.Load().openGate = g })
+	}, probeTargetCfg("lab", 1))
+	g.awaitEntry(t)
+	next := probeTargetCfg("lab", 1)
+	edit := async(func() error { return h.e.ReplaceTarget("lab", &next, nil) })
+	if err := result(t, async(h.e.Close)); err != nil {
+		t.Fatal(err)
+	}
+	if err := result(t, edit); err == nil {
+		t.Fatal("the edit must fail")
+	}
+	g.Release()
 }
 
 func TestCloseDuringReplace(t *testing.T) {
@@ -817,14 +879,16 @@ func TestReplaceRaces(t *testing.T) {
 
 func TestDriverErrorsAreMasked(t *testing.T) {
 	const password, token, extra, urlPass = "pass-word-value", "token-value-1234", "extra-value-5678", "url%-pass-value"
+	const odd = `odd"value\zq91`
 	leak := func(where string) error {
-		return fmt.Errorf("%s failed for %s with %s, %s and %s", where, password, token, extra, urlPass)
+		return fmt.Errorf("%s failed for %s with %s, %s, %s, %s and %q", where, password, token, extra, urlPass, odd, odd)
 	}
 	secret := probeTargetCfg("lab", 1)
 	secret.Credentials.Password = password
 	secret.Options["token"] = token
+	secret.Options["odd"] = odd
 	secret.Options["extra"] = extra
-	secret.SecretNames = []string{"extra"}
+	secret.SecretNames = []string{"extra", "odd"}
 	secret.Address = "http://admin:" + urlPass + "@192.0.2.1"
 
 	log := &lockedBuffer{}
@@ -885,7 +949,7 @@ func TestDriverErrorsAreMasked(t *testing.T) {
 	seen = append(seen, fmt.Sprint(l.Fields["commit_errors"]), log.String())
 
 	all := strings.Join(seen, "\n")
-	for _, v := range []string{password, token, extra, urlPass} {
+	for _, v := range []string{password, token, extra, urlPass, "zq91"} {
 		if strings.Contains(all, v) {
 			t.Errorf("the secret %q is shown", v)
 		}

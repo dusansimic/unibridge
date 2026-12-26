@@ -361,7 +361,15 @@ func (m *Manager) prepare(ctx context.Context, in *adminv1.TargetSpec, old *entr
 	if err != nil {
 		return d, cfg, fmt.Errorf("targets: %w", err)
 	}
-	if err := checkMACs(&cfg, others); err != nil {
+	units, err := m.st.ListUnits(ctx)
+	if err != nil {
+		return d, cfg, fmt.Errorf("targets: %w", err)
+	}
+	known := map[string]string{}
+	for _, u := range units {
+		known[u.ID] = u.MAC
+	}
+	if err := checkMACs(&cfg, others, known); err != nil {
 		return d, cfg, invalid(err)
 	}
 	canonical(d.spec, &cfg)
@@ -434,7 +442,7 @@ func (m *Manager) Create(ctx context.Context, spec *adminv1.TargetSpec, confirme
 	if err != nil {
 		return nil, err
 	}
-	safety := createChanges(&cfg)
+	safety := openGates(cfg.Units...)
 	if err := confirm(safety, confirmed, nil); err != nil {
 		return nil, err
 	}
@@ -540,6 +548,7 @@ func (m *Manager) Update(ctx context.Context, spec *adminv1.TargetSpec, etag str
 		c.safety = []*adminv1.SafetyChange{{
 			Kind: adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_DEVICE, Field: "spec", Before: "cannot be read", After: "new",
 		}}
+		c.safety = append(c.safety, openGates(cfg.Units...)...)
 		rows, err := m.unitRows(ctx, name)
 		if err != nil {
 			return nil, fmt.Errorf("targets: %w", err)

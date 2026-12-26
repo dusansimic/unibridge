@@ -55,6 +55,9 @@ func WithTimeouts(collect, apply time.Duration) Option {
 	return func(t *tuning) { t.collectTimeout, t.applyTimeout = collect, apply }
 }
 
+// shutdownTimeout is how long the shutdown waits for the drivers. It fits into the stop time of deploy/compose.yaml.
+const shutdownTimeout = 10 * time.Second
+
 // stopTimeout is longer than each work of a unit that respects its timeouts: a plan, an apply and two reads.
 func (t *tuning) stopTimeout() time.Duration { return 2 * (t.applyTimeout + t.collectTimeout) }
 
@@ -87,6 +90,8 @@ type Engine struct {
 
 	wg       sync.WaitGroup // the goroutines of the engine itself; each target has its own group
 	shutOnce sync.Once
+	closing  chan struct{} // closed when the shutdown starts
+	closeBy  time.Time     // then no stop waits longer; read it only after closing
 }
 
 var _ Runtime = (*Engine)(nil)
@@ -98,7 +103,7 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 	if log == nil {
 		log = slog.Default()
 	}
-	e := &Engine{cfg: cfg, st: st, log: log, tun: defaultTuning(), units: map[string]*unitRT{}}
+	e := &Engine{cfg: cfg, st: st, log: log, tun: defaultTuning(), units: map[string]*unitRT{}, closing: make(chan struct{})}
 	for _, o := range opts {
 		o(&e.tun)
 	}
@@ -181,16 +186,22 @@ func (e *Engine) shutdown() {
 		if cancel != nil {
 			cancel()
 		}
+		e.closeBy = time.Now().Add(min(shutdownTimeout, e.tun.stopTimeout()))
+		close(e.closing)
 		// Waits for a running ReplaceTarget. It does not start a target any more, because closed is set.
 		e.replaceMu.Lock()
 		defer e.replaceMu.Unlock()
 		e.wg.Wait()
 		targets := e.targetList()
+		var wg sync.WaitGroup
 		for _, t := range targets {
-			if !t.stop() {
-				t.log.Error("the driver does not stop, unibridge ends without it")
-			}
+			wg.Go(func() {
+				if !t.stop() {
+					t.log.Error("the driver does not stop, unibridge ends without it")
+				}
+			})
 		}
+		wg.Wait()
 		closeRecorders(targets...)
 		e.bus.close()
 	})

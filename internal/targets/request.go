@@ -46,12 +46,15 @@ func (m *Manager) requestSecrets(s *adminv1.TargetSpec) []string {
 
 // scrub removes the secret values from a text.
 func scrub(s string, secrets []string) string {
-	secrets = slices.Clone(secrets)
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) }) // the longest first
+	var forms []string
 	for _, v := range secrets {
 		if len(v) >= minSecretLen {
-			s = strings.ReplaceAll(s, v, redact.Mask)
+			forms = append(forms, redact.Forms(v)...)
 		}
+	}
+	slices.SortFunc(forms, func(a, b string) int { return len(b) - len(a) }) // the longest first
+	for _, v := range forms {
+		s = strings.ReplaceAll(s, v, redact.Mask)
 	}
 	return s
 }
@@ -191,18 +194,32 @@ func trimTarget(err error) error {
 	return errors.Join(out...)
 }
 
-// checkMACs refuses an explicit MAC that two units have, also units of other targets: the controller knows a device by
-// its MAC. others are the other stored targets.
-func checkMACs(t *config.Target, others map[string]*adminv1.TargetSpec) error {
+// checkMACs refuses an explicit MAC that another unit has, also a unit of another target: the controller knows a device
+// by its MAC. others are the other stored targets. known has the last MAC of each unit id: a unit with "auto" keeps it
+// when its driver reports none.
+func checkMACs(t *config.Target, others map[string]*adminv1.TargetSpec, known map[string]string) error {
 	owner := map[string]string{} // MAC -> unit id
+	auto := func(id string) {
+		if mac, ok := explicitMAC(known[id]); ok {
+			owner[mac] = id
+		}
+	}
+	for i := range t.Units {
+		if u := &t.Units[i]; u.MAC == config.Auto || u.MAC == "" {
+			auto(config.UnitID(t.Name, u.Index))
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(others)) {
 		for i, u := range others[name].GetUnits() {
+			index := u.GetIndex()
+			if index == 0 {
+				index = int32(i + 1)
+			}
+			id := config.UnitID(name, index)
 			if mac, ok := explicitMAC(u.GetMac()); ok {
-				index := u.GetIndex()
-				if index == 0 {
-					index = int32(i + 1)
-				}
-				owner[mac] = config.UnitID(name, index)
+				owner[mac] = id
+			} else {
+				auto(id)
 			}
 		}
 	}

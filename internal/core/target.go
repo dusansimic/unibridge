@@ -51,9 +51,9 @@ func (t *targetRT) start(parent context.Context) {
 // stop ends the target. It waits for a running apply or approve, so that an apply is never cut in the middle. Then it
 // ends all goroutines and closes the driver target.
 //
-// It returns false when a driver that ignores its context does not end in time. The target still stops, and nothing can
-// take its place: a second driver target for the same device must not open before the first one is closed. A later stop
-// waits again.
+// It returns false when a driver that ignores its context does not end in time. In a shutdown this time is short. The
+// target still stops, and nothing can take its place: a second driver target for the same device must not open before the
+// first one is closed. A later stop waits again.
 func (t *targetRT) stop() bool {
 	t.stopOnce.Do(func() {
 		go func() {
@@ -70,19 +70,24 @@ func (t *targetRT) stop() bool {
 			t.close()
 		}()
 	})
-	timeout := time.NewTimer(t.e.tun.stopTimeout())
-	defer timeout.Stop()
-	select {
-	case <-t.ended:
-		return true
-	case <-timeout.C:
-		t.mu.Lock()
-		t.stuck = true
-		t.mu.Unlock()
-		for _, u := range t.units {
-			u.setOpenError(ErrDriverStuck)
+	limit := time.NewTimer(t.e.tun.stopTimeout())
+	defer limit.Stop()
+	for closing := t.e.closing; ; {
+		select {
+		case <-t.ended:
+			return true
+		case <-closing: // the shutdown does not wait so long
+			closing = nil
+			limit.Reset(time.Until(t.e.closeBy))
+		case <-limit.C:
+			t.mu.Lock()
+			t.stuck = true
+			t.mu.Unlock()
+			for _, u := range t.units {
+				u.setOpenError(ErrDriverStuck)
+			}
+			return false
 		}
-		return false
 	}
 }
 

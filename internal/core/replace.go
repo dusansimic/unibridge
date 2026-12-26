@@ -20,9 +20,9 @@ import (
 // ErrClosed is returned by ReplaceTarget after Close.
 var ErrClosed = errors.New("core: engine is closed")
 
-// ErrDriverStuck is returned by ReplaceTarget when the driver of the old target does not stop. Nothing was changed, but
-// the target does not run any more. ReplaceTarget works again when the driver ends.
-var ErrDriverStuck = errors.New("the driver does not stop, so the target does not run: save the target again later, or restart unibridge")
+// ErrDriverStuck is returned by ReplaceTarget when the driver of the old target does not stop in time. The config was not
+// changed, but the target does not run until the driver ends. Then the old config starts again.
+var ErrDriverStuck = errors.New("the driver does not stop, so the target does not run now. It starts again when the driver ends. If it does not, restart unibridge")
 
 // errRestarting is returned by ApprovePlan for a unit that stops because of an edit.
 var errRestarting = fmt.Errorf("core: the unit restarts with a new config, try again: %w", store.ErrConflict)
@@ -65,6 +65,7 @@ func (e *Engine) ReplaceTarget(name string, next *config.Target, commit func() e
 	if old != nil {
 		if !old.stop() {
 			old.log.Error("the driver does not stop, the edit failed")
+			go e.restartWhenEnded(old)
 			return fmt.Errorf("core: target %q: %w", name, ErrDriverStuck)
 		}
 		closeRecorders(old)
@@ -72,33 +73,39 @@ func (e *Engine) ReplaceTarget(name string, next *config.Target, commit func() e
 	if commit != nil {
 		if err := commit(); err != nil {
 			if old != nil {
-				e.install(name, e.newTarget(old.cfg, e.storedUnit).editedFrom(old))
+				e.install(name, e.newTarget(old.cfg, e.storedUnit))
 			}
 			return err
 		}
 	}
 	var t *targetRT
 	if next != nil {
-		t = e.newTarget(next, e.storedUnit).editedFrom(old) // the rows as commit left them
+		t = e.newTarget(next, e.storedUnit) // the rows as commit left them
 	}
 	e.install(name, t)
 	return nil
 }
 
-// editedFrom marks the units whose MAC the config set in old, but not in t: the MAC can change although the device does
-// not report one. old has stopped, or is nil.
-func (t *targetRT) editedFrom(old *targetRT) *targetRT {
-	if old == nil {
-		return t
+// restartWhenEnded starts the config of a stuck target again when its driver ends, unless an edit or the shutdown came
+// first. No WaitGroup counts it, because the shutdown must not wait for the driver.
+func (e *Engine) restartWhenEnded(old *targetRT) {
+	select {
+	case <-old.ended:
+	case <-e.closing:
+		return
 	}
-	for _, u := range t.units {
-		for _, o := range old.units {
-			if o.index == u.index {
-				u.macReleased = !u.fixedMAC() && (o.fixedMAC() || o.macReleased)
-			}
-		}
+	e.replaceMu.Lock()
+	defer e.replaceMu.Unlock()
+	e.mu.RLock()
+	i := e.indexOf(old.cfg.Name)
+	stale := e.closed || i < 0 || e.targets[i] != old
+	e.mu.RUnlock()
+	if stale {
+		return
 	}
-	return t
+	old.log.Info("the driver ended, the target starts again")
+	closeRecorders(old)
+	e.install(old.cfg.Name, e.newTarget(old.cfg, e.storedUnit))
 }
 
 // Publish logs a stored event and sends it to the subscribers. It is for an event that does not come from a unit

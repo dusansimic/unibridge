@@ -90,6 +90,8 @@ func compare(old, next side, newValue map[string]bool) change {
 		if !ok {
 			field(fmt.Sprintf("units[%d]", j), true)
 			c.reset.FirstPush = append(c.reset.FirstPush, id)
+			// The unit can come back with an old adoption and a push that waits.
+			c.safety = append(c.safety, openGates(*v)...)
 			continue
 		}
 		kept = append(kept, v.Index)
@@ -156,16 +158,16 @@ func compare(old, next side, newValue map[string]bool) change {
 	return c
 }
 
-// createChanges returns the units of a new target whose gate does not hold the first push.
-func createChanges(t *config.Target) []*adminv1.SafetyChange {
+// openGates returns a safety change for each of the new units whose gate does not hold the first push.
+func openGates(units ...config.Unit) []*adminv1.SafetyChange {
 	var out []*adminv1.SafetyChange
 	add := func(u *config.Unit, field, after string) {
 		out = append(out, &adminv1.SafetyChange{
 			Kind: adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_GATE, UnitIndex: u.Index, Field: field, After: after,
 		})
 	}
-	for i := range t.Units {
-		switch u := &t.Units[i]; {
+	for i := range units {
+		switch u := &units[i]; {
 		case !u.Gate.GateEnabled():
 			add(u, "gate.enabled", "false")
 		case slices.Contains(u.Gate.AutoApprove, string(gate.FirstPush)):

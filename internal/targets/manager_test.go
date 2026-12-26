@@ -363,9 +363,13 @@ func TestDamagedSpec(t *testing.T) {
 	if bad.GetProblem() == "" || bad.GetSpec().GetDriver() != "" {
 		t.Fatalf("list %v", bad)
 	}
-	_, err = e.m.Update(e.ctx, simSpec("sw"), bad.GetEtag(), false, "alice")
+	open := simSpec("sw")
+	off := false
+	open.Units[0].Gate = &adminv1.GateSpec{Enabled: &off}
+	_, err = e.m.Update(e.ctx, open, bad.GetEtag(), false, "alice")
 	var confirm *ConfirmError
-	if !errors.As(err, &confirm) || confirm.Changes[0].GetKind() != adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_DEVICE {
+	if !errors.As(err, &confirm) || len(confirm.Changes) != 2 || confirm.Changes[0].GetKind() != adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_DEVICE ||
+		confirm.Changes[1].GetField() != "gate.enabled" {
 		t.Fatalf("update: %v", err)
 	}
 	out, err := e.m.Update(e.ctx, simSpec("sw"), bad.GetEtag(), true, "alice")
@@ -446,6 +450,35 @@ func TestValidation(t *testing.T) {
 	}
 	if _, err := e.m.Create(e.ctx, nil, true, "alice"); err == nil {
 		t.Fatal("nil spec")
+	}
+}
+
+// A unit with "auto" can keep its stored MAC, so another unit cannot take it.
+func TestMACOfAnAutoUnit(t *testing.T) {
+	e := newEnv(t)
+	const mac = "02:00:00:00:00:21"
+	e.create(simSpec("sw"))
+	if err := e.st.UpsertUnit(e.ctx, store.Unit{ID: "sw/1", Target: "sw", MAC: mac}); err != nil {
+		t.Fatal(err)
+	}
+	other := simSpec("other")
+	other.Units[0].Mac = mac
+	if _, err := e.m.Create(e.ctx, other, true, "alice"); err == nil || !strings.Contains(err.Error(), "unit sw/1 has the MAC") {
+		t.Fatal(err)
+	}
+	if _, err := e.update("sw", func(s *adminv1.TargetSpec) { s.Units[0].Mac = mac }); err != nil {
+		t.Fatalf("its own MAC: %v", err)
+	}
+}
+
+// config.ValidateTargets quotes a wrong value.
+func TestQuotedSecretInAnError(t *testing.T) {
+	e := newEnv(t)
+	spec := simSpec("sw")
+	const secret = `odd"value\zq92`
+	spec.Password, spec.Units[0].Mac = &adminv1.Secret{Value: secret}, secret
+	if _, err := e.m.Create(e.ctx, spec, true, "alice"); err == nil || strings.Contains(err.Error(), "zq92") || !strings.Contains(err.Error(), redact.Mask) {
+		t.Fatal(err)
 	}
 }
 
@@ -738,6 +771,15 @@ func TestSafetyChanges(t *testing.T) {
 		{
 			name: "unit removed", edit: func(s *adminv1.TargetSpec) { s.Units = s.Units[:1] },
 			changes: []string{fmt.Sprint(removed, " 2 units US8>")}, dropped: []string{"sw/2"},
+		},
+		{
+			// It can be a unit of before, with a push that waits.
+			name: "new units", edit: func(s *adminv1.TargetSpec) {
+				off := false
+				s.Units = append(s.Units, &adminv1.UnitSpec{Index: 3, Gate: &adminv1.GateSpec{Enabled: &off}},
+					&adminv1.UnitSpec{Index: 4, Gate: &adminv1.GateSpec{AutoApprove: []string{"first-push"}}}, &adminv1.UnitSpec{Index: 5})
+			},
+			changes: []string{fmt.Sprint(gateKind, " 3 gate.enabled >false"), fmt.Sprint(gateKind, " 4 gate.auto_approve >first-push")},
 		},
 	}
 	for _, c := range cases {

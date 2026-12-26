@@ -60,7 +60,7 @@ func (c *configService) fail(err error) error {
 		return connect.NewError(connect.CodeNotFound, errors.New("target not found"))
 	case errors.Is(err, core.ErrDriverStuck):
 		return connect.NewError(connect.CodeUnavailable,
-			errors.New("nothing was changed: the driver of this target does not stop. Try again later, or restart unibridge"))
+			errors.New("nothing was saved: the driver of this target does not stop. The target does not run now, and starts again with its old config when the driver ends. Then try again. If it does not start, restart unibridge"))
 	case errors.Is(err, context.Canceled):
 		return connect.NewError(connect.CodeCanceled, errors.New("canceled"))
 	}

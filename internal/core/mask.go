@@ -14,7 +14,7 @@ import (
 // minSecretLen is the shortest value that is masked. A shorter one would mask parts of normal words.
 const minSecretLen = 4
 
-// secretValues returns the secrets of a target, the longest first, so that a secret inside another one leaves no part.
+// secretValues returns the secrets of a target in all their forms, the longest first, so that a secret inside another one leaves no part.
 func secretValues(tc *config.Target, password string) []string {
 	all := append(config.SecretOptions(tc.Options), password)
 	for name := range tc.OptionEnv {
@@ -25,8 +25,12 @@ func secretValues(tc *config.Target, password string) []string {
 	}
 	all = append(all, config.AddressSecrets(tc.Address)...)
 	all = slices.DeleteFunc(all, func(s string) bool { return len(s) < minSecretLen })
-	slices.SortFunc(all, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-	return all
+	var out []string
+	for _, v := range all {
+		out = append(out, redact.Forms(v)...)
+	}
+	slices.SortFunc(out, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	return out
 }
 
 // mask removes the secrets of the target from a text of the driver.

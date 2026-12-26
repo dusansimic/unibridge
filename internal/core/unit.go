@@ -73,7 +73,6 @@ type unitRT struct {
 	// applyMu serializes the reconciler, approvals and forget handling.
 	applyMu       sync.Mutex
 	stopped       bool // the target stops: nothing more is applied
-	macReleased   bool // an edit removed the MAC from the config, and the unit did not start since; only prepare uses it
 	held          *heldPlan
 	unhandledSeen map[string]bool
 
@@ -197,26 +196,29 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 			deviceMAC = ui.GetMac()
 		}
 	}
+	st := u.e.st
+	mac := u.cfg.MAC
+	if hw, err := net.ParseMAC(deviceMAC); !u.fixedMAC() && (err != nil || len(hw) != 6) {
+		// The driver reports no MAC, now or never: the unit stays the device that the controller knows. Only a unit
+		// without a stored MAC gets the fallback from its name.
+		switch row, err := st.GetUnit(ctx, u.id); {
+		case err == nil && row.MAC != "":
+			mac = row.MAC
+		case err != nil && !errors.Is(err, store.ErrNotFound):
+			return fmt.Errorf("load unit: %w", err)
+		}
+	}
 	informURL := u.e.cfg.Controller.InformURL
 	ident, err := finform.ResolveIdentity(finform.IdentityInput{
 		Target: u.t.cfg.Name, Index: u.index, Hostname: u.name, Model: u.cfg.Model,
-		MAC: u.cfg.MAC, Serial: u.cfg.Serial, DeviceMAC: deviceMAC, IP: finform.OutboundIP(informURL),
+		MAC: mac, Serial: u.cfg.Serial, DeviceMAC: deviceMAC, IP: finform.OutboundIP(informURL),
 	})
 	if err != nil {
 		return err
 	}
-	st := u.e.st
-	// The MAC is certain when the config or the device gives it, not when it is the fallback from the name.
-	// After an edit that removed the MAC from the config, the fallback is certain too.
-	certain := u.fixedMAC() || u.macReleased
-	if hw, err := net.ParseMAC(deviceMAC); err == nil && len(hw) == 6 {
-		certain = true
-	}
-	var oldMAC string // set when the adoption was reset
-	if certain {
-		if oldMAC, err = u.resetForNewMAC(ctx, ident.Descriptor.MAC); err != nil {
-			return err
-		}
+	oldMAC, err := u.resetForNewMAC(ctx, ident.Descriptor.MAC) // set when the adoption was reset
+	if err != nil {
+		return err
 	}
 	if err := st.UpsertUnit(ctx, store.Unit{
 		ID: u.id, Target: u.t.cfg.Name, Index: u.index, MAC: ident.Descriptor.MAC,
@@ -224,7 +226,6 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	}); err != nil {
 		return fmt.Errorf("save unit: %w", err)
 	}
-	u.macReleased = false
 	if oldMAC != "" {
 		u.log.Warn("the unit has a new MAC, the adoption is reset", "old_mac", oldMAC, "mac", ident.Descriptor.MAC)
 		u.emit(EventForgotten, "new MAC address: the controller sees a new device, the adoption is reset",

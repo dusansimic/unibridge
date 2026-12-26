@@ -3,11 +3,8 @@
 package logging
 
 import (
-	"encoding/json"
-	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -66,13 +63,7 @@ func (s *secrets) add(v string) {
 	if len(v) < minSecret {
 		return
 	}
-	quote := func(s string) string { q := strconv.Quote(s); return q[1 : len(q)-1] }
-	js := v
-	if b, err := json.Marshal(v); err == nil {
-		js = string(b[1 : len(b)-1])
-	}
-	// An error can have the value quoted (one or two times), in JSON or as a part of a URL.
-	s.values = append(s.values, v, quote(v), quote(quote(v)), js, quote(js), url.QueryEscape(v), url.PathEscape(v))
+	s.values = append(s.values, redact.Forms(v)...)
 }
 
 // mask replaces the known values. A short value counts only as a whole word, and not at all in a name: the default

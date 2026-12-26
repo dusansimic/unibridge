@@ -33,6 +33,7 @@ type heldPlan struct {
 	sha      string // cfgSHA of the system_cfg
 	ps       *planSet
 	rejected []class.CommitError
+	reasons  []string
 }
 
 // planned is the result of planning a push.
@@ -211,18 +212,21 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	return false
 }
 
-// holdPlan stores a held plan. A held plan for the same push and changes is kept as it is. Other content gets its own
-// plan, also when the changes are the same: approve accepts only the content of the plan.
+// holdPlan stores a held plan. A held plan for the same push is kept as it is when it shows the same to an admin: the
+// changes with their old values, and the reasons. Other content gets its own plan, also when the changes are the same:
+// approve accepts only the content of the plan.
 func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rejected []class.CommitError, reasons []string) {
-	if u.held != nil && u.held.cfgver == ver && u.held.sha == sha && sameChanges(u.held.ps.changes, ps.changes) {
+	if u.held != nil && u.held.cfgver == ver && u.held.sha == sha &&
+		sameView(u.held.ps.changes, ps.changes) && slices.Equal(u.held.reasons, reasons) {
 		u.held.ps, u.held.rejected = ps, rejected
 		return
 	}
 	// After a restart the memory is empty but the database may still hold the plan.
 	if u.held == nil {
 		if rows, err := u.e.st.ListPlans(ctx, store.PlanFilter{Status: store.PlanHeld, UnitID: u.id}); err == nil && len(rows) == 1 &&
-			rows[0].CfgVersion == ver && rows[0].SystemCfgSHA256 == sha && sameChanges(rows[0].Changes, ps.changes) {
-			u.held = &heldPlan{id: rows[0].ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected}
+			rows[0].CfgVersion == ver && rows[0].SystemCfgSHA256 == sha &&
+			sameView(rows[0].Changes, ps.changes) && slices.Equal(rows[0].GateReasons, reasons) {
+			u.held = &heldPlan{id: rows[0].ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected, reasons: reasons}
 			u.setHeldID(rows[0].ID)
 			return
 		}
@@ -242,7 +246,7 @@ func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rej
 		return
 	}
 	u.supersedePlans(ctx, old, "a newer push replaced it")
-	u.held = &heldPlan{id: p.ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected}
+	u.held = &heldPlan{id: p.ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected, reasons: reasons}
 	u.setHeldID(p.ID)
 	u.emit(EventPlanHeld, fmt.Sprintf("config push held for approval (%d changes): %v", len(ps.changes), reasons),
 		map[string]any{"plan_id": p.ID, "cfgversion": ver, "changes": len(ps.changes), "reasons": reasons})
@@ -511,4 +515,11 @@ func sameChanges(a, b []*modelv1.Change) bool {
 		}
 	}
 	return true
+}
+
+// sameView reports whether two change lists are the same work on the same device state.
+func sameView(a, b []*modelv1.Change) bool {
+	return sameChanges(a, b) && slices.EqualFunc(a, b, func(x, y *modelv1.Change) bool {
+		return x.GetOldValue() == y.GetOldValue()
+	})
 }
