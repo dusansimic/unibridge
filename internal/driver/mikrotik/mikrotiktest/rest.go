@@ -182,13 +182,15 @@ func (d *Device) monitor(body map[string]string) (int, any) {
 	if p := body[".proplist"]; p != "" {
 		props = strings.Split(p, ",")
 	}
+	byName := slices.SortedFunc(slices.Values(d.tables[menuEthernet]), func(a, b record) int {
+		return strings.Compare(a["name"], b["name"])
+	})
 	for _, n := range split(body["numbers"]) {
-		i := slices.IndexFunc(d.tables[menuEthernet], func(r record) bool { return r["name"] == n || r[".id"] == n })
-		if i < 0 {
-			return fail(400, "input does not match any value of numbers")
+		e := findNumber(byName, n)
+		if e == nil {
+			return 404, errorReply{Error: 404, Message: "Not Found"}
 		}
-		e := d.tables[menuEthernet][i]
-		all := record{"name": e["name"], "status": "no-link", "supported": e["_supported"]}
+		all := record{".id": e[".id"], "name": e["name"], "status": "no-link", "supported": e["_supported"]}
 		if d.running(e) {
 			all["status"] = "link-ok"
 			if e["_rate"] != "" {
@@ -197,10 +199,33 @@ func (d *Device) monitor(body map[string]string) (int, any) {
 		}
 		if props != nil {
 			maps.DeleteFunc(all, func(k, _ string) bool { return !slices.Contains(props, k) })
+		} else {
+			delete(all, ".id")
 		}
 		out = append(out, all)
 	}
 	return 200, out
+}
+
+// findNumber finds one item of "numbers" as RouterOS does: an ID, else a position in the list sorted by name, else a
+// name. A name with a quote is not found. It returns nil when there is no item.
+func findNumber(byName []record, n string) record {
+	for _, r := range byName {
+		if r[".id"] == n {
+			return r
+		}
+	}
+	if pos, err := strconv.Atoi(n); err == nil {
+		if pos >= 0 && pos < len(byName) {
+			return byName[pos]
+		}
+		return nil
+	}
+	i := slices.IndexFunc(byName, func(r record) bool { return r["name"] == n && !strings.Contains(n, `"`) })
+	if i < 0 {
+		return nil
+	}
+	return byName[i]
 }
 
 func (d *Device) running(r record) bool { return r["disabled"] != "true" && r["_down"] != "true" }

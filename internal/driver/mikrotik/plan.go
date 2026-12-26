@@ -111,36 +111,32 @@ func membershipString(tagged, untagged vlanSet) string {
 	return cmp.Or(strings.Join(parts, " "), "none")
 }
 
-// settingsChange is a membership change for a port that has the desired VLANs, but whose frame-types or
-// ingress-filtering do not fit them. It is nil when the settings fit.
-func settingsChange(st *state, n int32, pc *modelv1.PortConfig) *modelv1.Change {
-	cur := st.ports[n-1].bridge
-	if cur == nil || !managed(pc) {
-		return nil
-	}
-	tagged, untagged := setOf(pc.GetTagged()), setOf(pc.GetUntagged())
-	want := frameTypesFor(tagged, untagged, cur.frameTypes)
-	if want == cur.frameTypes && cur.ingress {
-		return nil
-	}
-	// The old value lists only the VLANs that work now.
-	curTagged, curUntagged := tagged, untagged
+// membershipTexts makes the texts of a membership change of port n, which is in the bridge and has desired VLANs.
+// They are equal when nothing differs. The safety gate compares them, so the old value lists only the VLANs that work
+// now: a blocked VLAN that starts to work is a change. A blocked VLAN that goes away or gets the other mode stays in
+// the list, so that the gate sees that too. Settings that change are at the end of both texts.
+func membershipTexts(st *state, n int32, pc *modelv1.PortConfig) (oldValue, newValue string) {
+	p := st.ports[n-1]
+	cur := p.bridge
+	wantTagged, wantUntagged := setOf(pc.GetTagged()), setOf(pc.GetUntagged())
+	tagged, untagged := st.membership(p.Name)
+	maps.DeleteFunc(tagged, func(v int, _ bool) bool { return untagged[v] }) // as package diff does
 	switch cur.frameTypes {
 	case admitUntagged:
-		curTagged = nil
+		maps.DeleteFunc(tagged, func(v int, _ bool) bool { return wantTagged[v] })
 	case admitTagged:
-		curUntagged = nil
+		maps.DeleteFunc(untagged, func(v int, _ bool) bool { return wantUntagged[v] })
 	}
-	oldValue, newValue := membershipString(curTagged, curUntagged), membershipString(tagged, untagged)
+	oldValue, newValue = membershipString(tagged, untagged), membershipString(wantTagged, wantUntagged)
 	if !cur.ingress {
 		oldValue += " ingress-filtering=no"
 		newValue += " ingress-filtering=yes"
 	}
-	if want != cur.frameTypes {
+	if want := frameTypesFor(wantTagged, wantUntagged, cur.frameTypes); want != cur.frameTypes {
 		oldValue += " frame-types=" + cur.frameTypes
 		newValue += " frame-types=" + want
 	}
-	return &modelv1.Change{Kind: portVLANs, Port: n, Field: "membership", OldValue: oldValue, NewValue: newValue}
+	return oldValue, newValue
 }
 
 // rank orders the changes: VLAN creates, port changes by port, the rest, VLAN deletes.
@@ -180,11 +176,18 @@ func (t *Target) changes(st *state, dn *modelv1.SwitchConfig) []*modelv1.Change 
 			out = append(out, &modelv1.Change{Kind: vlanCreate, Vlan: v.GetId(), Field: "vlan", NewValue: strconv.Itoa(id)})
 		}
 	}
+	// The driver makes the texts of the membership changes itself. It also adds a change when only settings differ.
 	for n, pc := range desiredPorts(dn) {
-		if !t.protected[n] && !sc[key{portVLANs, n}] {
-			if c := settingsChange(st, n, pc); c != nil {
-				out = append(out, c)
-			}
+		if t.protected[n] || st.ports[n-1].bridge == nil || !managed(pc) {
+			continue
+		}
+		oldValue, newValue := membershipTexts(st, n, pc)
+		i := slices.IndexFunc(out, func(c *modelv1.Change) bool { return c.GetKind() == portVLANs && c.GetPort() == n })
+		switch {
+		case i >= 0:
+			out[i].OldValue, out[i].NewValue = oldValue, newValue
+		case oldValue != newValue:
+			out = append(out, &modelv1.Change{Kind: portVLANs, Port: n, Field: "membership", OldValue: oldValue, NewValue: newValue})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b *modelv1.Change) int {
@@ -286,10 +289,11 @@ func (t *Target) unsupported(c *modelv1.Change) string {
 	return ""
 }
 
-// ApplyPorts writes the plan in a safe order: create VLANs, VLAN table entries, bridge ports, enable and disable,
-// delete VLANs. It reads the device first and skips what is already in place, so applying a plan twice writes
-// nothing the second time. At the end it reads the device again and reports a change as failed when it is not in
-// effect. A failed write does not stop the other writes.
+// ApplyPorts writes the plan in a safe order: create VLANs, add names to VLAN table entries, bridge ports, remove
+// names from entries, enable and disable, delete VLANs. It reads the device first and skips what is already in place,
+// so applying a plan twice writes nothing the second time. It reads the VLAN table again before each write to it. At
+// the end it reads the device again and reports a change as failed when it is not in effect. A failed write does not
+// stop the writes that do not depend on it.
 func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
 	if err := checkUnit(unit); err != nil {
 		return nil, err
@@ -337,7 +341,14 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 		case busy >= 0:
 			serr = fmt.Errorf("%s: skipped, an earlier step failed: %w", s.desc, failures[s.needs[busy]])
 		default:
-			if err := t.write(ctx, st, s.req); err != nil {
+			now, req, err := st, &s.req, error(nil)
+			if s.vlan != 0 {
+				now, req, err = t.recompute(ctx, st, desired, sc, s, failures, b.refused)
+			}
+			if err == nil && req != nil {
+				err = t.write(ctx, now, *req)
+			}
+			if err != nil {
 				serr = fmt.Errorf("%s: %w", s.desc, err)
 			}
 		}

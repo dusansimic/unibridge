@@ -65,6 +65,10 @@ var scenarios = []struct {
 	{"VLAN of the device", scenarioOwnVLAN},
 	{"failure in the middle", scenarioFailure},
 	{"management VLAN", scenarioMgmtVLAN},
+	{"make before break", scenarioMakeBeforeBreak},
+	{"change by hand during an apply", scenarioHandChange},
+	{"blocked VLAN in a change", scenarioBlockedVLAN},
+	{"odd interface names", scenarioOddNames},
 }
 
 func runScenarios(t *testing.T, e *env) {
@@ -363,6 +367,9 @@ type faultProxy struct {
 	failAt int // 1-based number of the write after the last arm; 0 stops none
 	mode   faultMode
 	failed string
+
+	path string // run hook once, before the first request with this URL path
+	hook func()
 }
 
 func newFaultProxy(t *testing.T, target string) *faultProxy {
@@ -373,6 +380,9 @@ func newFaultProxy(t *testing.T, target string) *faultProxy {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			panic(http.ErrAbortHandler)
+		}
+		if hook := p.take(r.URL.Path); hook != nil {
+			hook()
 		}
 		switch p.record(r, body) {
 		case faultDrop:
@@ -401,6 +411,25 @@ func newFaultProxy(t *testing.T, target string) *faultProxy {
 	t.Cleanup(p.srv.Close)
 	t.Cleanup(hc.CloseIdleConnections)
 	return p
+}
+
+// before runs hook once, before the proxy forwards the next request with this URL path.
+func (p *faultProxy) before(path string, hook func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.path, p.hook = path, hook
+}
+
+// take returns the hook for this path and removes it.
+func (p *faultProxy) take(path string) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if path != p.path {
+		return nil
+	}
+	hook := p.hook
+	p.path, p.hook = "", nil
+	return hook
 }
 
 // record notes a write and returns what to do with it. A GET and the monitor command are reads.
@@ -1233,5 +1262,113 @@ func scenarioMgmtVLAN(t *testing.T, e *env) {
 	current(1, "address on the bridge")
 	if n := s.writeCount(); n != 0 {
 		t.Error("the system facet wrote to the device")
+	}
+}
+
+// scenarioMakeBeforeBreak moves a port from tagged to untagged in VLAN 99 and stops each write once. After each
+// failure the port still has the VLAN in one form.
+func scenarioMakeBeforeBreak(t *testing.T, e *env) {
+	setup := func(t *testing.T) *session {
+		t.Helper()
+		e.reset(t)
+		e.api.set(t, "interface/bridge/port", e.portID(t, "ether3"), map[string]string{"frame-types": "admit-only-vlan-tagged"})
+		e.api.set(t, "interface/bridge/vlan", e.staticRow(t, "99")[".id"], map[string]string{"tagged": "bridge,ether2,ether3"})
+		return e.session(t)
+	}
+	want := desired(vlanIDs(1, 10, 99), trunk(2, 99, 10))
+
+	// The writes: VLAN 10 gets ether3, the bridge port changes, VLAN 99 loses ether3.
+	for write := 1; write <= 3; write++ {
+		for _, mode := range []faultMode{faultFail, faultDrop} {
+			t.Run(fmt.Sprintf("write %d %s", write, mode), func(t *testing.T) {
+				s := setup(t)
+				plan := s.plan(t, want)
+				s.proxy.arm(write, mode)
+				res := s.apply(t, plan)
+				writes, failed := s.proxy.log()
+				s.proxy.arm(0, faultNone)
+				if failed == "" || countErrors(res) == 0 {
+					t.Fatalf("writes %v, results %v", writes, res.GetResults())
+				}
+				if e.listed(t, "99", "ether3") == "" {
+					t.Errorf("ether3 lost VLAN 99 after %s, writes %v", failed, writes)
+				}
+				s.applyOK(t, want)
+				e.waitListed(t, "99", "ether3", "untagged")
+			})
+		}
+	}
+}
+
+// scenarioHandChange adds the protected uplink to a VLAN table entry by hand while an apply runs.
+func scenarioHandChange(t *testing.T, e *env) {
+	e.reset(t)
+	id := e.vlanRow(t, map[string]string{"vlan-ids": "20", "tagged": "ether5"})
+	s := e.session(t)
+	plan := s.plan(t, desired(vlanIDs(1, 10, 20, 99), trunk(2, 1, 20)))
+	// The apply reads the VLAN interfaces after the VLAN table.
+	s.proxy.before("/rest/interface/vlan", func() {
+		status, data, err := e.api.do(http.MethodPatch, "interface/bridge/vlan/"+id, map[string]string{"tagged": "ether5,ether2"})
+		if err != nil || status != http.StatusOK {
+			t.Errorf("change by hand: status %d, error %v: %s", status, err, data)
+		}
+	})
+	res, err := s.sw.ApplyPorts(timeoutContext(t), 1, plan) // s.apply expects that the uplink does not change
+	if err != nil || countErrors(res) != 0 {
+		t.Fatalf("apply: %v, %v", res.GetResults(), err)
+	}
+	for _, name := range []string{"ether2", "ether3", "ether5"} {
+		if got := e.listed(t, "20", name); got != "tagged" {
+			t.Errorf("VLAN 20 lists %s as %q", name, got)
+		}
+	}
+}
+
+// scenarioBlockedVLAN has a port that is tagged in the management VLAN but drops tagged frames. A push that lets
+// them in must show that in the change, also when it changes another VLAN too.
+func scenarioBlockedVLAN(t *testing.T, e *env) {
+	e.reset(t)
+	e.api.set(t, "interface/bridge/port", e.portID(t, "ether3"),
+		map[string]string{"frame-types": "admit-only-untagged-and-priority-tagged"})
+	e.api.set(t, "interface/bridge/vlan", e.staticRow(t, "99")[".id"], map[string]string{"tagged": "bridge,ether2,ether3"})
+	s := e.session(t)
+
+	want := desired(vlanIDs(1, 10, 99), trunk(2, 1, 10, 99))
+	plan := s.plan(t, want)
+	found := findChanges(plan, modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, 2, 0)
+	if len(found) != 1 {
+		t.Fatalf("changes %v", plan.GetChanges())
+	}
+	c := plan.GetChanges()[found[0]]
+	if diff.ParseMembership(c.GetOldValue(), 99) != diff.NotMember || diff.ParseMembership(c.GetNewValue(), 99) != diff.Tagged {
+		t.Errorf("the gate does not see that VLAN 99 starts to work: %q to %q", c.GetOldValue(), c.GetNewValue())
+	}
+	s.applyOK(t, want)
+}
+
+// scenarioOddNames renames two interfaces to names that the monitor command does not take as names.
+func scenarioOddNames(t *testing.T, e *env) {
+	e.reset(t)
+	ids := map[string]string{}
+	for from, to := range map[string]string{"ether3": `a"b`, "ether4": "1"} {
+		id := e.api.find(t, "interface/ethernet", "name", from)[".id"]
+		e.api.set(t, "interface/ethernet", id, map[string]string{"name": to})
+		t.Cleanup(func() { e.api.set(t, "interface/ethernet", id, map[string]string{"name": from}) })
+		ids[to] = id
+	}
+	named := *e
+	named.ports = []string{"ether2", `a"b`, "1", "ether5", "ether6"}
+	snap := named.session(t).collect(t)
+	for name, id := range ids {
+		var mon []map[string]string
+		data := e.api.call(t, http.MethodPost, "interface/ethernet/monitor",
+			map[string]string{"numbers": id, "once": "", ".proplist": "name,full-duplex"})
+		if err := json.Unmarshal(data, &mon); err != nil || len(mon) != 1 || mon[0]["name"] != name {
+			t.Fatalf("monitor of %s: %v: %s", id, err, data)
+		}
+		st := portState(t, snap, named.number(name))
+		if !st.GetLinkUp() || st.GetFullDuplex() != (mon[0]["full-duplex"] == "true") {
+			t.Errorf("%s: %v, the device has %v", name, st, mon[0])
+		}
 	}
 }
