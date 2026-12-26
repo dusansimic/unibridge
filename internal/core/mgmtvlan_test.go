@@ -129,7 +129,12 @@ func (h *harness) waitDecided(ver string) {
 func (h *harness) wantHeld(ver string, reasons ...string) {
 	h.t.Helper()
 	h.waitDecided(ver)
-	held := h.plans(store.PlanHeld)
+	// The new plan is stored before the old one is dropped, and the unit shows its ID after that.
+	var held []store.Plan
+	waitFor(h.t, ver+": one held plan", func() bool {
+		held = h.plans(store.PlanHeld)
+		return len(held) == 0 || len(held) == 1 && h.unit().HeldPlanID == held[0].ID
+	})
 	if len(held) != 1 || held[0].CfgVersion != ver || !slices.Equal(held[0].GateReasons, reasons) {
 		h.t.Fatalf("push %s: want a held plan with reasons %v, got %+v", ver, reasons, held)
 	}
@@ -151,11 +156,13 @@ func mgmtCfg(t *testing.T, mgmtVLAN string, oldnew ...string) string {
 	return strings.NewReplacer(r...).Replace(demoCfg(t))
 }
 
-// Port 4 is an untagged port of VLAN 1. These changes add one tagged VLAN to it.
+// Port 4 is an untagged port of VLAN 1. Two of these changes add one tagged VLAN to it. Port 5 is only in VLAN 20, and
+// port 7 is disabled.
 var (
 	addVLAN10 = []string{"switch.vlan.2.port.4.mode=exclude", "switch.vlan.2.port.4.mode=tagged"}
 	addVLAN20 = []string{"switch.vlan.3.port.4.mode=exclude", "switch.vlan.3.port.4.mode=tagged"}
-	disable4  = []string{"switch.port.4.status=enabled", "switch.port.4.status=disabled"}
+	disable5  = []string{"switch.port.5.status=enabled", "switch.port.5.status=disabled"}
+	enable7   = []string{"switch.port.7.status=disabled", "switch.port.7.status=enabled"}
 )
 
 func TestRestartKeepsMgmtVLAN(t *testing.T) {
@@ -220,10 +227,12 @@ func TestMgmtVLANChangedOnTheDevice(t *testing.T) {
 // A driver without the read must not make the gate assume VLAN 1.
 func TestUnsupportedMgmtVLANReadHoldsVLANChanges(t *testing.T) {
 	h, _ := startDevice(t, "20", errors.ErrUnsupported)
-	h.ctl.push("v2", mgmtCfg(t, "20", disable4...))
+	h.ctl.push("v2", mgmtCfg(t, "20", enable7...))
 	h.wantApplied("v2")
-	h.ctl.push("v3", mgmtCfg(t, "20", append(slices.Clone(disable4), addVLAN10...)...))
+	h.ctl.push("v3", mgmtCfg(t, "20", append(slices.Clone(enable7), addVLAN10...)...))
 	h.wantHeld("v3", "mgmt-path")
+	h.ctl.push("v4", mgmtCfg(t, "20", append(slices.Clone(enable7), disable5...)...))
+	h.wantHeld("v4", "mgmt-path")
 }
 
 // A failed read stops the plan, also right after a restart. The push is tried again later.
@@ -241,4 +250,25 @@ func TestFailedMgmtVLANReadRetriesThePush(t *testing.T) {
 	}
 	d.readErr.Store(nil)
 	h.wantHeld("v2", "mgmt-path")
+}
+
+// Without the current ports, the gate does not know which VLANs a disabled port carries. It must hold the plan.
+func TestFailedPortReadHoldsPortDisable(t *testing.T) {
+	tc := probeTargetCfg("lab", 1)
+	tc.UnhealthyAfter = 1 << 20
+	h, p := startProbe(t, nil, tc)
+	h.waitConnected()
+	h.firstPush()
+	p.mu.Lock()
+	p.collectErr = errors.New("device is busy")
+	p.mu.Unlock()
+	h.ctl.push("v2", mgmtCfg(t, "1", disable5...))
+	h.wantHeld("v2", "mgmt-path")
+
+	// Port 5 is not in the management VLAN, so the same push is a small change when the read works.
+	p.mu.Lock()
+	p.collectErr = nil
+	p.mu.Unlock()
+	h.ctl.push("v3", mgmtCfg(t, "1", disable5...))
+	h.wantApplied("v3")
 }

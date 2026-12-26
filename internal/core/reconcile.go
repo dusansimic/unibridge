@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/dusansimic/unibridge/internal/class"
@@ -28,6 +29,7 @@ type planSet struct {
 	sw      *modelv1.SwitchPlan
 	sys     *modelv1.SystemPlan
 	changes []*modelv1.Change
+	caps    *modelv1.Capabilities // of the driver that made the plans
 	// swRefused: the driver refused the port settings of the push. The push does not count as the first push then,
 	// because the next one can bring all port changes.
 	swRefused bool
@@ -114,6 +116,9 @@ func (u *unitRT) reconcileLoop(ctx context.Context) {
 // plan parses raw and asks the driver for plans. It does not write. Settings that the driver refuses go to rejected.
 // An error other than a parseError is temporary.
 func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
+	if err := u.loadCaps(ctx); err != nil {
+		return nil, err
+	}
 	// The gate decides with this value, so it must be what the device uses now.
 	if err := u.loadMgmtVLAN(ctx, u.sys); err != nil {
 		return nil, err
@@ -123,7 +128,7 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 	if err != nil {
 		return nil, &parseError{err}
 	}
-	out := &planned{ps: &planSet{}, rejected: slices.Clone(parsed.Rejected), unhandled: parsed.Unhandled}
+	out := &planned{ps: &planSet{caps: uc.Caps}, rejected: slices.Clone(parsed.Rejected), unhandled: parsed.Unhandled}
 	if parsed.Switch != nil {
 		if u.sw == nil {
 			out.rejected = append(out.rejected, class.CommitError{Key: "switch", Message: "this target has no switch support"})
@@ -170,6 +175,18 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 	}
 	out.ps.changes = validChanges(append(slices.Clone(out.ps.sw.GetChanges()), out.ps.sys.GetChanges()...))
 	return out, nil
+}
+
+// currentPorts reads the ports from the device. The last snapshot can be older than the last apply. After an error it
+// returns nil, and the gate holds the plan.
+func (u *unitRT) currentPorts(ctx context.Context) []*modelv1.PortConfig {
+	ctx, cancel := context.WithTimeout(ctx, u.e.tun.collectTimeout)
+	defer cancel()
+	snap, err := u.sw.CollectPorts(ctx, u.index)
+	if err != nil {
+		u.log.Warn("reading the ports for the safety gate failed", "error", u.t.maskErr(err))
+	}
+	return snap.GetConfig().GetPorts()
 }
 
 // planSystem asks the driver for a plan of the settings in desired. It leaves out the ones that the driver refuses and
@@ -298,7 +315,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		return false
 	}
 
-	hold, reasons := u.checkGate(ps)
+	hold, reasons := u.checkGate(ctx, ps)
 	if !hold {
 		// A plan that waits for approval stays held, also when an edit or a restart changed the gate.
 		waiting, ok, err := u.waitingPlan(ctx, ver, cfgSHA(raw))
@@ -331,12 +348,16 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 }
 
 // checkGate returns whether the gate holds a plan now, and why.
-func (u *unitRT) checkGate(ps *planSet) (hold bool, reasons []string) {
+func (u *unitRT) checkGate(ctx context.Context, ps *planSet) (hold bool, reasons []string) {
 	uc := *u.uc.Load()
 	u.mu.RLock()
 	first := !u.firstPush
 	u.mu.RUnlock()
-	dec := gate.Evaluate(u.gateCfg, gate.Input{Switch: ps.sw, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN})
+	in := gate.Input{Switch: ps.sw, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN}
+	if gate.DisablesPort(ps.sw) {
+		in.Ports = u.currentPorts(ctx)
+	}
+	dec := gate.Evaluate(u.gateCfg, in)
 	reasons = make([]string, 0, len(dec.Reasons))
 	for _, r := range dec.Reasons {
 		reasons = append(reasons, string(r))
@@ -468,13 +489,22 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 		if err != nil {
 			return fmt.Errorf("core: plan again: %w", err)
 		}
-		_, reasons := u.checkGate(pl.ps)
+		_, reasons := u.checkGate(ctx, pl.ps)
 		unseen := func(r string) bool { return !slices.Contains(cur.GateReasons, r) }
 		if !sameView(pl.ps.changes, cur.Changes) || slices.ContainsFunc(reasons, unseen) {
 			u.wakeUp() // makes the new plan
 			return fmt.Errorf("%w: the config or the device changed since the plan was made", ErrStalePlan)
 		}
 		h = &heldPlan{id: cur.ID, cfgver: ver, sha: cur.SystemCfgSHA256, ps: pl.ps, rejected: pl.rejected}
+	} else {
+		if err := u.loadCaps(ctx); err != nil {
+			return fmt.Errorf("core: approve plan %d: %w", p.ID, err)
+		}
+		if !proto.Equal(h.ps.caps, u.uc.Load().Caps) {
+			// Another version of the driver runs now, and it can read the plan in another way.
+			u.wakeUp()
+			return fmt.Errorf("%w: the capabilities of the driver changed since the plan was made", ErrStalePlan)
+		}
 	}
 	if u.e.quit.Err() != nil {
 		return errStopping

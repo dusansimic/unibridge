@@ -61,6 +61,7 @@ type probe struct {
 
 	openGate, applyGate                    *gate
 	openErr, collectErr, planErr, applyErr error
+	infoErr                                error
 	changeErr                              string // every change of an apply fails with this text
 	noMAC                                  bool   // the driver does not report the MAC of the device
 }
@@ -191,6 +192,16 @@ func (t *probeTarget) Describe(ctx context.Context) (*modelv1.TargetInfo, error)
 		u.Mac = ""
 	}
 	return info, nil
+}
+
+func (t *probeTarget) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInfo, error) {
+	t.p.mu.Lock()
+	err := t.p.infoErr
+	t.p.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return t.Sim.SwitchInfo(ctx, unit)
 }
 
 func (t *probeTarget) CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchSnapshot, error) {

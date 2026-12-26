@@ -86,7 +86,8 @@ type step struct {
 
 type built struct {
 	steps   []step
-	refused map[key]string // keys the driver refuses: they touch a protected port
+	refused map[key]string // keys the driver refuses
+	keeps   map[key]bool   // refused to keep a port in a VLAN; the other ones touch a protected port
 }
 
 type vlanRow struct {
@@ -114,9 +115,13 @@ func portSetOf(ports []int32, all model.PortSet, what string) (model.PortSet, er
 // refused. The same function runs in Plan (to find errors early), in Apply (to write) and after
 // Apply (to find what is still pending).
 func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortSet) (*built, error) {
-	out := &built{refused: map[key]string{}}
+	out := &built{refused: map[key]string{}, keeps: map[key]bool{}}
 	all := st.allPorts()
 	refuse := func(k key, why string) { out.refused[k] = why }
+	refuseNoVLAN := func(k key, ports model.PortSet) {
+		refuse(k, fmt.Sprintf("port %s would be in no VLAN, and it is not known what this switch does with the frames of such a port", ports))
+		out.keeps[k] = true
+	}
 	protMsg := func(p model.PortID) string { return fmt.Sprintf("port %d is protected", p) }
 
 	desPorts := map[model.PortID]*modelv1.PortConfig{}
@@ -165,6 +170,10 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 		if !all.Has(p) || pc == nil {
 			return nil, fmt.Errorf("membership of port %d: the port is not in the desired state or not on the switch", pn)
 		}
+		if pc.GetNoVlan() {
+			refuseNoVLAN(k, p.AsSet())
+			continue
+		}
 		for _, r := range next {
 			r.tagged, r.untagged = r.tagged.Minus(p.AsSet()), r.untagged.Minus(p.AsSet())
 		}
@@ -201,6 +210,29 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 			refuse(k, fmt.Sprintf("VLAN %d has protected ports %s as members", id, cur[vid].members().Intersect(prot)))
 		default:
 			deletes[vid] = true
+		}
+	}
+	// A port that the plan does not move out of a deleted VLAN must have another VLAN.
+	var kept model.PortSet
+	for vid, r := range next {
+		if !deletes[vid] {
+			kept = kept.Union(r.members())
+		}
+	}
+	for vid := range deletes {
+		if alone := next[vid].members().Minus(kept); !alone.IsEmpty() {
+			refuseNoVLAN(key{modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE, int32(vid)}, alone)
+			delete(deletes, vid)
+		}
+	}
+	// The same for the PVID of a member that the config does not manage: it would point to a VLAN that does not exist.
+	for _, v := range st.dot1q.PVIDs {
+		pc := desPorts[v.Port]
+		if deletes[v.PVID] && next[v.PVID].members().Has(v.Port) && pc.GetPvid() == 0 && len(pc.GetUntagged())+len(pc.GetTagged()) == 0 {
+			k := key{modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE, int32(v.PVID)}
+			refuse(k, fmt.Sprintf("port %d has PVID %d, and the config does not manage the VLANs of this port", v.Port, v.PVID))
+			out.keeps[k] = true
+			delete(deletes, v.PVID)
 		}
 	}
 	for vid, r := range next {

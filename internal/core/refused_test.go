@@ -209,10 +209,10 @@ func TestRefusedSystemSettingKeepsTheRestOfThePush(t *testing.T) {
 					return strings.Contains(e, "ntpclient") && strings.Contains(e, "system.timezone")
 				})
 				// The controller sends the refused keys again with each push. They do not hold a small change.
-				h.ctl.push("v2", systemCfg(t, "1", disable4...))
+				h.ctl.push("v2", systemCfg(t, "1", disable5...))
 				h.wantApplied("v2")
-				if d.Config().Ports[3].GetEnabled() {
-					t.Fatal("port 4 must be disabled")
+				if d.Config().Ports[4].GetEnabled() {
+					t.Fatal("port 5 must be disabled")
 				}
 				if n := h.count(core.EventError); n != 0 {
 					t.Fatalf("%d error events: %v", n, h.kinds())
@@ -256,7 +256,7 @@ func TestRefusedPortSettings(t *testing.T) {
 
 		// The first port changes still need an approval.
 		d.set(nil, nil)
-		h.ctl.push("v3", systemCfg(t, "1", disable4...))
+		h.ctl.push("v3", systemCfg(t, "1", disable5...))
 		if p := h.held("v3"); !slices.Contains(p.GateReasons, "first-push") {
 			t.Fatalf("gate reasons %v", p.GateReasons)
 		}
@@ -274,11 +274,11 @@ func TestRefusedMgmtVLAN(t *testing.T) {
 			}
 			return nil
 		})
-		h.ctl.push("v2", systemCfg(t, "20", disable4...))
+		h.ctl.push("v2", systemCfg(t, "20", disable5...))
 		h.wantApplied("v2")
 		waitFor(t, "commit_errors", func() bool { return strings.Contains(commitErrors(h), "switch.managementvlan") })
 		// The current value is not a request. Port 4 leaves VLAN 1, which still is the management VLAN.
-		h.ctl.push("v3", systemCfg(t, "1", append(slices.Clone(disable4),
+		h.ctl.push("v3", systemCfg(t, "1", append(slices.Clone(disable5),
 			"switch.port.4.pvid=1", "switch.port.4.pvid=10",
 			"switch.vlan.1.port.4.mode=untagged", "switch.vlan.1.port.4.mode=exclude",
 			"switch.vlan.2.port.4.mode=exclude", "switch.vlan.2.port.4.mode=untagged")...))
@@ -314,7 +314,7 @@ func TestTemporaryPlanErrorBacksOff(t *testing.T) {
 					t.Fatalf("the push must wait: reported %v, commit errors %s", h.ctl.reported(), commitErrors(h))
 				}
 
-				h.ctl.push("v2", systemCfg(t, "1", disable4...)) // a new push starts again
+				h.ctl.push("v2", systemCfg(t, "1", disable5...)) // a new push starts again
 				h.waitCount(core.EventError, 2)
 				d.set(nil, nil)
 				h.approve(h.held("v2"))

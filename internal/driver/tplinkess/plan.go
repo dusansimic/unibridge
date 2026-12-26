@@ -67,7 +67,7 @@ func normalize(desired *modelv1.SwitchConfig, current *modelv1.SwitchConfig) *mo
 // PlanPorts compares the current switch state with desired and lists the changes. It does not write.
 // Rules: the 802.1Q mode must be on (a change is added when it is not), VLAN 1 is never deleted,
 // membership is written as whole VLAN rows, changes of protected ports get the tag "protected-port"
-// and are refused by Apply.
+// and are refused by Apply. Apply also refuses to leave a port in no VLAN.
 func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
 	if err := checkUnit(unit); err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 	}
 	for _, c := range changes {
 		k, ok := keyOf(c)
-		if _, refused := b.refused[k]; ok && refused && !slices.Contains(c.Tags, tagProtected) {
+		if _, refused := b.refused[k]; ok && refused && !b.keeps[k] && !slices.Contains(c.Tags, tagProtected) {
 			c.Tags = append(c.Tags, tagProtected)
 		}
 	}

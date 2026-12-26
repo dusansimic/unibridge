@@ -64,8 +64,9 @@ func WithTimeouts(collect, apply time.Duration) Option {
 const shutdownTimeout = 10 * time.Second
 
 // stopTimeout is longer than each work of a unit that respects its timeouts: a plan of the ports and one of the system
-// settings, an apply and two reads.
-func (t *tuning) stopTimeout() time.Duration { return 3*t.applyTimeout + 2*t.collectTimeout }
+// settings, an apply and four reads (capabilities, management VLAN, ports for the safety gate, management VLAN after the
+// apply).
+func (t *tuning) stopTimeout() time.Duration { return 3*t.applyTimeout + 4*t.collectTimeout }
 
 // WithStopGrace sets how long a shutdown waits for a running apply before it interrupts the apply.
 func WithStopGrace(d time.Duration) Option { return func(t *tuning) { t.stopGrace = d } }

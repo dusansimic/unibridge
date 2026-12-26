@@ -48,6 +48,10 @@ message Capabilities {
   bool byte_counters = 12;
   bool mgmt_vlan = 13;
   bool port_names = 14;
+  // The driver knows PortConfig.no_vlan and can take a port out of every VLAN. When it is false,
+  // core never sends no_vlan and the port keeps its VLANs. Core then reports a commit error for the port,
+  // except when the push only disables the port.
+  bool port_no_vlan = 15;
 }
 
 message PortInfo {
@@ -109,6 +113,10 @@ message PortConfig {
   optional int32 speed_mbps = 7;
   optional bool full_duplex = 8;
   string name = 9;
+  // The port carries no VLAN: it drops all tagged and untagged frames, and it has no PVID. pvid,
+  // untagged, tagged and tag_all are empty then. In a desired config, a port with an empty
+  // membership and without no_vlan is not managed: it keeps the VLANs that it has.
+  bool no_vlan = 10;
 }
 
 enum WifiBand {

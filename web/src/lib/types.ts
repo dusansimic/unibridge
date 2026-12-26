@@ -9,6 +9,7 @@ export interface PortView {
   enabled: boolean;
   isUplink: boolean;
   isProtected: boolean;
+  /** 0: the port has no PVID. */
   pvid: number;
   label: string;
 }

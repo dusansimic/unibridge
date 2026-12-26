@@ -32,7 +32,7 @@ function usefulLabel(p: Pick<PortView, "index" | "label">): string {
 
 export function portDescription(p: PortView): string {
   const flags = [p.isUplink && "uplink", p.isProtected && "protected"].filter(Boolean).join(", ");
-  return `Port ${p.index}${usefulLabel(p) ? ` (${usefulLabel(p)})` : ""}: ${speedText(p)}, PVID ${p.pvid}${flags ? `, ${flags}` : ""}`;
+  return `Port ${p.index}${usefulLabel(p) ? ` (${usefulLabel(p)})` : ""}: ${speedText(p)}, PVID ${p.pvid || "none"}${flags ? `, ${flags}` : ""}`;
 }
 
 function vlans(v: number[]): string {
@@ -47,7 +47,7 @@ export function PortTip({ port, stats }: { port: PortView; stats?: PortStatsView
     ...(stats && linkUp
       ? ([["Duplex", stats.fullDuplex ? "Full" : "Half"]] as [string, string][])
       : []),
-    ["PVID", String(port.pvid)],
+    ["PVID", String(port.pvid || "none")],
     ...(stats
       ? ([
           ["Untagged", vlans(stats.untagged)],

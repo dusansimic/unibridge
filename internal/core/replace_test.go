@@ -344,7 +344,7 @@ func TestReplaceKeepsTheResetOfTheCommit(t *testing.T) {
 	if h.row().FirstPushDone {
 		t.Fatal("the first-push mark came back")
 	}
-	h.holdPush("v2", strings.ReplaceAll(demoCfg(t), "switch.port.4.status=enabled", "switch.port.4.status=disabled"))
+	h.holdPush("v2", strings.ReplaceAll(demoCfg(t), "switch.port.5.status=enabled", "switch.port.5.status=disabled"))
 	// Without the reset this one-port change would be applied.
 	if got := h.plans(store.PlanHeld)[0].GateReasons; !slices.Contains(got, "first-push") {
 		t.Fatalf("reasons %v", got)
@@ -357,7 +357,7 @@ func TestReplaceWaitsForAnAutomaticApply(t *testing.T) {
 	h.firstPush()
 	g := newGate()
 	p.set(func() { p.applyGate = g })
-	h.ctl.push("v2", strings.ReplaceAll(demoCfg(t), "switch.port.4.status=enabled", "switch.port.4.status=disabled"))
+	h.ctl.push("v2", strings.ReplaceAll(demoCfg(t), "switch.port.5.status=enabled", "switch.port.5.status=disabled"))
 	g.awaitEntry(t)
 
 	next := probeTargetCfg("lab", 1, 3)
@@ -432,7 +432,7 @@ func TestForgetDuringTheStop(t *testing.T) {
 	h.firstPush()
 	g := newGate()
 	p.set(func() { p.applyGate = g })
-	h.ctl.push("v2", strings.ReplaceAll(demoCfg(t), "switch.port.4.status=enabled", "switch.port.4.status=disabled"))
+	h.ctl.push("v2", strings.ReplaceAll(demoCfg(t), "switch.port.5.status=enabled", "switch.port.5.status=disabled"))
 	g.awaitEntry(t)
 
 	next := probeTargetCfg("lab", 1)
@@ -979,7 +979,11 @@ func TestDriverErrorsAreMasked(t *testing.T) {
 	errorsBefore := h.count(core.EventError)
 	h.ctl.push("v1", demoCfg(t))
 	waitFor(t, "planning error", func() bool { return h.count(core.EventError) > errorsBefore })
-	p.set(func() { p.planErr = nil })
+	errorsBefore = h.count(core.EventError)
+	p.set(func() { p.planErr, p.infoErr = nil, leak("info") })
+	h.ctl.push("v1b", demoCfg(t))
+	waitFor(t, "switch info error", func() bool { return h.count(core.EventError) > errorsBefore })
+	p.set(func() { p.infoErr = nil })
 	waitFor(t, "held", func() bool { return h.unit().HeldPlanID != 0 })
 
 	p.set(func() { p.applyErr = leak("apply") })

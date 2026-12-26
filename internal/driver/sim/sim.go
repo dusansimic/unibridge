@@ -315,7 +315,7 @@ func (s *Sim) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, er
 		Caps: &modelv1.Capabilities{
 			Vlan_8021Q: true, VlanMax: int32(s.vlanMax), VlanIdMax: vlanIDMax,
 			Pvid: true, PortEnable: true, PortSpeed: true, Mirror: true, LagStatic: true,
-			ByteCounters: true, MgmtVlan: true, PortNames: true,
+			ByteCounters: true, MgmtVlan: true, PortNames: true, PortNoVlan: true,
 		},
 	}
 	for i := 1; i <= s.ports; i++ {
@@ -381,12 +381,14 @@ func (s *Sim) PlanPorts(_ context.Context, unit int32, desired *modelv1.SwitchCo
 	}
 	s.mu.Lock()
 	changes := diff.Switch(s.current, desired)
-	s.mu.Unlock()
 	for _, c := range changes {
-		if s.protected[c.GetPort()] && !slices.Contains(c.Tags, "protected-port") {
+		touches := s.protected[c.GetPort()] ||
+			c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE && s.protectedPortIn(c.GetVlan()) != 0
+		if touches && !slices.Contains(c.Tags, "protected-port") {
 			c.Tags = append(c.Tags, "protected-port")
 		}
 	}
+	s.mu.Unlock()
 	opaque, err := proto.Marshal(desired)
 	if err != nil {
 		return nil, fmt.Errorf("sim: encode plan: %w", err)
@@ -421,6 +423,16 @@ func (s *Sim) ApplyPorts(_ context.Context, unit int32, plan *modelv1.SwitchPlan
 		s.log.Info("applied plan", "changes", len(plan.GetChanges()))
 	}
 	return res, nil
+}
+
+// protectedPortIn returns a protected port that carries the VLAN, or 0. The caller holds s.mu.
+func (s *Sim) protectedPortIn(vlan int32) int32 {
+	for _, p := range s.current.Ports {
+		if s.protected[p.GetIndex()] && (p.GetTagAll() || slices.Contains(p.Untagged, vlan) || slices.Contains(p.Tagged, vlan)) {
+			return p.GetIndex()
+		}
+	}
+	return 0
 }
 
 func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) error {
@@ -461,13 +473,41 @@ func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) erro
 				name = v.GetName()
 			}
 		}
+		// "Allow All" is about the VLANs of its own push. A port that this plan does not change must not get the new VLAN.
+		for _, p := range cur.Ports {
+			if !p.GetTagAll() {
+				continue
+			}
+			p.TagAll = false
+			for _, v := range cur.Vlans {
+				if !slices.Contains(p.Untagged, v.GetId()) && !slices.Contains(p.Tagged, v.GetId()) {
+					p.Tagged = append(p.Tagged, v.GetId())
+				}
+			}
+		}
 		cur.Vlans = append(cur.Vlans, &modelv1.Vlan{Id: id, Name: name})
 		slices.SortFunc(cur.Vlans, func(a, b *modelv1.Vlan) int { return int(a.GetId() - b.GetId()) })
 	case modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE:
 		if c.GetVlan() == 1 {
 			return errors.New("vlan 1 cannot be deleted")
 		}
+		if p := s.protectedPortIn(c.GetVlan()); p != 0 {
+			return fmt.Errorf("vlan %d is on port %d, which is protected", c.GetVlan(), p)
+		}
 		cur.Vlans = slices.DeleteFunc(cur.Vlans, func(v *modelv1.Vlan) bool { return v.GetId() == c.GetVlan() })
+		// No port keeps the VLAN. Else a port that the config does not manage is in it again when it comes back.
+		gone := func(id int32) bool { return id == c.GetVlan() }
+		for _, p := range cur.Ports {
+			if !slices.ContainsFunc(p.Untagged, gone) && !slices.ContainsFunc(p.Tagged, gone) {
+				continue
+			}
+			p.Untagged = slices.DeleteFunc(p.Untagged, gone)
+			p.Tagged = slices.DeleteFunc(p.Tagged, gone)
+			if gone(p.GetPvid()) {
+				p.Pvid = nil
+			}
+			p.NoVlan = !p.GetTagAll() && len(p.Untagged)+len(p.Tagged) == 0
+		}
 	case modelv1.ChangeKind_CHANGE_KIND_PORT_PVID:
 		have, want, err := port()
 		if err != nil {
@@ -482,6 +522,9 @@ func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) erro
 		have.Untagged = slices.Clone(want.Untagged)
 		have.Tagged = slices.Clone(want.Tagged)
 		have.TagAll = want.TagAll
+		if have.NoVlan = want.NoVlan; have.NoVlan {
+			have.Pvid = nil
+		}
 	case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE:
 		have, want, err := port()
 		if err != nil {

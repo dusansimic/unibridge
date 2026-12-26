@@ -480,7 +480,7 @@ func testSmallChangeAutoApplies(t *testing.T, h *harness) {
 	waitFor(t, "v1 reported", func() bool { return h.ctl.reported() == "v1" })
 
 	// One port changes: below the wide-change limit, not the management VLAN.
-	h.ctl.push("v2", strings.ReplaceAll(demoCfg(t), "switch.port.4.status=enabled", "switch.port.4.status=disabled"))
+	h.ctl.push("v2", strings.ReplaceAll(demoCfg(t), "switch.port.5.status=enabled", "switch.port.5.status=disabled"))
 	waitFor(t, "v2 reported", func() bool { return h.ctl.reported() == "v2" })
 	if h.unit().HeldPlanID != 0 {
 		t.Fatal("a small change must not be held")
@@ -489,8 +489,8 @@ func testSmallChangeAutoApplies(t *testing.T, h *harness) {
 	if len(auto) != 1 || auto[0].CfgVersion != "v2" || auto[0].DecidedBy != "auto" {
 		t.Fatalf("auto plans %+v", auto)
 	}
-	if h.sim().Config().Ports[3].GetEnabled() {
-		t.Fatal("port 4 must be disabled")
+	if h.sim().Config().Ports[4].GetEnabled() {
+		t.Fatal("port 5 must be disabled")
 	}
 }
 

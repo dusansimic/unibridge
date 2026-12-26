@@ -1,6 +1,18 @@
 {
   "rejected": [
     {
+      "key": "switch.port.2.vlan",
+      "message": "removing VLAN 1 from a port is not supported by this device; the port keeps it (a disabled port stays disabled), disable the port instead"
+    },
+    {
+      "key": "switch.port.3.vlan",
+      "message": "removing VLAN 1 from a port is not supported by this device; the port keeps it (a disabled port stays disabled), disable the port instead"
+    },
+    {
+      "key": "switch.port.4.vlan",
+      "message": "removing VLAN 1 from a port is not supported by this device; the port keeps it (a disabled port stays disabled), disable the port instead"
+    },
+    {
       "key": "switch.vlan.2.id",
       "message": "VLANs are not supported by this device"
     },
