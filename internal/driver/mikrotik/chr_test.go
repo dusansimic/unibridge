@@ -94,6 +94,7 @@ func TestCHR(t *testing.T) {
 		run  func(*testing.T, *env, *chrVM)
 	}{
 		{"real frames", testFrames},
+		{"several ports in one push", testSeveralPorts},
 		{"link state", testLinkState},
 		{"counters", testCounters},
 		{"tls", testTLS},
@@ -434,6 +435,55 @@ func testFrames(t *testing.T, e *env, vm *chrVM) {
 	vm.wantFrames(t, "tagged 99 after the failed move", 2, 99, map[int]int{3: 99})
 	s.applyOK(t, move)
 	vm.wantFrames(t, "tagged 99 after the move", 2, 99, map[int]int{3: 0})
+}
+
+// testSeveralPorts moves four ports in one push. RouterOS loses frames when one request adds or removes several ports
+// whose PVID is the VLAN of the entry, and its tables do not show that. So only frames can find it.
+func testSeveralPorts(t *testing.T, e *env, vm *chrVM) {
+	const vlan = 30
+	ports := []int32{2, 3, 4, 5} // device port n is ether<n+1>
+	push := func(s *session, port func(index int32) *modelv1.PortConfig) {
+		t.Helper()
+		var list []*modelv1.PortConfig
+		for _, n := range ports {
+			list = append(list, port(n))
+		}
+		s.applyOK(t, desired(vlanIDs(1, 10, vlan, 99), list...))
+	}
+	// carries checks that a frame of VLAN v goes from each port to all others. tag is the tag on the ports, uplink the
+	// tag on ether2, and -1 means that ether2 is not in the VLAN.
+	carries := func(what string, v, tag, uplink int) {
+		t.Helper()
+		for _, from := range ports {
+			want := map[int]int{}
+			if uplink >= 0 {
+				want[2] = uplink
+			}
+			for _, to := range ports {
+				if to != from {
+					want[int(to)+1] = tag
+				}
+			}
+			vm.wantFrames(t, fmt.Sprintf("%s, VLAN %d", what, v), int(from)+1, tag, want)
+		}
+	}
+	accessPort := func(n int32) *modelv1.PortConfig { return access(n, vlan) }
+
+	e.reset(t)
+	push(e.session(t), func(n int32) *modelv1.PortConfig { return trunk(n, vlan, 1, 10, 99) })
+	carries("access 1 to trunk", 1, 1, 0)
+	carries("access 1 to trunk", vlan, 0, -1)
+
+	e.reset(t)
+	s := e.session(t)
+	push(s, accessPort)
+	push(s, func(n int32) *modelv1.PortConfig { return tagged(n, vlan) })
+	carries("access to tagged only", vlan, vlan, -1)
+	push(s, accessPort)
+	carries("tagged only to access", vlan, 0, -1)
+	push(s, func(n int32) *modelv1.PortConfig { return trunk(n, 1, vlan) })
+	carries("access to trunk", vlan, vlan, -1)
+	carries("access to trunk", 1, 0, 0)
 }
 
 func testLinkState(t *testing.T, e *env, vm *chrVM) {

@@ -724,6 +724,44 @@ func refused(err error) bool {
 	return ok
 }
 
+// One request must not change several ports whose PVID is the VLAN of the entry: RouterOS then drops frames of some of
+// them. testSeveralPorts shows it with frames on the VM.
+func TestOneRequestForEachPVIDPort(t *testing.T) {
+	d := layout(t)
+	tg := open(t, config(d))
+	members := func(vlan int) string { r, _ := d.Row(vlan); return strings.Join(r.Tagged, ",") }
+	var steps []string
+	last := map[int]string{}
+	note := func() {
+		for _, v := range []int{1, 20, 40} {
+			if now := members(v); now != last[v] {
+				steps = append(steps, strconv.Itoa(v)+":"+now)
+				last[v] = now
+			}
+		}
+	}
+	note()
+	steps = nil
+	d.OnRequest(func(mikrotiktest.Request) *mikrotiktest.Fault { note(); return nil })
+	push := func(ports ...*modelv1.PortConfig) {
+		t.Helper()
+		p := plan(t, tg, desired(ids(1, 10, 20, 40), ports...))
+		steps = nil
+		wantAllOK(t, p, apply(t, tg, p))
+	}
+
+	// The old PVID is 1.
+	push(port(2, 10, ids(10), ids(1, 40)), port(3, 10, ids(10), ids(1, 40)), port(6, 10, ids(10), ids(1, 40)))
+	if want := []string{"40:ether2,ether3,ether6", "1:ether2", "1:ether2,ether3", "1:ether2,ether3,ether6"}; !slices.Equal(steps, want) {
+		t.Errorf("add: %v, want %v", steps, want)
+	}
+	// The new PVID is 1.
+	push(port(2, 1, ids(1), nil), port(3, 1, ids(1), nil), port(6, 1, ids(1), nil))
+	if want := []string{"1:ether3,ether6", "1:ether6", "1:", "40:"}; !slices.Equal(slices.Sorted(slices.Values(steps)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("remove: %v, want %v", steps, want)
+	}
+}
+
 func TestFailedWrite(t *testing.T) {
 	d := with30(t)
 	tg := open(t, config(d))

@@ -251,6 +251,10 @@ Apply writes in this order:
 5. Port enable and disable.
 6. Removal of VLAN entries.
 
+RouterOS 7.24.8 and 7.25.3 have a fault: when one request changes several ports of a VLAN entry, and the PVID of these
+ports is that VLAN, some ports lose the VLAN. The tables of RouterOS do not show it. So in steps 1, 2 and 4 the driver
+sends one more request for each port whose old or new PVID is the VLAN. Do the same when you change an entry by hand.
+
 So a port gets its new VLANs before it loses the old ones. One VLAN entry can get two changes, in step 2 and in
 step 4. A port that goes from tagged to untagged in a VLAN stays tagged until step 4, because a tagged entry wins over
 the PVID.
