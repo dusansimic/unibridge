@@ -30,6 +30,7 @@ type planSet struct {
 type heldPlan struct {
 	id       int64
 	cfgver   string
+	sha      string // cfgSHA of the system_cfg
 	ps       *planSet
 	rejected []class.CommitError
 }
@@ -46,6 +47,12 @@ type parseError struct{ err error }
 
 func (e *parseError) Error() string { return "parse system_cfg: " + e.err.Error() }
 func (e *parseError) Unwrap() error { return e.err }
+
+// cfgSHA identifies the content of a push. The controller can send other content with the same cfgversion.
+func cfgSHA(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
 
 // wakeForPending starts the planning of a push that was pending when the process stopped.
 func (u *unitRT) wakeForPending() {
@@ -132,7 +139,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	if err != nil {
 		var pe *parseError
 		if errors.As(err, &pe) {
-			u.rejectWhole(ctx, ver, err)
+			u.rejectWhole(ctx, ver, raw, err)
 			return false
 		}
 		if ctx.Err() != nil {
@@ -149,7 +156,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		u.supersedeHeld(ctx, "the newest push needs no changes")
 		u.setCommitErrors(pl.rejected)
 		u.markFirstPush()
-		if err := u.runner.MarkApplied(ver); err != nil {
+		if err := u.runner.MarkApplied(ver, raw); err != nil {
 			u.log.Warn("mark applied failed", "error", err)
 		}
 		// No plan is stored for this push, so the event is the only place where an admin sees refused settings.
@@ -178,32 +185,30 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	for _, r := range dec.Reasons {
 		reasons = append(reasons, string(r))
 	}
-	sum := sha256.Sum256([]byte(raw))
-	sha := hex.EncodeToString(sum[:])
-
 	if dec.Hold {
-		u.holdPlan(ctx, ver, sha, ps, pl.rejected, reasons)
+		u.holdPlan(ctx, ver, cfgSHA(raw), ps, pl.rejected, reasons)
 		return false
 	}
 	u.supersedeHeld(ctx, "a newer push replaced it")
 	res := u.execute(ctx, ps)
-	if err := u.conclude(ctx, ver, sha, ps, res, pl.rejected, nil, "auto", reasons); err != nil {
+	if err := u.conclude(ctx, ver, raw, ps, res, pl.rejected, nil, "auto", reasons); err != nil {
 		u.log.Warn("recording the applied plan failed", "error", err)
 	}
 	return false
 }
 
-// holdPlan stores a held plan. A held plan for the same push and changes is kept as it is.
+// holdPlan stores a held plan. A held plan for the same push and changes is kept as it is. Other content gets its own
+// plan, also when the changes are the same: approve accepts only the content of the plan.
 func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rejected []class.CommitError, reasons []string) {
-	if u.held != nil && u.held.cfgver == ver && sameChanges(u.held.ps.changes, ps.changes) {
+	if u.held != nil && u.held.cfgver == ver && u.held.sha == sha && sameChanges(u.held.ps.changes, ps.changes) {
 		u.held.ps, u.held.rejected = ps, rejected
 		return
 	}
 	// After a restart the memory is empty but the database may still hold the plan.
 	if u.held == nil {
 		if rows, err := u.e.st.ListPlans(ctx, store.PlanFilter{Status: store.PlanHeld, UnitID: u.id}); err == nil && len(rows) == 1 &&
-			rows[0].CfgVersion == ver && sameChanges(rows[0].Changes, ps.changes) {
-			u.held = &heldPlan{id: rows[0].ID, cfgver: ver, ps: ps, rejected: rejected}
+			rows[0].CfgVersion == ver && rows[0].SystemCfgSHA256 == sha && sameChanges(rows[0].Changes, ps.changes) {
+			u.held = &heldPlan{id: rows[0].ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected}
 			u.setHeldID(rows[0].ID)
 			return
 		}
@@ -218,7 +223,7 @@ func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rej
 		u.emit(EventError, "storing the held plan failed: "+err.Error(), nil)
 		return
 	}
-	u.held = &heldPlan{id: p.ID, cfgver: ver, ps: ps, rejected: rejected}
+	u.held = &heldPlan{id: p.ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected}
 	u.setHeldID(p.ID)
 	u.emit(EventPlanHeld, fmt.Sprintf("config push held for approval (%d changes): %v", len(ps.changes), reasons),
 		map[string]any{"plan_id": p.ID, "cfgversion": ver, "changes": len(ps.changes), "reasons": reasons})
@@ -263,7 +268,8 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 		return fmt.Errorf("core: plan %d is %s, not held: %w", p.ID, cur.Status, store.ErrConflict)
 	}
 	ver, raw, ok := r.Pending()
-	if !ok || ver != cur.CfgVersion {
+	if !ok || ver != cur.CfgVersion || cfgSHA(raw) != cur.SystemCfgSHA256 {
+		u.wakeUp() // plan the pending push now
 		return fmt.Errorf("%w: the controller has pushed another config since", ErrStalePlan)
 	}
 	h := u.held
@@ -276,11 +282,10 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 		if !sameChanges(pl.ps.changes, cur.Changes) {
 			return fmt.Errorf("%w: the device changed since the plan was made", ErrStalePlan)
 		}
-		h = &heldPlan{id: cur.ID, cfgver: ver, ps: pl.ps, rejected: pl.rejected}
+		h = &heldPlan{id: cur.ID, cfgver: ver, sha: cur.SystemCfgSHA256, ps: pl.ps, rejected: pl.rejected}
 	}
 	res := u.execute(ctx, h.ps)
-	sum := sha256.Sum256([]byte(raw))
-	return u.conclude(ctx, ver, hex.EncodeToString(sum[:]), h.ps, res, h.rejected, &cur, user, nil)
+	return u.conclude(ctx, ver, raw, h.ps, res, h.rejected, &cur, user, nil)
 }
 
 // execute applies the plans to the device. A hard driver error fails every change of that plan.
@@ -316,9 +321,9 @@ func (u *unitRT) execute(ctx context.Context, ps *planSet) *modelv1.ApplyResult 
 	return out
 }
 
-// conclude records the result of an applied plan and reports the push as done.
+// conclude records the result of an applied plan and reports the push as done. raw is the system_cfg of the plan.
 // held is the stored plan being approved, nil for an automatic apply.
-func (u *unitRT) conclude(ctx context.Context, ver, sha string, ps *planSet, res *modelv1.ApplyResult,
+func (u *unitRT) conclude(ctx context.Context, ver, raw string, ps *planSet, res *modelv1.ApplyResult,
 	rejected []class.CommitError, held *store.Plan, by string, reasons []string,
 ) error {
 	errs := slices.Clone(rejected)
@@ -344,7 +349,7 @@ func (u *unitRT) conclude(ctx context.Context, ver, sha string, ps *planSet, res
 	var storeErr error
 	if held == nil {
 		p, err := u.e.st.CreatePlan(ctx, store.Plan{
-			UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: sha, Changes: ps.changes, GateReasons: reasons,
+			UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: cfgSHA(raw), Changes: ps.changes, GateReasons: reasons,
 			Status: status, DecidedBy: by, DecidedAt: u.e.tun.now(), Result: res, CommitErrors: toStoreErrors(errs),
 		})
 		planID, storeErr = p.ID, err
@@ -362,7 +367,7 @@ func (u *unitRT) conclude(ctx context.Context, ver, sha string, ps *planSet, res
 	if failed == 0 {
 		u.markFirstPush()
 	}
-	if err := u.runner.MarkApplied(ver); err != nil {
+	if err := u.runner.MarkApplied(ver, raw); err != nil {
 		u.log.Warn("mark applied failed", "plan_id", planID, "error", err)
 	}
 	data := map[string]any{"plan_id": planID, "cfgversion": ver, "changes": len(ps.changes), "failed": failed, "by": by}
@@ -380,11 +385,11 @@ func (u *unitRT) conclude(ctx context.Context, ver, sha string, ps *planSet, res
 }
 
 // rejectWhole answers a push that cannot be parsed: report it as a commit error and stop the resend.
-func (u *unitRT) rejectWhole(ctx context.Context, ver string, err error) {
+func (u *unitRT) rejectWhole(ctx context.Context, ver, raw string, err error) {
 	u.log.Warn("config push rejected", "error", err)
 	u.supersedeHeld(ctx, "the newest push could not be parsed")
 	u.setCommitErrors([]class.CommitError{{Key: "system_cfg", Message: err.Error()}})
-	if merr := u.runner.MarkApplied(ver); merr != nil {
+	if merr := u.runner.MarkApplied(ver, raw); merr != nil {
 		u.log.Warn("mark applied failed", "error", merr)
 	}
 	u.emit(EventError, "config push rejected: "+err.Error(), map[string]any{"cfgversion": ver})

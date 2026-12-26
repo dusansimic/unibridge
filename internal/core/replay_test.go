@@ -173,7 +173,7 @@ func (p *replayPlayer) finish(steps []replayStep, step replayStep, applied strin
 					strings.TrimPrefix(c.GetKind().String(), "CHANGE_KIND_"), c.GetPort(), c.GetVlan(), c.GetField(), c.GetOldValue(), c.GetNewValue()))
 			}
 		case u.held != nil:
-			step.Plan, step.CommitErrors = "kept", toStoreErrors(u.held.rejected) // the push can refuse other settings now
+			step.Plan, step.CommitErrors = "kept", toStoreErrors(u.held.rejected)
 		default:
 			step.Plan = "none"
 			if ce := u.commit.Load(); ce != nil {
@@ -277,8 +277,8 @@ func TestReplayMaskedVersion(t *testing.T) {
 	}
 }
 
-// The same push can come again with other refused settings. The held plan stays, but its errors are new.
-func TestReplayKeptPlanErrors(t *testing.T) {
+// The same cfgversion can come again with other refused settings. That is other content, so it gets its own plan.
+func TestReplayOtherRefusedSettings(t *testing.T) {
 	t.Parallel()
 	set, files, trips := loadReplaySet(t, "../../testdata/network-10.6.109")
 	again := trips[2] // the first push
@@ -288,7 +288,7 @@ func TestReplayKeptPlanErrors(t *testing.T) {
 	steps := play(t, set, append(files[:3:3], "again"), append(trips[:3:3], again))
 	last := steps[len(steps)-1]
 	want := []store.CommitError{{Key: "switch.stp.status", Message: "not supported by this device"}}
-	if last.Plan != "kept" || !slices.Equal(last.CommitErrors, want) {
+	if last.Plan != "held" || !slices.Equal(last.CommitErrors, want) {
 		t.Fatalf("got %+v", last)
 	}
 }

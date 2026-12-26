@@ -239,7 +239,14 @@ func TestConfigPushPendingAndMarkApplied(t *testing.T) {
 	if l, _ := c.LastInform(); l.Fields["cfgversion"] != "c0" {
 		t.Fatalf("cfgversion moved before MarkApplied: %v", l.Fields["cfgversion"])
 	}
-	if err := r.MarkApplied("v2"); err != nil {
+	// The controller can send other content with the same cfgversion: it is not applied.
+	if err := r.MarkApplied("v2", "other=1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if v, got, ok := r.Pending(); !ok || v != "v2" || got != cfg {
+		t.Fatalf("other content marked the push as applied: pending %q %v", v, ok)
+	}
+	if err := r.MarkApplied("v2", cfg); err != nil {
 		t.Fatal(err)
 	}
 	r.Kick()
