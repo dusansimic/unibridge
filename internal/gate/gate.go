@@ -56,8 +56,8 @@ type Input struct {
 	System    *modelv1.SystemPlan
 	FirstPush bool
 	// MgmtVLAN is the VLAN that carries the management traffic now. 0 means unknown: then
-	// every PVID and membership change, every port that closes, and every LAG change counts as a change of
-	// the management path.
+	// every PVID and membership change, every port that closes, and every LAG change (see changesLAG)
+	// counts as a change of the management path.
 	MgmtVLAN int32
 	// Ports are the ports as the device has them now. They are needed only when NeedsPorts
 	// says so. A port whose VLANs are not known counts as a port of the management VLAN.
