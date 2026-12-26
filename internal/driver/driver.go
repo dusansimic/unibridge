@@ -49,7 +49,7 @@ type SystemFacet interface {
 	// CurrentSystem reads the system settings from the device. The safety gate needs MgmtVlan:
 	// set it to the VLAN that carries the management traffic, or to 0 when it is not known.
 	// The error matches errors.ErrUnsupported when the driver cannot read the settings.
-	// In both cases the gate holds every PVID and membership change.
+	// In both cases the gate holds every PVID, membership and LAG change, each port that closes, and each delete of a VLAN in use.
 	CurrentSystem(ctx context.Context, unit int32) (*modelv1.SystemConfig, error)
 	// PlanSystem returns a RefusedError for a setting that the device can never take. Core then plans the push without
 	// that setting. Core tries again after any other error.

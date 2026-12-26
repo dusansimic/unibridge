@@ -56,11 +56,11 @@ type Input struct {
 	System    *modelv1.SystemPlan
 	FirstPush bool
 	// MgmtVLAN is the VLAN that carries the management traffic now. 0 means unknown: then
-	// every PVID and membership change, and every port that ClosesPort names, counts as a change of
-	// the management path.
+	// every PVID and membership change, every port that closes, and every LAG change (see changesLAG)
+	// counts as a change of the management path.
 	MgmtVLAN int32
-	// Ports are the ports as the device has them now. They are needed only for a plan that
-	// ClosesPort. A port whose VLANs are not known counts as a port of the management VLAN.
+	// Ports are the ports as the device has them now. They are needed only when NeedsPorts
+	// says so. A port whose VLANs are not known counts as a port of the management VLAN.
 	Ports []*modelv1.PortConfig
 }
 
@@ -114,7 +114,8 @@ func wideChange(cfg Config, changes []*modelv1.Change) bool {
 
 // mgmtPath is true when a change has the mgmt-path tag, when it moves or
 // deletes the management VLAN, or changes how any port carries it (PVID,
-// membership, or a port that is disabled or becomes a mirror port). With an
+// membership, a port that is disabled or becomes a mirror port, or a LAG that
+// is made, changed or removed). With an
 // unknown management VLAN (0) each of these changes can cut the path, so each
 // one counts. Only the delete of a VLAN that no port uses is safe then.
 func mgmtPath(mgmt int32, ports []*modelv1.PortConfig, changes []*modelv1.Change) bool {
@@ -135,6 +136,10 @@ func mgmtPath(mgmt int32, ports []*modelv1.PortConfig, changes []*modelv1.Change
 			}
 		case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE, modelv1.ChangeKind_CHANGE_KIND_MIRROR:
 			if closes(ch) && (mgmt == 0 || carries(ports, ch.GetPort(), mgmt)) {
+				return true
+			}
+		case modelv1.ChangeKind_CHANGE_KIND_LAG:
+			if changesLAG(ch) && (mgmt == 0 || lagCarries(ports, ch, mgmt)) {
 				return true
 			}
 		case modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE:
@@ -160,8 +165,26 @@ func closes(ch *modelv1.Change) bool {
 	}
 }
 
-// ClosesPort reports whether p disables a port or makes it a mirror port. Evaluate needs Input.Ports then.
-func ClosesPort(p *modelv1.SwitchPlan) bool { return slices.ContainsFunc(p.GetChanges(), closes) }
+// changesLAG reports whether ch makes, changes or removes a LAG. The removal of a LAG with a protected port does not count:
+// the driver refuses it, and a LAG of the uplink that was made by hand gives such a change with each push. A new or changed
+// LAG counts also with the tag: when the old LAG goes away after the plan, the driver can make the new one.
+func changesLAG(ch *modelv1.Change) bool {
+	refused := ch.GetNewValue() == diff.NoLAG && slices.Contains(ch.GetTags(), diff.TagProtected)
+	return ch.GetKind() == modelv1.ChangeKind_CHANGE_KIND_LAG && !refused
+}
+
+// lagCarries reports whether a port of the old or the new LAG is in the VLAN. A port that stays in the LAG counts too: its
+// traffic can use another link after the change. It looks at the VLANs before the plan. A port that gets the VLAN in the
+// same plan has its own PVID or membership change, which mgmtPath finds. It is true when the ports are not known.
+func lagCarries(ports []*modelv1.PortConfig, ch *modelv1.Change, vlan int32) bool {
+	members, ok := diff.LAGPorts(ch)
+	return !ok || slices.ContainsFunc(members, func(p int32) bool { return carries(ports, p, vlan) })
+}
+
+// NeedsPorts reports whether Evaluate needs Input.Ports for p: p disables a port, makes it a mirror port, or changes a LAG.
+func NeedsPorts(p *modelv1.SwitchPlan) bool {
+	return slices.ContainsFunc(p.GetChanges(), func(ch *modelv1.Change) bool { return closes(ch) || changesLAG(ch) })
+}
 
 // carries reports whether the port is in the VLAN. It is true when the VLANs of the port are not known.
 func carries(ports []*modelv1.PortConfig, port, vlan int32) bool {

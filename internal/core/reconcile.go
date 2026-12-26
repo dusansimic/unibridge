@@ -409,7 +409,7 @@ func (u *unitRT) checkGate(ctx context.Context, ps *planSet) (hold bool, reasons
 	first := !u.firstPush
 	u.mu.RUnlock()
 	in := gate.Input{Switch: ps.sw, Wireless: ps.wl, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN}
-	if gate.ClosesPort(ps.sw) {
+	if gate.NeedsPorts(ps.sw) {
 		if snap, err := u.readPorts(ctx); err != nil { // the ports stay unknown: the gate holds the plan
 			u.log.Warn("reading the ports for the safety gate failed", "error", u.t.maskErr(err))
 		} else {

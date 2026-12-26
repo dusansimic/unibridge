@@ -382,6 +382,35 @@ func TestPortsTouched(t *testing.T) {
 	}
 }
 
+func TestLAGPorts(t *testing.T) {
+	lag := func(ports ...int32) *modelv1.SwitchConfig {
+		return &modelv1.SwitchConfig{Lags: []*modelv1.Lag{{Id: 1, Ports: ports}}}
+	}
+	for _, tc := range []struct {
+		cur, des *modelv1.SwitchConfig
+		want     []int32
+	}{
+		{nil, lag(12, 3), []int32{3, 12}},
+		{lag(2, 3), lag(3, 4), []int32{2, 3, 4}},
+		{lag(2, 3), &modelv1.SwitchConfig{}, []int32{2, 3}},
+		{lag(), &modelv1.SwitchConfig{}, nil},
+		{lag(), lag(2, 3), []int32{2, 3}},
+	} {
+		chs := Switch(tc.cur, tc.des)
+		if len(chs) != 1 {
+			t.Fatalf("changes %v, want 1", chs)
+		}
+		if got, ok := LAGPorts(chs[0]); !ok || !slices.Equal(got, tc.want) {
+			t.Errorf("%v: %v %v, want %v", chs, got, ok, tc.want)
+		}
+	}
+	for _, v := range []string{"", "none", "weird", "ports=2,", "ports=2,x", "ports=-2"} {
+		if got, ok := LAGPorts(&modelv1.Change{Kind: kLAG, Port: 2, OldValue: "none", NewValue: v}); ok {
+			t.Errorf("%q: %v", v, got)
+		}
+	}
+}
+
 func TestLAGID(t *testing.T) {
 	chs := Switch(&modelv1.SwitchConfig{Lags: []*modelv1.Lag{{Id: 2, Ports: []int32{5, 6}}}}, &modelv1.SwitchConfig{Lags: []*modelv1.Lag{{Id: 1, Ports: []int32{2, 3}}}})
 	if len(chs) != 2 || LAGID(chs[0]) != 1 || LAGID(chs[1]) != 2 {

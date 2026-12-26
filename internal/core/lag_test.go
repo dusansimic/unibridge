@@ -4,6 +4,7 @@ package core_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/driver/sim"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/store"
 )
 
 // carried returns the VLANs of a port, also of one with "Allow All".
@@ -185,5 +187,172 @@ func TestLAGWithOldRemoteDriver(t *testing.T) {
 	h.wantUnchanged("v3", withoutLines(withoutLines(lagPort(lagPort(demoCfg(t), 3, 1), 4, 1), 3), 4)+limited, "switch.port.4.vlan", dev.Config)
 	if len(dev.Config().GetLags()) != 1 {
 		t.Fatal("the LAG must be made")
+	}
+}
+
+// limitedLAG returns cfg with the ports in a LAG. They keep their VLAN lines.
+func limitedLAG(cfg string, id int, ports ...int) string {
+	for _, p := range ports {
+		opmode := fmt.Sprintf("switch.port.%d.opmode=", p)
+		cfg = strings.Replace(cfg, opmode+"switch", fmt.Sprintf("%saggregate\nswitch.port.%d.lag=%d", opmode, p, id), 1)
+	}
+	return cfg
+}
+
+// moved returns cfg with the port in VLAN 10 only. In the demo config, port 3 is in VLAN 10, port 5 in VLAN 20, and each other
+// port in VLAN 1, which is the management VLAN.
+func moved(cfg string, port int) string {
+	return blockAll(cfg, port) + fmt.Sprintf("switch.port.%d.pvid=10\nswitch.vlan.2.port.%d.mode=untagged\n", port, port)
+}
+
+func wantLAG(t *testing.T, cfg *modelv1.SwitchConfig, ports ...int32) {
+	t.Helper()
+	var got []int32
+	for _, l := range cfg.GetLags() {
+		got = append(got, l.GetPorts()...)
+	}
+	if !slices.Equal(got, ports) {
+		t.Fatalf("LAG ports %v, want %v", got, ports)
+	}
+}
+
+func TestGateHoldsLAGOfTheMgmtVLAN(t *testing.T) { lagHarnesses(t, testGateHoldsLAGOfTheMgmtVLAN) }
+
+func testGateHoldsLAGOfTheMgmtVLAN(t *testing.T, h *harness, config func() *modelv1.SwitchConfig) {
+	h.waitConnected()
+	base := moved(demoCfg(t), 2)
+	h.pushAndApprove("v1", base)
+
+	// No port of the LAG is in the management VLAN.
+	h.ctl.push("v2", limitedLAG(base, 1, 2, 3))
+	h.wantApplied("v2")
+	wantLAG(t, config(), 2, 3)
+	// Port 4 is, and three ports are also a wide change.
+	h.ctl.push("v3", limitedLAG(base, 1, 2, 3, 4))
+	h.wantHeld("v3", "wide-change", "mgmt-path")
+	wantLAG(t, config(), 2, 3)
+	h.ctl.push("v4", base)
+	h.wantApplied("v4")
+	wantLAG(t, config())
+
+	made := limitedLAG(base, 1, 3, 4)
+	h.ctl.push("v5", made)
+	h.wantHeld("v5", "mgmt-path")
+	wantLAG(t, config())
+	h.approve(h.held("v5"))
+	h.wantApplied("v5")
+	wantLAG(t, config(), 3, 4)
+	h.noPortErrors()
+	// The LAG is in place: it holds no other change.
+	h.ctl.push("v6", moved(made, 5))
+	h.wantApplied("v6")
+	wantLAG(t, config(), 3, 4)
+	h.ctl.push("v7", moved(base, 5))
+	h.wantHeld("v7", "mgmt-path")
+	wantLAG(t, config(), 3, 4)
+	h.approve(h.held("v7"))
+	wantLAG(t, config())
+}
+
+// The switch refuses the LAG at the write. Each push tries it again, needs an approval, and ends.
+func TestGateHoldsARefusedLAGWithEachPush(t *testing.T) {
+	h := newTPLinkHarness(t, escptest.Start(t))
+	h.launch()
+	h.waitConnected()
+	h.pushAndApprove("v1", demoCfg(t))
+	lag := limitedLAG(demoCfg(t), 1, 3, 4)
+	forced := lag + "switch.port.4.autoneg=disabled\nswitch.port.4.speed=100\nswitch.port.4.duplex=enabled\n"
+	for i, cfg := range []string{forced, forced + vlan30} {
+		ver := fmt.Sprintf("v2.%d", i)
+		h.ctl.push(ver, cfg)
+		h.wantHeld(ver, "mgmt-path")
+		h.pushAndApprove(ver, cfg)
+		wantLAG(t, h.freshConfig())
+		h.wantRefused(ver, "switch.lag")
+	}
+	h.ctl.push("v3", lag)
+	h.wantHeld("v3", "mgmt-path")
+	h.pushAndApprove("v3", lag)
+	wantLAG(t, h.freshConfig(), 3, 4)
+}
+
+// A LAG of the uplink that was made by hand is not in UniFi. The driver refuses to remove it, so it holds no push.
+func TestGateIgnoresTheLAGOfAProtectedPort(t *testing.T) {
+	sw := escptest.Start(t)
+	h := newTPLinkHarness(t, sw)
+	h.cfg.Targets[0].Units[0].Gate.MaxPorts = 3
+	h.launch()
+	h.waitConnected()
+	h.pushAndApprove("v1", demoCfg(t))
+	sw.EnableRows(escptest.TLVType(4608), []byte{1, 0, 0, 0, 0b11}, []byte{2, 0, 0, 0, 0}) // LAG 1: ports 1 and 2
+	h.ctl.push("v2", moved(demoCfg(t), 5))
+	h.wantApplied("v2")
+	h.wantRefused("v2", "switch.lag")
+	wantLAG(t, h.freshConfig(), 1, 2)
+}
+
+func TestHeldLAGAfterARestart(t *testing.T) {
+	h, d := startDevice(t, "1", nil)
+	lag := limitedLAG(pushed(t), 1, 3, 4)
+	h.ctl.push("v2", lag)
+	h.wantHeld("v2", "mgmt-path")
+	held, n := h.held("v2"), h.plannings()
+	h = h.restart()
+	waitFor(t, "v2 planned again", func() bool { return h.plannings() > n })
+	h.approve(held) // fails when the restart made another plan
+	h.wantApplied("v2")
+	wantLAG(t, d.Config(), 3, 4)
+
+	// The controller goes back while the removal is held: nothing is left to do.
+	h.ctl.push("v3", demoCfg(t))
+	h.wantHeld("v3", "mgmt-path")
+	h.ctl.push("v4", lag)
+	h.wantApplied("v4")
+	wantLAG(t, d.Config(), 3, 4)
+}
+
+func TestGateHoldsLAGWithUnknownMgmtVLAN(t *testing.T) {
+	h, d := startDevice(t, "1", errors.ErrUnsupported)
+	lag := limitedLAG(demoCfg(t), 1, 3, 4)
+	h.ctl.push("v2", lag)
+	h.wantHeld("v2", "mgmt-path")
+	h.approve(h.held("v2"))
+	h.ctl.push("v3", strings.NewReplacer(enable7...).Replace(lag))
+	h.wantApplied("v3")
+	wantLAG(t, d.Config(), 3, 4)
+}
+
+// Without the current ports, the gate does not know if the LAG carries the management VLAN.
+func TestFailedPortReadHoldsLAG(t *testing.T) {
+	tc := probeTargetCfg("lab", 1)
+	tc.UnhealthyAfter = 1 << 20
+	h, p := startProbe(t, nil, tc)
+	h.waitConnected()
+	base := moved(demoCfg(t), 2)
+	h.pushAndApprove("v1", base)
+	fail := func(err error) {
+		p.mu.Lock()
+		p.collectErr = err
+		p.mu.Unlock()
+	}
+	fail(errors.New("device is busy"))
+	h.ctl.push("v2", limitedLAG(base, 1, 2, 3))
+	h.wantHeld("v2", "mgmt-path")
+	fail(nil)
+	h.ctl.push("v3", limitedLAG(base, 1, 2, 3))
+	h.wantApplied("v3")
+}
+
+func TestAutoApproveOfALAG(t *testing.T) {
+	h := newHarness(t)
+	h.cfg.Targets[0].Units[0].Gate.AutoApprove = []string{"mgmt-path"}
+	h.launch()
+	h.waitConnected()
+	h.pushAndApprove("v1", demoCfg(t))
+	h.ctl.push("v2", limitedLAG(demoCfg(t), 1, 3, 4))
+	h.wantApplied("v2")
+	wantLAG(t, h.sim().Config(), 3, 4)
+	if n := len(h.plans(store.PlanAutoApplied)); n != 1 {
+		t.Fatalf("%d automatic plans, want 1", n)
 	}
 }
