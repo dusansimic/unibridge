@@ -113,6 +113,8 @@ func TestDriverServeTCPNeedsToken(t *testing.T) {
 		"no token flag":    {"--driver", "sim", "--listen", "127.0.0.1:0"},
 		"empty token":      {"--driver", "sim", "--listen", "127.0.0.1:0", "--token-env", "UB_TEST_EMPTY"},
 		"unset token env":  {"--driver", "sim", "--listen", "127.0.0.1:0", "--token-env", "UB_TEST_NOPE"},
+		"no token file":    {"--driver", "sim", "--listen", "127.0.0.1:0", "--token-file", "UB_TEST_NOPE"},
+		"two tokens":       {"--driver", "sim", "--listen", "127.0.0.1:0", "--token-env", "UB_TEST_TOKEN", "--token-file", "UB_TEST_NOPE"},
 		"missing driver":   {"--listen", "127.0.0.1:0", "--token-env", "UB_TEST_TOKEN"},
 		"missing listen":   {"--driver", "sim"},
 		"unknown driver":   {"--driver", "nope", "--listen", "unix://" + filepath.Join(t.TempDir(), "x.sock")},
@@ -147,19 +149,6 @@ func TestDriverServeTCPWithToken(t *testing.T) {
 	defer func() { _ = bad.Close() }()
 	if _, err := bad.Describe(t.Context()); err == nil || !strings.Contains(strings.ToLower(err.Error()), "auth") {
 		t.Fatalf("a wrong token must be refused, got %v", err)
-	}
-}
-
-func TestParsePorts(t *testing.T) {
-	got, err := parsePorts("1, 2,3")
-	if err != nil || !slices.Equal(got, []int32{1, 2, 3}) {
-		t.Fatalf("%v %v", got, err)
-	}
-	if got, err := parsePorts(""); err != nil || got != nil {
-		t.Fatalf("%v %v", got, err)
-	}
-	if _, err := parsePorts("0"); err == nil {
-		t.Fatal("port 0 must fail")
 	}
 }
 

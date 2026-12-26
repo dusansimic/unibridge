@@ -23,7 +23,9 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `internal/unifiapi` | Client of that API: API key, certificate pin |
 | `internal/seed` | [Seed](#seed): copies the port config of a switch into the controller before the first push |
 | `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet`, `WirelessFacet` interfaces |
-| `internal/driver/{sim,tplinkess,linuxbridge,mikrotik,remote,serve}` | Drivers and the remote driver adapter and server |
+| `internal/driver/{sim,tplinkess,linuxbridge,mikrotik,openwrt,remote,serve}` | Drivers and the remote driver adapter and server |
+| `internal/driver/serve/servecmd` | The command `driver serve`, for `unibridge` and `unibridge-agent` |
+| `cmd/unibridge-agent` | Small binary for OpenWrt devices: only `driver serve` with the drivers `openwrt` and `linux-bridge` |
 | `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
 | `internal/gate` | Safety gate rules |
 | `internal/model/diff` | Diff helpers: current config to desired config as `Change` list |

@@ -48,6 +48,8 @@ The workflow runs CI first. Then it publishes:
 - A GitHub release. A tag with `-` gives a pre-release. The release has these files:
   - `unibridge_<version>_linux_<arch>.deb` for amd64 and arm64
   - `unibridge_<version>_linux_<arch>.tar.gz` for amd64 and arm64
+  - `unibridge-agent_<version>_linux_<arch>.tar.gz` for amd64, arm64, 386, armv5, mips_softfloat and
+    mipsle_softfloat: the small binary for [OpenWrt](drivers/openwrt.md) and other devices that run a driver
   - `checksums.txt`
 - Build attestations for the image and for the files in `checksums.txt`.
 

@@ -46,14 +46,23 @@ type pushSecrets struct {
 	values []string
 }
 
-// addPushSecrets masks the passphrases of cfg from now on: in the texts of the drivers and in the log.
-func (e *Engine) addPushSecrets(cfg *modelv1.WirelessConfig) {
+// addPushSecrets masks the Wi-Fi keys and RADIUS secrets of a push from now on: in the texts of the drivers and in the
+// log. cfg does not have the keys of the WLANs that the parser refuses, but the device can still have such a WLAN.
+func (e *Engine) addPushSecrets(raw string, cfg *modelv1.WirelessConfig) {
 	var keys []string
+	for line := range strings.Lines(raw) {
+		k, v, _ := strings.Cut(strings.TrimRight(line, "\r\n"), "=")
+		if name := k[strings.LastIndexByte(k, '.')+1:]; (name == "psk" || name == "secret") && len(v) >= minSecretLen {
+			keys = append(keys, v)
+		}
+	}
 	for _, w := range cfg.GetWlans() {
 		if k := w.GetPassphrase(); k != "" {
 			keys = append(keys, k)
 		}
 	}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
 	if len(keys) == 0 {
 		return
 	}

@@ -1,0 +1,12 @@
+Interface phy0-ap1
+	ifindex 26
+	wdev 0x15
+	addr 42:00:00:00:00:00
+	ssid ub-test
+	type AP
+	wiphy 0
+	channel 1 (2412 MHz), width: 20 MHz, center1: 2412 MHz
+	txpower 30.00 dBm
+	multicast TXQ:
+		qsz-byt	qsz-pkt	flows	drops	marks	overlmt	hashcol	tx-bytes	tx-packets
+		0	0	8	0	0	0	0	710		8

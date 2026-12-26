@@ -441,6 +441,7 @@ func TestWirelessUnknownSettings(t *testing.T) {
 		"macacl.1.acl.file=/tmp/x":            "the MAC address filter",
 		"wireless.1.tunnel.status=disabled":   "",
 		"wireless.1.portal=0":                 "",
+		"wireless.1.schedule_mode=block":      "a setting that unibridge does not know",
 		"bridge.1.vlan_filtering=0":           "",
 	} {
 		p := parseAP(t, apUC(), edit(wpa2Cfg, line))
@@ -465,8 +466,20 @@ func TestWirelessUnknownSettings(t *testing.T) {
 			t.Errorf("%s: %v %s", lines, p.Wireless.GetWlans(), messages(p))
 		}
 	}
+	// The settings of a schedule that is off have no effect.
+	p := parseAP(t, apUC(), edit(wpa2Cfg, "wireless.1.schedule_enabled=disabled", "wireless.1.schedule_mode=block"))
+	if len(p.Wireless.GetWlans()) != 1 || messages(p) != "" || !slices.Equal(p.Unhandled, []string{"wireless.*.schedule_mode"}) {
+		t.Errorf("schedule off: %v %s %v", p.Wireless.GetWlans(), messages(p), p.Unhandled)
+	}
+	// The WLANs of a radio that UniFi turned off must not stay on the air.
+	uc := apUC()
+	uc.Wireless.Caps.RadioEnable = false
+	p = parseAP(t, uc, edit(wpa2Cfg, "radio.1.status=disabled"))
+	if len(p.Wireless.GetWlans()) != 0 || !strings.Contains(messages(p), "its radio is off in UniFi") {
+		t.Errorf("radio off: %v %s", p.Wireless.GetWlans(), messages(p))
+	}
 	// A known key with a value that never occurs.
-	p := parseAP(t, apUC(), edit(wpa2Cfg, "wireless.1.security=wep"))
+	p = parseAP(t, apUC(), edit(wpa2Cfg, "wireless.1.security=wep"))
 	if len(p.Wireless.GetWlans()) != 0 || !strings.Contains(messages(p), "its security settings are not supported") {
 		t.Errorf("security=wep: %v %s", p.Wireless.GetWlans(), messages(p))
 	}

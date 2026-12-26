@@ -178,7 +178,7 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 	out.ps.noWifi = u.wireless() && parsed.Wireless == nil
 	if parsed.Wireless != nil {
 		// Before the driver gets them: its errors and log lines must not show a passphrase.
-		u.e.addPushSecrets(parsed.Wireless)
+		u.e.addPushSecrets(raw, parsed.Wireless)
 		p, accepted, refused, err := u.planWireless(ctx, parsed.Wireless)
 		if err != nil {
 			return nil, fmt.Errorf("plan wireless: %w", u.t.maskErr(err))
@@ -548,9 +548,21 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 		return fmt.Errorf("%w: the controller has pushed another config since", ErrStalePlan)
 	}
 	h := u.held
-	if h == nil || h.id != cur.ID {
+	if h != nil && h.id == cur.ID {
+		if err := u.loadCaps(ctx); err != nil {
+			return fmt.Errorf("core: approve plan %d: %w", p.ID, err)
+		}
+		if !proto.Equal(h.ps.caps, u.caps()) {
+			// Another version of the driver runs now, and it can read the plan in another way.
+			u.wakeUp()
+			return fmt.Errorf("%w: the capabilities of the driver changed since the plan was made", ErrStalePlan)
+		}
+	}
+	if h == nil || h.id != cur.ID || u.wireless() {
 		// The plan was loaded from the database after a restart or an edit: plan again and compare. The admin must have seen
 		// the state of the device and all reasons of the gate. A looser gate can have fewer reasons now.
+		// For an access point always: the config of the device can have changed since, for example by a write that has
+		// nothing to do with this plan. The driver then writes no old plan, and a failed radio change is not tried again.
 		pl, err := u.plan(ctx, raw)
 		if err != nil {
 			return fmt.Errorf("core: plan again: %w", err)
@@ -562,15 +574,6 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 			return fmt.Errorf("%w: the config or the device changed since the plan was made", ErrStalePlan)
 		}
 		h = &heldPlan{id: cur.ID, cfgver: ver, sha: cur.SystemCfgSHA256, ps: pl.ps, rejected: pl.rejected}
-	} else {
-		if err := u.loadCaps(ctx); err != nil {
-			return fmt.Errorf("core: approve plan %d: %w", p.ID, err)
-		}
-		if !proto.Equal(h.ps.caps, u.caps()) {
-			// Another version of the driver runs now, and it can read the plan in another way.
-			u.wakeUp()
-			return fmt.Errorf("%w: the capabilities of the driver changed since the plan was made", ErrStalePlan)
-		}
 	}
 	if u.e.quit.Err() != nil {
 		return errStopping

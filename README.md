@@ -57,8 +57,9 @@ simulated switches. CI runs both.
 | `tplink-ess` driver (TL-SG108E V6): VLAN, PVID, port enable, speed, mirror, static LAG | works in unit tests and on the author's switch; read `docs/drivers/tplink-ess.md` first |
 | `linux-bridge` driver (Linux bridge or DSA switch): VLAN, PVID, port enable | works with a kernel bridge in tests; **not tested on real switch hardware**, read `docs/drivers/linux-bridge.md` first |
 | `mikrotik` driver (RouterOS 7): VLAN, PVID, port enable, management VLAN read | **not tested on real hardware**; works with a fake device and RouterOS CHR in a VM; read `docs/drivers/mikrotik.md` first |
+| `openwrt` driver (Wi-Fi of an OpenWrt access point) and the small `unibridge-agent` binary | works in an OpenWrt VM with simulated radios; **not tested on a real access point**, read `docs/drivers/openwrt.md` first |
 | Safety gate: plans are held for approval (first push, wide change, management VLAN path, VLAN removal, VLAN mode change, Wi-Fi country change) | works |
-| Wireless units (UniFi access point models): WLANs, radios, clients | **experimental**; only with the `sim` driver, there is no driver for a real access point yet, see `docs/wireless.md` |
+| Wireless units (UniFi access point models): WLANs, radios, clients | **experimental**; not tested on a real access point, see `docs/wireless.md` |
 | Protected ports (the uplink is always protected) | works |
 | Admin API, sessions, users, event stream | works |
 | Web UI (units, plans, events, targets, users) | works, still changing |
@@ -95,7 +96,7 @@ simulated switches. CI runs both.
 - Dev controller and e2e test: [`docs/dev-controller.md`](docs/dev-controller.md)
 - Hardware notes: [`docs/hardware.md`](docs/hardware.md)
 - Drivers: [`docs/drivers/tplink-ess.md`](docs/drivers/tplink-ess.md), [`docs/drivers/linux-bridge.md`](docs/drivers/linux-bridge.md),
-  [`docs/drivers/mikrotik.md`](docs/drivers/mikrotik.md)
+  [`docs/drivers/mikrotik.md`](docs/drivers/mikrotik.md), [`docs/drivers/openwrt.md`](docs/drivers/openwrt.md)
 - Write a driver: [`docs/adding-a-driver.md`](docs/adding-a-driver.md)
 - Upgrade the controller: [`docs/upgrade-unifi.md`](docs/upgrade-unifi.md)
 

@@ -51,6 +51,10 @@ func Run(ctx context.Context, o Options) error {
 		return errors.New("serve: TLS is not used on a unix socket")
 	}
 
+	if !isUnix && o.TLSCert == "" {
+		log.Warn("TCP without TLS: the token and the Wi-Fi keys go over the network in clear text")
+	}
+
 	ln, cleanup, err := listen(o.Listen, isUnix)
 	if err != nil {
 		return err

@@ -1,0 +1,32 @@
+Station 02:00:00:00:01:00 (on phy0-ap1)
+	authorized:	yes
+	authenticated:	yes
+	associated:	yes
+	preamble:	short
+	WMM/WME:	yes
+	MFP:		no
+	TDLS peer:	no
+	inactive time:	28670 ms
+	rx bytes:	1349
+	rx packets:	15
+	tx bytes:	1108
+	tx packets:	11
+	tx retries:	0
+	tx failed:	0
+	rx drop misc:	0
+	signal:  	-20 dBm
+	signal avg:	-20 dBm
+	tx bitrate:	19.5 MBit/s MCS 2
+	tx duration:	0 us
+	rx bitrate:	7.2 MBit/s MCS 0 short GI
+	rx duration:	0 us
+	expected throughput:	10.620Mbps
+	DTIM period:	2
+	beacon interval:100
+	short preamble:	yes
+	short slot time:yes
+	connected time:	41 seconds
+	associated at [boottime]:	1905.512s
+	associated at:	1798285645275 ms
+	current time:	1798285686602 ms
+

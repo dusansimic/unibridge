@@ -1,0 +1,57 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: BSD-2-Clause
+# procd service of unibridge-agent. Install it as /etc/init.d/unibridge-agent.
+# The settings are in /etc/config/unibridge-agent. See docs/drivers/openwrt.md.
+
+# rc.common reads USE_PROCD, START and STOP; config_get sets the variables.
+# shellcheck shell=busybox disable=SC2034,SC2154
+
+USE_PROCD=1
+START=95 # after the network
+STOP=10
+
+PROG=/usr/sbin/unibridge-agent
+
+start_service() {
+	local enabled listen networks radios mgmt_wlan tls_cert tls_key token_file log_level
+
+	config_load unibridge-agent
+	config_get_bool enabled main enabled 0
+	[ "$enabled" = 1 ] || return 0
+	config_get listen main listen
+	config_get networks main networks
+	config_get radios main radios
+	config_get mgmt_wlan main mgmt_wlan
+	config_get tls_cert main tls_cert
+	config_get tls_key main tls_key
+	config_get token_file main token_file /etc/unibridge-agent/token
+	config_get log_level main log_level
+
+	if [ -z "$listen" ] || [ ! -s "$token_file" ]; then
+		echo "unibridge-agent: set the option listen and put a token into $token_file" >&2
+		return 1
+	fi
+
+	procd_open_instance
+	# The agent reads the token from the file. The token must not be an argument or a part of the environment here:
+	# procd shows both in `ubus call service list`.
+	procd_set_param command "$PROG" driver serve --driver openwrt --listen "$listen" --token-file "$token_file"
+	[ -z "$networks" ] || procd_append_param command --option "networks=$networks"
+	[ -z "$radios" ] || procd_append_param command --option "radios=$radios"
+	[ -z "$mgmt_wlan" ] || procd_append_param command --option "mgmt_wlan=$mgmt_wlan"
+	[ -z "$tls_cert" ] || procd_append_param command --tls-cert "$tls_cert"
+	[ -z "$tls_key" ] || procd_append_param command --tls-key "$tls_key"
+	[ -z "$log_level" ] || procd_append_param command --log-level "$log_level"
+	procd_set_param respawn 3600 5 0 # always try again, for example when the radios are not ready at boot
+	procd_set_param term_timeout 65 # the agent finishes an apply before it stops
+	procd_set_param stderr 1
+	procd_set_param stdout 1
+	# A change of the settings, the token or the certificate starts the agent again at a reload.
+	procd_set_param file /etc/config/unibridge-agent "$token_file"
+	[ -z "$tls_cert" ] || procd_append_param file "$tls_cert" "$tls_key"
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger unibridge-agent
+}

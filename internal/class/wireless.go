@@ -118,6 +118,7 @@ type wifiParse struct {
 	uc        UnitContext
 	col       *collector
 	unhandled map[string]struct{}
+	stuckOn   map[int32]bool // radios that UniFi turned off, but that the device cannot turn off
 
 	global  fields // radio.status, wireless.status, aaa.status and radio.countrycode
 	any     bool   // the push has Wi-Fi settings
@@ -135,7 +136,7 @@ type wifiParse struct {
 
 func newWifiParse(uc UnitContext, col *collector, unhandled map[string]struct{}) *wifiParse {
 	return &wifiParse{
-		uc: uc, col: col, unhandled: unhandled, global: fields{}, radios: map[int]fields{}, aaa: map[int]fields{},
+		uc: uc, col: col, unhandled: unhandled, stuckOn: map[int32]bool{}, global: fields{}, radios: map[int]fields{}, aaa: map[int]fields{},
 		wl: map[int]fields{}, bridges: map[int]*bridge{}, vlans: map[int]fields{}, acls: map[int]fields{},
 	}
 }
@@ -360,8 +361,11 @@ func (w *wifiParse) noteUnknown(n int) {
 	}
 }
 
-func known(set map[string]bool, name string) bool {
-	return set[CollapseKey(name)] || strings.HasPrefix(name, "schedule_")
+func known(set map[string]bool, name string) bool { return set[CollapseKey(name)] }
+
+// noSchedule reports whether name is a setting of a schedule that is off.
+func noSchedule(b fields, name string) bool {
+	return strings.HasPrefix(name, "schedule_") && b.get("schedule_enabled") == "disabled"
 }
 
 // wlan returns the config of entry n, or the reason why unibridge does not create the WLAN.
@@ -373,7 +377,7 @@ func (w *wifiParse) wlan(n int, devnames map[string]int, ids map[diff.WlanKey]in
 	}
 	for _, f := range []fields{a, b} {
 		for name, e := range f {
-			if e.conflict && !strings.HasPrefix(name, "schedule_") {
+			if e.conflict && !noSchedule(b, name) {
 				return nil, broken
 			}
 		}
@@ -390,6 +394,9 @@ func (w *wifiParse) wlan(n int, devnames map[string]int, ids map[diff.WlanKey]in
 	radio, ok := w.radio(b.get("parent"))
 	if !ok {
 		return nil, "the device has no radio for it"
+	}
+	if w.stuckOn[radio.Index] {
+		return nil, "its radio is off in UniFi, and the device cannot turn the radio off"
 	}
 	if ids[diff.WlanKey{Radio: radio.Index, ID: b.get("id")}] > 1 {
 		return nil, broken
@@ -450,7 +457,7 @@ func (w *wifiParse) refusedFeature(a, b fields, dev string) string {
 		}
 	}
 	for name := range b {
-		if !known(knownWireless, name) {
+		if !known(knownWireless, name) && !noSchedule(b, name) {
 			unknown = append(unknown, name)
 		}
 	}
@@ -710,6 +717,7 @@ func (w *wifiParse) buildRadio(k int, f fields, info *modelv1.RadioInfo) *modelv
 		case caps.GetRadioEnable():
 			c.Enabled = ptr(v == "enabled")
 		case v == "disabled":
+			w.stuckOn[info.GetIndex()] = true
 			reject("status", "the device cannot turn the radio off")
 		}
 	default:

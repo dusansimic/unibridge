@@ -88,6 +88,15 @@ run = "go test -tags hardware ./internal/driver/tplinkess/..."
 description = "RouterOS CHR virtual machine tests of the mikrotik driver (local only, needs KVM and UB_CHR_IMAGE)"
 run = "go test -tags chr -count=1 -v ./internal/driver/mikrotik/..."
 
+[tasks."test:openwrt"]
+description = "Test the openwrt driver and unibridge-agent in an OpenWrt VM (local only, needs QEMU)"
+run = "scripts/openwrt-vm.sh"
+
+[tasks."e2e:openwrt"]
+description = "Test WLAN changes of a dev controller up to an OpenWrt VM (local only, needs QEMU)"
+env = { UB_OPENWRT_E2E = "1" }
+run = "scripts/openwrt-vm.sh"
+
 # ---- web ----
 
 [tasks."web:install"]
@@ -124,6 +133,20 @@ if [ -f web/package.json ]; then
 fi
 mise run web:embed
 go build -trimpath -ldflags "-s -w -X main.version=${UB_VERSION:-dev} -X main.commit=$(git rev-parse --short HEAD 2>/dev/null || echo none)" -o dist/unibridge ./cmd/unibridge
+'''
+
+[tasks."build:agent"]
+description = "Build unibridge-agent for the CPUs of OpenWrt devices into dist/agent and show the sizes"
+run = '''
+set -e
+mkdir -p dist/agent
+commit=$(git rev-parse --short HEAD 2>/dev/null || echo none)
+for arch in amd64 386 arm64 arm mips mipsle; do
+  GOOS=linux GOARCH=$arch GOARM=5 GOMIPS=softfloat go build -trimpath \
+    -ldflags "-s -w -X main.version=${UB_VERSION:-dev} -X main.commit=$commit" \
+    -o "dist/agent/unibridge-agent-linux-$arch" ./cmd/unibridge-agent
+done
+ls -l dist/agent
 '''
 
 [tasks."build:all"]

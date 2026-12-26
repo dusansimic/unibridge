@@ -15,7 +15,6 @@ import (
 	"github.com/dusansimic/unibridge/internal/admin"
 	"github.com/dusansimic/unibridge/internal/controller"
 	"github.com/dusansimic/unibridge/internal/core"
-	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/secretbox"
 	"github.com/dusansimic/unibridge/internal/seed"
 	"github.com/dusansimic/unibridge/internal/store"
@@ -137,17 +136,5 @@ func cmdConfigCheck(args []string, stdout io.Writer) error {
 	}
 	_, _ = fmt.Fprintf(stdout, "config ok: %d targets, %d units, inform_url %s, admin %s\n",
 		len(cfg.Targets), units, cfg.Controller.InformURL, cfg.Admin.Listen)
-	return nil
-}
-
-func cmdDriverList(stdout io.Writer) error {
-	list := driver.List()
-	if len(list) == 0 {
-		_, _ = fmt.Fprintln(stdout, "no drivers registered")
-		return nil
-	}
-	for _, d := range list {
-		_, _ = fmt.Fprintf(stdout, "%-16s %s\n", d.Name, d.Description)
-	}
 	return nil
 }

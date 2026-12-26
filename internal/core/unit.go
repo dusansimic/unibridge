@@ -474,6 +474,13 @@ func (u *unitRT) loadCaps(ctx context.Context) error {
 				return fmt.Errorf("wireless info: the device does not report radio %d now", r.GetIndex())
 			}
 		}
+		for _, r := range info.GetRadios() {
+			// The unit does not present this radio to the controller, so a plan would remove its WLANs.
+			if bandCodes[r.GetBand()] != "" &&
+				!slices.ContainsFunc(uc.Wireless.GetRadios(), func(o *modelv1.RadioInfo) bool { return o.GetIndex() == r.GetIndex() }) {
+				return fmt.Errorf("wireless info: the device did not report radio %d when unibridge started, restart unibridge", r.GetIndex())
+			}
+		}
 		uc.Wireless = info
 		u.uc.Store(&uc)
 		return nil
@@ -491,11 +498,15 @@ func (u *unitRT) loadCaps(ctx context.Context) error {
 	return nil
 }
 
-// caps returns the capabilities that loadCaps read.
+// caps returns the capabilities that loadCaps read. The order of the VLANs has no meaning.
 func (u *unitRT) caps() proto.Message {
 	uc := u.uc.Load()
 	if u.wireless() {
-		return uc.Wireless.GetCaps()
+		caps := proto.CloneOf(uc.Wireless.GetCaps())
+		if caps != nil {
+			slices.Sort(caps.VlanIds)
+		}
+		return caps
 	}
 	return uc.Caps
 }

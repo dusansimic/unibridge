@@ -11,5 +11,7 @@ export UB_WEB_PORT=$((15173 + o))
 export UB_CTRL_PORT=$((18080 + o))
 export UB_CTRL_HTTPS_PORT=$((18443 + o))
 export UB_CTRL_UI_PORT=$((11443 + o))
+export UB_OPENWRT_SSH_PORT=$((24000 + o))
+export UB_OPENWRT_AGENT_PORT=$((24005 + o))
 export UB_DATA_DIR="$root/.data"
 export UB_ADMIN_ADDR="127.0.0.1:$UB_ADMIN_PORT"
