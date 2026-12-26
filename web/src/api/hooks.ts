@@ -4,13 +4,23 @@ import { createClient } from "@connectrpc/connect";
 import { skipToken, useMutation, useQuery, useTransport } from "@connectrpc/connect-query";
 import { useQuery as useRqQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ConfigService,
   EventService,
   ListSessionsRequestSchema,
   PlanService,
   UnitService,
   UserService,
 } from "@/gen/unibridge/admin/v1/admin_pb";
-import { mapEvent, mapPlan, mapSession, mapUnhandledKey, mapUnit, mapUser } from "@/lib/map";
+import {
+  mapConfigOptions,
+  mapEvent,
+  mapPlan,
+  mapSession,
+  mapTarget,
+  mapUnhandledKey,
+  mapUnit,
+  mapUser,
+} from "@/lib/map";
 import type { SessionView, UserView } from "@/lib/types";
 
 export const POLL_MS = 5_000;
@@ -141,5 +151,57 @@ export function useSessions(admin: boolean, userIds: bigint[] | null) {
       for (const r of results) for (const s of r.sessions) seen.set(s.id, mapSession(s));
       return [...seen.values()];
     },
+  });
+}
+
+/** The targets with their config. `poll` keeps the problem texts of the list current. */
+export function useTargets(enabled: boolean) {
+  return useQuery(ConfigService.method.listTargets, enabled ? {} : skipToken, {
+    refetchInterval: POLL_MS,
+    select: (r) => ({ targets: r.targets.map(mapTarget), fileTargets: r.fileTargets }),
+  });
+}
+
+/**
+ * The target that a form loads. The form keeps its own copy, so a later refetch changes nothing in
+ * it. It does not use a cached list that is older than the page: its etag must be current.
+ */
+export function useTargetSource(name: string | null) {
+  return useQuery(ConfigService.method.listTargets, name === null ? skipToken : {}, {
+    refetchOnMount: "always",
+    select: (r) => r.targets.find((t) => t.spec?.name === name),
+  });
+}
+
+export function useConfigOptions(enabled: boolean) {
+  return useQuery(ConfigService.method.getConfigOptions, enabled ? {} : skipToken, {
+    staleTime: Infinity,
+    select: mapConfigOptions,
+  });
+}
+
+// A request with a typed secret must not stay in the mutation cache: gcTime 0 here, and the
+// caller resets the mutation. No timeout: a save waits for a running apply.
+
+export function useCreateTarget() {
+  const qc = useQueryClient();
+  return useMutation(ConfigService.method.createTarget, {
+    gcTime: 0,
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+export function useUpdateTarget() {
+  const qc = useQueryClient();
+  return useMutation(ConfigService.method.updateTarget, {
+    gcTime: 0,
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+export function useDeleteTarget() {
+  const qc = useQueryClient();
+  return useMutation(ConfigService.method.deleteTarget, {
+    onSuccess: () => qc.invalidateQueries(),
   });
 }

@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: BSD-2-Clause
-import { CalendarClock, HelpCircle, Network, Users, Workflow } from "lucide-react";
+import {
+  CalendarClock,
+  HelpCircle,
+  Network,
+  Settings2,
+  Users,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
 import { NavLink, useLocation } from "react-router";
 import { Brand } from "@/components/logo";
 import {
@@ -14,18 +22,28 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useAuthStore } from "@/stores/auth";
 
-export const NAV = [
+interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  adminOnly?: boolean;
+}
+
+export const NAV: NavItem[] = [
   { to: "/units", label: "Units", icon: Network },
   { to: "/plans", label: "Plans", icon: Workflow },
   { to: "/events", label: "Events", icon: CalendarClock },
   { to: "/unhandled", label: "Unhandled keys", icon: HelpCircle },
+  { to: "/config", label: "Configuration", icon: Settings2, adminOnly: true },
   { to: "/users", label: "Users", icon: Users },
-] as const;
+];
 
 export function AppSidebar() {
   const { pathname } = useLocation();
   const { isMobile, setOpenMobile } = useSidebar();
+  const admin = useAuthStore((s) => s.user?.isAdmin ?? false);
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-14 justify-center border-b px-3">
@@ -37,7 +55,7 @@ export function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {NAV.map((item) => (
+              {NAV.filter((item) => admin || !item.adminOnly).map((item) => (
                 <SidebarMenuItem key={item.to}>
                   <SidebarMenuButton
                     asChild

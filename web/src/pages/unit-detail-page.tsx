@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
-import { Activity, Clock, Cpu, ExternalLink, Network } from "lucide-react";
+import { Activity, Clock, Cpu, ExternalLink, Network, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useUnit } from "@/api/hooks";
@@ -26,9 +26,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VlanMatrix } from "@/components/vlan-matrix";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { configPath } from "@/lib/config-paths";
 import { ConnectError, Code } from "@connectrpc/connect";
 import type { PortStatsView, UnitView } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/auth";
 
 const TABS = ["ports", "vlans", "caps", "raw"] as const;
 type Tab = (typeof TABS)[number];
@@ -250,6 +252,7 @@ export function UnitDetailPage() {
   const [selected, setSelected] = useState<number | undefined>();
   const [params, setParams] = useSearchParams();
   const rawTab = params.get("tab");
+  const admin = useAuthStore((s) => s.user?.isAdmin ?? false);
   const tab: Tab = TABS.find((t) => t === rawTab) ?? "ports";
   useDocumentTitle(unit?.name ?? "Unit");
 
@@ -288,6 +291,13 @@ export function UnitDetailPage() {
           <>
             <StatusBadge status={unit.health} />
             <StatusBadge status={unit.informState} />
+            {admin && (
+              <Button asChild variant="link" size="sm" className="px-1">
+                <Link to={configPath(unit.target)}>
+                  <Settings2 /> Edit config
+                </Link>
+              </Button>
+            )}
           </>
         }
       />

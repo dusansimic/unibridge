@@ -162,3 +162,41 @@ export interface SessionView {
   ip: string;
   current: boolean;
 }
+
+export interface TargetUnitView {
+  index: number;
+  model: string;
+  uplink: number;
+  protected: number[];
+  gateEnabled: boolean;
+  maxPorts: number;
+}
+
+export interface TargetView {
+  name: string;
+  driver: string;
+  address: string;
+  units: TargetUnitView[];
+  etag: string;
+  updatedAt: Date | null;
+  updatedBy: string;
+  /** Why the target cannot start; empty when it is fine. */
+  problem: string;
+}
+
+export interface DriverOptionView {
+  name: string;
+  description: string;
+}
+
+export interface ModelOptionView {
+  model: string;
+  display: string;
+  portCount: number;
+}
+
+export interface ConfigOptionsView {
+  drivers: DriverOptionView[];
+  models: ModelOptionView[];
+  gateRules: GateRule[];
+}

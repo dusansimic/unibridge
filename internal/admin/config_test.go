@@ -119,7 +119,7 @@ func TestConfigErrorCodes(t *testing.T) {
 		{targets.ErrExists, connect.CodeAlreadyExists, "exists already"},
 		{fmt.Errorf("targets: %w", store.ErrNotFound), connect.CodeNotFound, "target not found"},
 		{&targets.ConfirmError{Changes: []*adminv1.SafetyChange{{Field: "address"}}}, connect.CodeFailedPrecondition, "confirmed = true"},
-		{fmt.Errorf("core: %w", core.ErrDriverStuck), connect.CodeUnavailable, "nothing was saved"},
+		{fmt.Errorf("core: %w", core.ErrDriverStuck), connect.CodeDeadlineExceeded, "nothing was saved"},
 		{errors.New("disk /secret/path is full"), connect.CodeInternal, "internal error"},
 	}
 	for _, x := range cases {

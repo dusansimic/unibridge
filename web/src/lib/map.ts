@@ -6,8 +6,10 @@ import {
   PlanStatus as PbPlanStatus,
   UnitHealth as PbUnitHealth,
   type Event as PbEvent,
+  type GetConfigOptionsResponse as PbConfigOptions,
   type Plan as PbPlan,
   type Session as PbSession,
+  type Target as PbTarget,
   type UnhandledKey as PbUnhandledKey,
   type Unit as PbUnit,
   type User as PbUser,
@@ -21,6 +23,7 @@ import {
 import type {
   ChangeKind,
   ChangeView,
+  ConfigOptionsView,
   EventView,
   InformState,
   PlanStatus,
@@ -29,6 +32,7 @@ import type {
   PortStatsView,
   PortView,
   SessionView,
+  TargetView,
   UnhandledKeyView,
   UnitHealth,
   UnitView,
@@ -308,5 +312,33 @@ export function mapUnit(u: PbUnit): UnitView {
         }
       : undefined,
     snapshotAt: toDate(snap?.at),
+  };
+}
+
+export function mapTarget(t: PbTarget): TargetView {
+  return {
+    name: t.spec?.name ?? "",
+    driver: t.spec?.driver ?? "",
+    address: t.spec?.address ?? "",
+    units: (t.spec?.units ?? []).map((u) => ({
+      index: u.index,
+      model: u.model,
+      uplink: u.ports?.uplink || 1,
+      protected: [...(u.ports?.protected ?? [])],
+      gateEnabled: u.gate?.enabled ?? true,
+      maxPorts: u.gate?.maxPorts ?? 0,
+    })),
+    etag: t.etag,
+    updatedAt: toDate(t.updatedAt),
+    updatedBy: t.updatedBy,
+    problem: t.problem,
+  };
+}
+
+export function mapConfigOptions(r: PbConfigOptions): ConfigOptionsView {
+  return {
+    drivers: r.drivers.map((d) => ({ name: d.name, description: d.description })),
+    models: r.models.map((m) => ({ model: m.model, display: m.display, portCount: m.portCount })),
+    gateRules: [...r.gateRules],
   };
 }

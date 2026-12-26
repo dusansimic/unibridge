@@ -30,6 +30,10 @@ export const KNOWN_KINDS = [
   "upgrade.faked",
   "unhandled.key",
   "error",
+  "config.imported",
+  "config.created",
+  "config.updated",
+  "config.deleted",
 ];
 
 export type EventTone = "success" | "danger" | "warning" | "primary" | "muted";
@@ -49,6 +53,10 @@ const KIND_TONE: Record<string, EventTone> = {
   forgotten: "muted",
   "plan.superseded": "muted",
   "upgrade.faked": "muted",
+  "config.imported": "primary",
+  "config.created": "success",
+  "config.updated": "primary",
+  "config.deleted": "warning",
 };
 
 /** Color group of an event kind. Unknown kinds are muted. */

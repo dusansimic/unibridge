@@ -14,6 +14,7 @@ const schemes = ["light", "dark"] as const;
 // Real backends use other ids than the mock API; override them when needed.
 const unitPath = encodeURIComponent(process.env.UB_SHOTS_UNIT ?? "lab-8/0");
 const planId = process.env.UB_SHOTS_PLAN ?? "41";
+const target = process.env.UB_SHOTS_TARGET ?? "lab-8";
 const prefix = process.env.UB_SHOTS_PREFIX ?? "stage3";
 
 async function shot(page: Page, name: string) {
@@ -82,7 +83,25 @@ for (const scheme of schemes) {
       await expect(page.getByTestId("sessions-table")).toBeVisible();
       await shot(page, `${prefix}-users-${scheme}`);
     });
+
+    test("config", async ({ page }) => {
+      await configShots(page, scheme);
+    });
   });
+}
+
+/** The config list, the form and the confirm dialog. Nothing is saved. */
+async function configShots(page: Page, suffix: string) {
+  await openSignedIn(page, "/config");
+  await expect(page.getByTestId(`target-${target}`)).toBeVisible();
+  await shot(page, `${prefix}-config-${suffix}`);
+  await page.getByRole("link", { name: `Edit ${target}` }).click();
+  await expect(page.getByTestId("unit-block").first()).toBeVisible();
+  await shot(page, `${prefix}-config-form-${suffix}`);
+  await page.getByRole("button", { name: "Protect port 2", exact: true }).first().click();
+  await page.getByTestId("save-bar").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await shot(page, `${prefix}-config-confirm-${suffix}`);
 }
 
 test.describe("phone", () => {
@@ -94,9 +113,21 @@ test.describe("phone", () => {
     await shot(page, `${prefix}-units-phone-dark`);
   });
 
+  test("config", async ({ page }) => {
+    await configShots(page, "phone-dark");
+  });
+
   test("plan detail", async ({ page }) => {
     await openSignedIn(page, `/plans/${planId}`);
     await expect(page.getByTestId("plan-diff-row").first()).toBeVisible();
     await shot(page, `${prefix}-plan-detail-phone-dark`);
+  });
+});
+
+test.describe("phone light", () => {
+  test.use({ colorScheme: "light", viewport: { width: 390, height: 844 } });
+
+  test("config", async ({ page }) => {
+    await configShots(page, "phone-light");
   });
 });

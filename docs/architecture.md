@@ -118,6 +118,8 @@ The database holds the targets. The config file holds only the settings that uni
 - **Events**: `config.imported`, `config.created`, `config.updated` and `config.deleted` name the target, the user and
   the changed fields. Each one is written in the transaction of its change. They never have a secret value, and no value
   of an address or an option, because all users can read events.
+- **Web UI**: an admin does these edits on the "Configuration" page. It asks before a safety change and never shows a
+  stored secret value.
 
 ## Record mode and replay tests
 

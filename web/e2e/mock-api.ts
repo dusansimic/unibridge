@@ -3,6 +3,7 @@
 // run without the Go backend. Message shapes follow the protobuf JSON mapping: int64 and uint64 are
 // strings, enums are full names, timestamps are RFC 3339 strings.
 import type { Page, Route } from "@playwright/test";
+import { configCall, makeTargets, type ConfigState } from "./mock-config";
 
 type Json = Record<string, unknown>;
 
@@ -339,11 +340,16 @@ export interface MockApi {
     users: Json[];
     sessions: Json[];
     events: Json[];
+    config: ConfigState;
   };
   /** Block logins as after too many failures; `retryAfter` is the Retry-After header in seconds. */
   throttleLogin(retryAfter?: number): void;
   /** Force the next request(s) of a method to fail; pass null to clear. */
   failMethod(method: string, status: number | null): void;
+  /** Hold the answers of a method for this long, to see the pending state. */
+  delayMethod(method: string, ms: number): void;
+  /** Change a target as another admin does: its etag changes. */
+  touchTarget(name: string): void;
   /** Expire the session: the next calls return unauthenticated. */
   expireSession(): void;
 }
@@ -414,6 +420,16 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
         },
       ],
       events: makeEvents(),
+      config: { targets: makeTargets(NOW), fileTargets: "FILE_TARGETS_NONE" },
+    },
+    delayMethod(method, ms) {
+      delays.set(method, ms);
+    },
+    touchTarget(name) {
+      const t = api.state.config.targets.find((x) => x.spec.name === name)!;
+      t.etag = `${t.etag}-other`;
+      t.updatedBy = "other-admin";
+      t.spec.address = "192.0.2.99";
     },
     throttleLogin(retryAfter) {
       throttled = { retryAfter };
@@ -427,6 +443,7 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
     },
   };
   const failing = new Map<string, number>();
+  const delays = new Map<string, number>();
   let throttled: { retryAfter?: number } | undefined;
 
   await page.route(/\/unibridge\.admin\.v1\.[A-Za-z]+\/[A-Za-z]+$/, async (route) => {
@@ -445,6 +462,8 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
       }
     }
     api.calls.push({ service, method, body });
+    const delay = delays.get(method);
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
 
     if (opts.failWith) return connectError(route, opts.failWith, "unavailable", "backend is down");
     const forced = failing.get(method);
@@ -472,6 +491,24 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
     }
     const s = api.state;
     const ok = (json: unknown = {}) => route.fulfill({ json: json as object });
+
+    if (service === "ConfigService") {
+      if (!isAdmin) return connectError(route, 403, "permission_denied", "admin only");
+      const reply = configCall(s.config, method, body, String(me["username"]));
+      if (!("ok" in reply)) {
+        const { status, ...error } = reply;
+        return route.fulfill({ status, json: error });
+      }
+      if (reply.event) {
+        s.events.unshift({
+          id: String(101 + s.events.length),
+          unitId: "",
+          ...reply.event,
+          at: new Date().toISOString(),
+        });
+      }
+      return ok(reply.ok);
+    }
 
     switch (`${service}.${method}`) {
       case "AuthService.Me":
