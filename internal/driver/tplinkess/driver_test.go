@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,6 +115,20 @@ func TestConfigValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = tg.Close()
+}
+
+// The error for a wrong address does not show it: it can have a password.
+func TestWrongAddressIsNotShown(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		"192.0.2.5": true, "switch.example": true, "office_sw-1": true,
+		"admin:S3cret": false, "https://admin:S3cret": false, "https://admin:12/S3cret%40192.0.2.5": false,
+		"https://admin:S3cret%2540192.0.2.5": false, "admin/S3cret": false, "admin S3cret": false, "admin@S3cret": false, "S3\ncret": false,
+	} {
+		err := tplinkess.CheckConfig(driver.TargetConfig{Address: addr, Username: "u", Password: "p"})
+		if (err == nil) != ok || err != nil && strings.Contains(err.Error(), "S3") {
+			t.Errorf("%q: %v", addr, err)
+		}
+	}
 }
 
 func TestDescribeAndInfo(t *testing.T) {

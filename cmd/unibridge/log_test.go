@@ -30,6 +30,7 @@ import (
 	"oddparts.dev/unifi-emu/inform"
 
 	"github.com/dusansimic/unibridge/internal/devctl"
+	"github.com/dusansimic/unibridge/internal/driver"
 )
 
 // syncBuffer is an output that a test can read while a process writes it.
@@ -183,7 +184,7 @@ func TestErrorsHaveNoSecret(t *testing.T) {
 	const unit = "\n    units: [{ model: US8 }]\n"
 	head := "controller: { inform_url: http://127.0.0.1:8080/inform }\n"
 	target := head + "targets:\n  - name: lab\n    driver: sim\n"
-	env := []string{"SW_PASS=S3cretvalue", "SHORT_PASS=S3pw", "ODD=S3cretodd", "LINE=S3line\n"}
+	env := []string{"SW_PASS=S3cretvalue", "SHORT_PASS=S3pw", "ODD=S3cretodd", "LINE=S3line\n", "ADDR=admin:S3cret@192.0.2.5"}
 	db := "\ndatabase: { path: " + filepath.Join(t.TempDir(), "u.db") + " }\n"
 	for name, args := range map[string][]string{
 		"value in the name":  {"run", "--config", writeFile(t, target+"    credentials: { password_env: S3cret }"+unit+db)},
@@ -206,6 +207,15 @@ func TestErrorsHaveNoSecret(t *testing.T) {
 		"url":                {"run", "--config", writeFile(t, "controller: { inform_url: https://admin:S3cret@10.0.0.1/inform }\n")},
 		"variable name":      {"run", "--config", writeFile(t, target+"    options: { token: \"${S3cret}\" }"+unit)},
 		"credentials key":    {"run", "--config", writeFile(t, target+"    credentials: { admin, S3cret }"+unit)},
+		"address comma":      {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret@192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address commas":     {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret,x@192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address comma key":  {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret: x@192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address comma str":  {"config", "check", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,\"S3cret\":x@192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address comma dup":  {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,x,S3cret,S3cret,y@192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address comma enc":  {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret%40192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address comma #":    {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret #x@192.0.2.5\n  , units: [{ model: US8 }] }]\n")},
+		"address comma tick": {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3b`cret@192.0.2.5, credentials: SW, units: [{ model: US8 }] }]\n")},
+		"address key env":    {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, \"${ADDR}\", units: [{ model: US8 }] }]\n")},
 		"url from env":       {"run", "--config", writeFile(t, "controller: { inform_url: \"${SHORT_PASS}\" }\n")},
 		"option":             {"driver", "serve", "--driver", "sim", "--listen", "unix:///x", "--option", "S3cret"},
 		"option value":       {"driver", "serve", "--driver", "sim", "--listen", "unix:///x", "--option", "token=S3cret", "--option", "ports=S3cret"},
@@ -222,6 +232,38 @@ func TestErrorsHaveNoSecret(t *testing.T) {
 	_, stderr, _ := output(t, env, "run", "--config", writeFile(t, target+"    poll: 15 s"+unit))
 	if !strings.Contains(stderr, "15 s") {
 		t.Errorf("the value is not in %s", stderr)
+	}
+}
+
+// An address with credentials stops the start for each driver, and no part of them is in the output.
+func TestAddressWithCredentials(t *testing.T) {
+	t.Parallel()
+	for _, d := range driver.List() {
+		for _, addr := range []string{"https://S3user:S3cret@192.0.2.5", "S3user:S3@cr/et@192.0.2.5", "S3user:S3cret%40192.0.2.5"} {
+			cfg := writeFile(t, fmt.Sprintf(`
+controller: { inform_url: "http://127.0.0.1:8080/inform" }
+admin: { listen: "127.0.0.1:0" }
+database: { path: %q }
+targets: [{ name: lab, driver: %s, address: %q, units: [{ model: US8 }] }]
+`, filepath.Join(t.TempDir(), "u.db"), d.Name, addr))
+			for _, format := range []string{"text", "json"} {
+				for want, args := range map[string][]string{
+					"targets[0].address must not have a user name or a password": {"run", "--config", cfg},
+					"Use credentials.username_env and credentials.password_env":  {"config", "check", "--config", cfg},
+					"Use --username-env and --password-env":                      {"driver", "serve", "--driver", d.Name, "--listen", "unix:///nonexistent/x", "--address", addr},
+				} {
+					stdout, stderr, code := output(t, []string{logFormatEnv + "=" + format, logLevelEnv + "=debug"}, args...)
+					if code != 1 || !strings.Contains(stderr, want) || strings.Contains(stdout+stderr, "S3") || strings.Contains(stdout+stderr, "et@") {
+						t.Errorf("%s %s %q %s: code %d, %s%s", d.Name, format, addr, args[0], code, stdout, stderr)
+					}
+					if format == "json" {
+						jsonLines(t, stderr)
+					} else if !strings.Contains(stderr, "level=ERROR") {
+						t.Errorf("not text: %s", stderr)
+					}
+				}
+			}
+		}
 	}
 }
 

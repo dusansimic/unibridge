@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -118,11 +119,11 @@ func buildTransport(cfg driver.TargetConfig) (string, *http.Transport, error) {
 		return "http://unix", tr, nil
 	case strings.HasPrefix(addr, "http://"), strings.HasPrefix(addr, "https://"):
 		u, err := url.Parse(addr)
-		if err != nil || u.Host == "" {
-			return "", nil, fmt.Errorf("remote: bad address %q", addr)
+		if err != nil || u.Host == "" || !validHost(u.Hostname()) {
+			return "", nil, errors.New("remote: the address is not a valid URL") // a wrong address can have a password
 		}
 		if u.Scheme == "http" && !isLocalhost(u.Hostname()) {
-			return "", nil, fmt.Errorf("remote: plain http is only allowed for localhost, use https for %q", u.Hostname())
+			return "", nil, errors.New("remote: plain http is only allowed for localhost, use https")
 		}
 		if u.Scheme == "https" {
 			tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecureSkip} //nolint:gosec // opt-in, default false
@@ -143,10 +144,17 @@ func buildTransport(cfg driver.TargetConfig) (string, *http.Transport, error) {
 			tr.TLSClientConfig = tlsCfg
 			tr.ForceAttemptHTTP2 = true
 		}
-		return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/"), tr, nil
+		base := url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath} // String encodes them again
+		return strings.TrimRight(base.String(), "/"), tr, nil
 	default:
-		return "", nil, fmt.Errorf("remote: address %q must start with unix://, https:// or http://", addr)
+		return "", nil, errors.New("remote: the address must start with unix://, https:// or http://")
 	}
+}
+
+// validHost refuses a host with an encoded character, which can be the "@" after a password. Only an IPv6 zone has a "%".
+func validHost(host string) bool {
+	_, err := netip.ParseAddr(host)
+	return err == nil || !strings.Contains(host, "%")
 }
 
 func isLocalhost(host string) bool {
@@ -172,6 +180,11 @@ func bearer(token string) connect.Interceptor {
 func (t *Target) mapErr(op string, err error) error {
 	if err == nil {
 		return nil
+	}
+	// The URL has the address of the config, and a wrong address can have a password in its path.
+	var ue *url.Error
+	for e := err; errors.As(e, &ue); e = ue.Err {
+		ue.URL = "driver server"
 	}
 	switch connect.CodeOf(err) {
 	case connect.CodeDeadlineExceeded:

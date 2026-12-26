@@ -35,6 +35,14 @@ environment), `Options` (driver-specific strings) and `ProtectedPorts` (device p
 Validate the options in `Open` and return a clear error for a bad value. Do not log credentials, and do not
 put them into an error: unibridge masks the known ones, but only in its own log.
 
+`Address` never has credentials. unibridge refuses an address with user information (`https://user:password@host`) in the
+config and in `driver serve --address`, before it calls `Open`. The error does not show the address. Use
+`credentials.username_env` and `credentials.password_env` in the config, and `--username-env` and `--password-env` for
+`driver serve`. An `@` is correct only in the path or the abstract name of a unix socket (`unix:///run/driver@1.sock`).
+Write it as `%40` in the path of a URL. A relative socket path with an `@` must start with `./`
+(`unix://./run/driver@1.sock`). A wrong address can still have a password in another form (`user:password`), so do not
+show it in the errors of `Open`.
+
 ### Target and facets
 
 A `Target` has `Describe`, `Health` and `Close`. Facets are extra interfaces that core finds with a type assertion:

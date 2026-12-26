@@ -174,7 +174,7 @@ func Read(path string) ([]byte, error) {
 func Parse(data []byte, lookup Lookup) (*Config, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("config: parse yaml: %w", hideValues(err, nil))
+		return nil, fmt.Errorf("config: parse yaml: %w", hideValues(err, true, nil))
 	}
 	if err := checkTags(&root); err != nil {
 		return nil, err
@@ -202,7 +202,7 @@ func Parse(data []byte, lookup Lookup) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(expanded))
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("config: decode: %w", hideValues(err, fromEnv))
+		return nil, fmt.Errorf("config: decode: %w", hideValues(err, hasAt(&root), fromEnv))
 	}
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
@@ -238,13 +238,31 @@ var (
 	yamlValue  = regexp.MustCompile("(?ms)`(.*?)` into (\\S+)$")
 	yamlScalar = regexp.MustCompile(`^(u?int\d*|bool|time\.Duration)$`)
 	yamlField  = regexp.MustCompile(`field .* not found in type config\.Credentials`)
+	yamlName   = regexp.MustCompile(`(?s)field .*? not found in type (\S+)`)
+	yamlTwice  = regexp.MustCompile(`(?s)mapping key .*? already defined at`)
 	yamlAnchor = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
 )
 
+// hasAt finds an "@" in the keys and values, and in a comment on the same line: a " #" in a password starts a comment.
+func hasAt(n *yaml.Node) bool {
+	s := n.Value + n.LineComment
+	return strings.Contains(s, "@") || strings.Contains(s, "%40") || slices.ContainsFunc(n.Content, hasAt)
+}
+
 // hideValues removes the values from a YAML error that can be a secret in the wrong place: a value from the environment,
-// a value where a list or an object must be, a field of credentials, and a value that starts with "*". The value of a number or a time stays.
-func hideValues(err error, fromEnv []string) error {
-	s := yamlValue.ReplaceAllStringFunc(err.Error(), func(m string) string {
+// a value where a list or an object must be, a field of credentials, a value that starts with "*"
+// and, with hideNames, the names of unknown fields. The value of a number or a time stays.
+func hideValues(err error, hideNames bool, fromEnv []string) error {
+	// The names come first: a "`" in a name looks like the start of a value.
+	s := yamlField.ReplaceAllLiteralString(err.Error(), "credentials can have only username_env and password_env")
+	// In { address: https://a:x,y@host }, YAML cuts the value at the comma, and "y@host" is a field. The "@" can also be in
+	// the value of that field, so no name is sure.
+	if hideNames {
+		const why = " (not shown because the config has an @; a value with a comma needs quotes)"
+		s = yamlName.ReplaceAllString(s, "field "+redact.Mask+" not found in type $1"+why)
+		s = yamlTwice.ReplaceAllLiteralString(s, "mapping key "+redact.Mask+why+" already defined at")
+	}
+	s = yamlValue.ReplaceAllStringFunc(s, func(m string) string {
 		p := yamlValue.FindStringSubmatch(m)
 		start := strings.TrimSuffix(p[1], "...") // yaml cuts a long value
 		if yamlScalar.MatchString(p[2]) && !slices.ContainsFunc(fromEnv, func(v string) bool { return v != "" && strings.Contains(start, v[:min(len(v), 7)]) }) {
@@ -253,7 +271,6 @@ func hideValues(err error, fromEnv []string) error {
 		return "`" + redact.Mask + "` into " + p[2]
 	})
 	s = yamlForced.ReplaceAllString(s, "cannot decode `"+redact.Mask+"` as a $1")
-	s = yamlField.ReplaceAllLiteralString(s, "credentials can have only username_env and password_env")
 	return errors.New(yamlAnchor.ReplaceAllLiteralString(s, "a value that starts with * needs quotes"))
 }
 
@@ -440,6 +457,9 @@ func (c *Config) Validate() error {
 		if t.Driver == "" {
 			add("%s.driver is required", where)
 		}
+		if err := CheckAddress(t.Address); err != nil {
+			add("%s.address %w. Use credentials.username_env and credentials.password_env", where, err)
+		}
 		if t.Poll < time.Second {
 			add("%s.poll must be at least 1s", where)
 		}
@@ -499,6 +519,29 @@ func validateUnit(where string, u *Unit, seen map[int32]bool) []error {
 		}
 	}
 	return errs
+}
+
+// CheckAddress refuses a driver address with user information, such as https://user:password@host. The address gets into
+// errors and logs, and no driver takes credentials from it. The error does not show the address.
+//
+// It looks for the "@" and does not trust the parts of url.Parse: a password with a "/" moves the "@" into the path. So
+// a URL path must have its "@" as %40. An "@" is normal only in the path or the abstract name of a unix socket.
+func CheckAddress(addr string) error {
+	if path, ok := strings.CutPrefix(addr, "unix://"); ok && path != "" && strings.ContainsRune("/.@", rune(path[0])) {
+		return nil
+	}
+	if !strings.Contains(addr, "@") {
+		if !strings.Contains(addr, "%40") {
+			return nil
+		}
+		if u, err := url.Parse(addr); err == nil && u.Host != "" { // url.Parse refuses %40 in the host
+			return nil
+		}
+		if _, err := netip.ParseAddr(addr); err == nil { // an IPv6 zone
+			return nil
+		}
+	}
+	return errors.New(`must not have a user name or a password (write an "@" in a URL path as %40)`)
 }
 
 func validateInformURL(raw string) error {
