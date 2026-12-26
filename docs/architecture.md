@@ -19,6 +19,8 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `internal/config` | YAML config, `${VAR}` expansion, defaults, validation |
 | `internal/targets` | The target config in the database: import from the YAML file, checks, safety changes, edits |
 | `internal/secretbox` | Encryption of the stored secrets with a key file |
+| `internal/controller` | The optional connection to the API of the UniFi Network application: storage, key rules |
+| `internal/unifiapi` | Client of that API: API key, certificate pin |
 | `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet`, `WirelessFacet` interfaces (core does not present wireless units yet) |
 | `internal/driver/{sim,tplinkess,linuxbridge,remote,serve}` | Drivers and the remote driver adapter and server |
 | `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
@@ -150,6 +152,25 @@ The database holds the targets. The config file holds only the settings that uni
 - **Web UI**: an admin does these edits on the "Configuration" page. It asks before a safety change and never shows a
   stored secret value.
 
+## Controller API
+
+unibridge does not need the API of the UniFi Network application: it talks to the controller by the inform protocol.
+An admin can add one connection to that API, to prepare the config of a new switch. There is none by default, and
+nothing connects by itself. For now unibridge only reads from it (the connection test).
+
+- **Admin API**: `ControllerService`, admins only. `SaveController` does not connect. `TestController` connects with the
+  values of the request. `GetControllerCertificate` makes only a TLS handshake: no HTTP request and no key.
+- **Storage**: one row in the database, with an `etag` as for the targets. The API key is a reference to an environment
+  variable, or a value that is sealed with the key file of the stored secrets. The API never returns it.
+- **Stored key**: `stored: true` works only with the address and the fingerprint that were saved with the key. Else the
+  key must be entered again, so a stored key never goes to another host or through a weaker certificate check.
+- **TLS**: 1.2 or newer. With a fingerprint, unibridge accepts only the certificate with that SHA-256, on each
+  connection. Without one, the certificate must be valid for the CAs of the system and for the address. The client uses
+  no proxy and follows no redirect.
+- **Errors**: an error never has the key, a header or a response body of the console.
+- **Events**: `controller.saved` and `controller.deleted` name only the user, because all users can read events. Each one
+  is written in the transaction of its change.
+
 ## Record mode and replay tests
 
 With `debug.record_dir`, unibridge writes one file for each inform and its answer to `<record_dir>/<target>-<index>/`,
@@ -234,7 +255,8 @@ SQLite (`modernc.org/sqlite`, no cgo) with WAL mode, one writer connection and a
 Migrations are goose files in `db/migrations/sqlite`, embedded in the binary and run on start.
 Queries are sqlc files in `db/queries/sqlite`. Timestamps are Unix milliseconds. JSON is stored as text.
 A secret of a target is a reference to an environment variable, or a value that is stored encrypted (AES-256-GCM) with
-the key in `<database path>.key`. The API never returns a secret value. The inform auth key is a secret and is redacted in
+the key in `<database path>.key`. The same is true for the API key of the [controller API](#controller-api). The API
+never returns a secret value. The inform auth key is a secret and is redacted in
 the API.
 
 ## Admin

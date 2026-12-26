@@ -19,6 +19,7 @@ const EventsPage = lazyPage(() => import("@/pages/events-page"), "EventsPage");
 const UnhandledPage = lazyPage(() => import("@/pages/unhandled-page"), "UnhandledPage");
 const ConfigPage = lazyPage(() => import("@/pages/config-page"), "ConfigPage");
 const ConfigEditPage = lazyPage(() => import("@/pages/config-edit-page"), "ConfigEditPage");
+const ControllerPage = lazyPage(() => import("@/pages/controller-page"), "ControllerPage");
 const UsersPage = lazyPage(() => import("@/pages/users-page"), "UsersPage");
 const NotFoundPage = lazyPage(() => import("@/pages/not-found-page"), "NotFoundPage");
 
@@ -48,6 +49,7 @@ export function AppRoutes() {
           <Route path="/unhandled" element={page(<UnhandledPage />)} />
           <Route path="/config" element={page(<ConfigPage />)} />
           <Route path="/config/new" element={page(<ConfigEditPage />)} />
+          <Route path="/config/controller" element={page(<ControllerPage />)} />
           <Route path="/config/:name" element={page(<ConfigEditPage />)} />
           <Route path="/users" element={page(<UsersPage />)} />
           <Route path="*" element={page(<NotFoundPage />)} />

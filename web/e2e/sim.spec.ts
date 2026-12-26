@@ -118,4 +118,34 @@ test.describe("config", () => {
     await page.goto("/units");
     await expect(page.getByTestId("port-strip")).toHaveCount(2);
   });
+
+  test("save and remove the controller connection", async ({ page }) => {
+    await openSignedIn(page, "/config/controller");
+    // Nothing listens on this port, so the test of the connection fails.
+    await page.getByLabel("Address", { exact: true }).fill("https://127.0.0.1:1");
+    await page.getByLabel("API key: new value").fill("typed-api-key-1");
+    await page.getByLabel("Fingerprint (SHA-256)").fill("AB:".repeat(31) + "AB");
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByTestId("test-result")).toContainText("Cannot connect to the console");
+    await save(page).click();
+    const card = page.getByTestId("controller-card");
+    await expect(card).toContainText("Certificate pinned");
+    await expect(card).toContainText("Stored");
+    await expect(card.getByTestId("controller-problem")).toHaveCount(0);
+
+    // The stored key stays with its address.
+    await page.goto("/config/controller");
+    await expect(page.getByText("A key is stored")).toBeVisible();
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByTestId("test-result")).toContainText("Cannot connect to the console");
+
+    await page.goto("/config");
+    await page.getByRole("button", { name: "Remove the Controller API" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(card).toContainText("This is optional.");
+    await page.goto("/events");
+    const events = page.getByTestId("event-row");
+    await expect(events.filter({ hasText: "controller.saved" })).toHaveCount(1);
+    await expect(events.filter({ hasText: "controller.deleted" })).toHaveCount(1);
+  });
 });

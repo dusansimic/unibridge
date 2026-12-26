@@ -6,7 +6,7 @@ You can run unibridge in two ways:
 - As a systemd service, from the [Debian package](#debian-package). Use it, for example, on a Raspberry Pi 3
   with a 64-bit OS.
 
-The next five sections apply to both. Before you upgrade the UniFi Network version of the console, read
+The next six sections apply to both. Before you upgrade the UniFi Network version of the console, read
 [upgrade-unifi.md](upgrade-unifi.md).
 
 ## Targets
@@ -59,6 +59,35 @@ Know these risks:
   its name for another target.
 
 If you do not want stored secrets, use environment variables.
+
+## Controller API
+
+This is optional. unibridge works without it. With it, an admin connects unibridge to the API of the UniFi Network
+application, to prepare the config of a new switch before its first push. unibridge does not connect by itself.
+
+Only UniFi OS consoles work (also UniFi OS Server). A standalone Network application has no API keys.
+
+1. In UniFi, make an API key for a local admin: open **Integrations** and create an API key. The key has all rights of
+   that admin. Use an admin that you make only for unibridge, so that you can remove it.
+2. In the unibridge admin UI, open "Configuration" and set up the "Controller API": the address, for example
+   `https://192.0.2.1`, the short name of the site (`default` for the first site) and the API key.
+3. Most consoles have a certificate that they made themselves. Get the certificate in the form and compare its SHA-256
+   fingerprint with the one on the console itself, for example over SSH with
+   `openssl x509 -noout -fingerprint -sha256 -in <certificate file>`. A browser uses the same network path as unibridge,
+   so it cannot show an attacker on that path. Use the fingerprint only when both are the same. A certificate of a known
+   CA needs no fingerprint.
+4. Test the connection, then save it.
+
+The API key can be a value that you enter, which unibridge stores encrypted, or the name of an environment variable
+(A-Z, 0-9 and `_`) of unibridge, for example `UNIFI_API_KEY` in `/etc/unibridge/unibridge.env`.
+
+- When the address or the fingerprint changes, for example because the console has a new certificate, enter the API key
+  again.
+- A stored API key uses the same key file as the [stored secrets](#stored-secrets). The key file belongs to the backup:
+  without it, you must enter the API key again after a restore.
+- An admin of unibridge can send the value of an environment variable to any address. Make only people admins who can
+  have these values.
+- To stop the access, remove the connection in unibridge and delete the API key in UniFi.
 
 ## Why host networking
 
@@ -213,6 +242,7 @@ Copy the file out of the volume (`docker cp` or a bind mount) and keep it off th
 service, put the file in the volume as `unibridge.db`, remove `unibridge.db-wal` and `unibridge.db-shm`, start.
 
 The backup does not have the key file of the [stored secrets](#stored-secrets). Copy `unibridge.db.key` too, if it exists.
+The stored API key of the [controller API](#controller-api) needs it too.
 
 The database holds the targets, the unit identities and inform keys. Without it, the controller sees every unit as a new
 device and you must forget and adopt them again.

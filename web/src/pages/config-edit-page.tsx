@@ -79,7 +79,7 @@ function Editor({ name, options }: { name: string | null; options: ConfigOptions
 export function ConfigEditPage() {
   const params = useParams();
   const [search] = useSearchParams();
-  // /config/new?target=new edits the target with the name "new".
+  // /config/new?target=new edits the target with the name "new". See configPath.
   const name = params.name ?? search.get("target");
   const admin = useAuthStore((s) => s.user?.isAdmin ?? false);
   const options = useConfigOptions(admin);

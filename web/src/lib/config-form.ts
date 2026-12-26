@@ -149,7 +149,7 @@ function secretForm(s: Secret | undefined): SecretForm {
 }
 
 /** The message of a secret in a request, or undefined for no secret. */
-function secretSpec(s: SecretForm): Secret | undefined {
+export function secretSpec(s: SecretForm): Secret | undefined {
   switch (s.mode) {
     case "env":
       return create(SecretSchema, { env: s.env.trim() });
