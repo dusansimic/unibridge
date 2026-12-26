@@ -293,16 +293,13 @@ func TestGateIgnoresTheLAGOfAProtectedPort(t *testing.T) {
 
 func TestHeldLAGAfterARestart(t *testing.T) {
 	h, d := startDevice(t, "1", nil)
-	lag := limitedLAG(demoCfg(t), 1, 3, 4)
+	lag := limitedLAG(pushed(t), 1, 3, 4)
 	h.ctl.push("v2", lag)
 	h.wantHeld("v2", "mgmt-path")
-	id := h.held("v2").ID
+	held, n := h.held("v2"), h.plannings()
 	h = h.restart()
-	h.wantHeld("v2", "mgmt-path")
-	if got := h.held("v2").ID; got != id {
-		t.Fatalf("the restart made plan %d from plan %d", got, id)
-	}
-	h.approve(h.held("v2"))
+	waitFor(t, "v2 planned again", func() bool { return h.plannings() > n })
+	h.approve(held) // fails when the restart made another plan
 	h.wantApplied("v2")
 	wantLAG(t, d.Config(), 3, 4)
 

@@ -393,13 +393,18 @@ func TestLAGPorts(t *testing.T) {
 		{nil, lag(12, 3), []int32{3, 12}},
 		{lag(2, 3), lag(3, 4), []int32{2, 3, 4}},
 		{lag(2, 3), &modelv1.SwitchConfig{}, []int32{2, 3}},
+		{lag(), &modelv1.SwitchConfig{}, nil},
+		{lag(), lag(2, 3), []int32{2, 3}},
 	} {
 		chs := Switch(tc.cur, tc.des)
-		if got, ok := LAGPorts(chs[0]); len(chs) != 1 || !ok || !slices.Equal(got, tc.want) {
+		if len(chs) != 1 {
+			t.Fatalf("changes %v, want 1", chs)
+		}
+		if got, ok := LAGPorts(chs[0]); !ok || !slices.Equal(got, tc.want) {
 			t.Errorf("%v: %v %v, want %v", chs, got, ok, tc.want)
 		}
 	}
-	for _, v := range []string{"", "none", "weird", "ports=", "ports=2,", "ports=2,x", "ports=-2"} {
+	for _, v := range []string{"", "none", "weird", "ports=2,", "ports=2,x", "ports=-2"} {
 		if got, ok := LAGPorts(&modelv1.Change{Kind: kLAG, Port: 2, OldValue: "none", NewValue: v}); ok {
 			t.Errorf("%q: %v", v, got)
 		}

@@ -267,16 +267,29 @@ func TestEvaluateLAG(t *testing.T) {
 	}
 
 	// A driver can write the change itself. When the ports cannot be read, any port can be in the LAG.
-	for _, values := range [][2]string{{"", ""}, {"none", "none"}, {"", "ports=3,4"}, {"none", "3,4"}, {"none", "ports="}, {"none", "ports=3-5"}, {"none", "ports=3,4 lacp"}, {"none", "ports=3,0"}} {
+	for _, values := range [][2]string{{"", ""}, {"none", "none"}, {"", "ports=3,4"}, {"none", "3,4"}, {"none", "ports=3-5"}, {"none", "ports=3,4 lacp"}, {"none", "ports=3,0"}} {
 		in := Input{MgmtVLAN: 10, Ports: ports, Switch: sw(ch(kLAG, 3, 0, values[0], values[1]))}
 		if got := Evaluate(DefaultConfig(), in); !slices.Equal(got.Reasons, hold) {
 			t.Errorf("%q: reasons = %v", values, got.Reasons)
 		}
 	}
-	// The driver refuses a change with this tag, now and with each later push.
-	in := Input{MgmtVLAN: 10, Ports: ports, Switch: sw(ch(kLAG, 1, 0, "ports=1,2", "none", diff.TagProtected))}
-	if got := Evaluate(DefaultConfig(), in); got.Hold {
-		t.Errorf("a LAG of a protected port: reasons = %v", got.Reasons)
+	for _, tc := range []struct {
+		name string
+		ch   *modelv1.Change
+		want []Rule
+	}{
+		// The driver refuses the removal, now and with each later push.
+		{"a LAG of a protected port is removed", ch(kLAG, 1, 0, "ports=1,2", "none", diff.TagProtected), nil},
+		// The person who made the old LAG can remove it before the apply. Then the driver makes the new one.
+		{"a LAG of a protected port gets other ports", ch(kLAG, 1, 0, "ports=1,3", "ports=2,3", diff.TagProtected), hold},
+		{"a LAG without ports is removed", ch(kLAG, 0, 0, "ports=", "none"), nil},
+		{"a LAG without ports gets ports", ch(kLAG, 3, 0, "ports=", "ports=3,4"), nil},
+		{"the port of the change is not in the values", ch(kLAG, 1, 0, "none", "ports=3,4"), hold},
+	} {
+		in := Input{MgmtVLAN: 10, Ports: ports, Switch: sw(tc.ch)}
+		if got := Evaluate(Config{Enabled: true, MaxPorts: 8}, in); !slices.Equal(got.Reasons, tc.want) {
+			t.Errorf("%s: reasons = %v, want %v", tc.name, got.Reasons, tc.want)
+		}
 	}
 }
 
@@ -291,7 +304,7 @@ func TestNeedsPorts(t *testing.T) {
 		{"disable", sw(enables(1)...), true},
 		{"mirror", sw(ch(kMirror, 1, 0, "off", "dst=1 src=2")), true},
 		{"LAG", sw(ch(kPVID, 1, 0, "1", "2"), ch(kLAG, 2, 0, "none", "ports=2,3")), true},
-		{"LAG of a protected port", sw(ch(kLAG, 1, 0, "none", "ports=1,2", diff.TagProtected)), false},
+		{"LAG of a protected port is removed", sw(ch(kLAG, 1, 0, "ports=1,2", "none", diff.TagProtected)), false},
 	} {
 		if got := NeedsPorts(tc.plan); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)

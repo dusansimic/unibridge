@@ -64,8 +64,8 @@ Rules:
 - Implement a facet only if the device supports it. Core uses only the facets that `Describe` lists.
 - Facets are per unit (`driver.UnitFacets`): a unit has the facets of its `units[].facets`. A unit without a list has
   the facets of the target. The target must list the facets of all its units. When the target lists `FACET_SYSTEM` and a
-  switch unit does not, core treats the management VLAN of that unit as unknown and holds each PVID and VLAN membership
-  change. A method must refuse a unit that does not have
+  switch unit does not, core treats the management VLAN of that unit as unknown and holds each PVID, VLAN membership
+  and LAG change, and more (see [Safety gate](architecture.md#safety-gate)). A method must refuse a unit that does not have
   its facet. For example, a target can have a switch unit and an access point unit.
 - `Describe` returns `TargetInfo`: vendor, model, firmware, MAC (lower-case, colons) and the units. Unit
   numbers start at 1, as `units[].index` in the config does: core passes that number to the driver. Most devices have
@@ -78,8 +78,8 @@ Rules:
 - `CurrentSystem` reads the system settings from the device and never writes. The safety gate uses its `mgmt_vlan` to
   hold changes that can cut the management path. Return the VLAN that carries the management traffic now, not the
   last value that unibridge applied. Return 0 if the driver does not know it, never a guess. If the driver cannot read
-  the settings, return an error that matches `errors.ErrUnsupported`. In both cases core holds each PVID and membership
-  change for approval. After any other error core does not plan the push and tries again later.
+  the settings, return an error that matches `errors.ErrUnsupported`. In both cases core holds each PVID, membership
+  and LAG change for approval, and more (see [Safety gate](architecture.md#safety-gate)). After any other error core does not plan the push and tries again later.
 - No `SystemFacet` and `mgmt_vlan: false` in `Capabilities` together tell core that the management VLAN is always
   VLAN 1. If the device can use another management VLAN, implement `CurrentSystem`, also when the driver can only
   answer `errors.ErrUnsupported`. `PlanSystem` gets NTP, timezone and syslog settings with almost each push: return a

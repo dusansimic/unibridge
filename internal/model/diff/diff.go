@@ -314,7 +314,7 @@ func mirrorChange(cur, des *modelv1.Mirror) []*modelv1.Change {
 
 func lagString(l *modelv1.Lag) string {
 	if l == nil {
-		return "none"
+		return NoLAG
 	}
 	p := slices.Clone(l.GetPorts())
 	slices.Sort(p)
@@ -355,11 +355,14 @@ func LAGID(ch *modelv1.Change) int32 {
 	return int32(n)
 }
 
-// LAGPorts returns the ports of the old and the new LAG of a LAG change, ascending. ok is false when the change does not
-// name them in the form that Switch writes: then other ports can be in the LAG too.
+// LAGPorts returns the port of a LAG change and the ports of its old and new LAG, ascending. ok is false when the values are
+// not the ones that Switch writes, or are the same: then other ports can be in the LAG too.
 func LAGPorts(ch *modelv1.Change) (ports []int32, ok bool) {
+	if ch.GetPort() > 0 {
+		ports = append(ports, ch.GetPort())
+	}
 	for _, v := range []string{ch.GetOldValue(), ch.GetNewValue()} {
-		if v == lagString(nil) {
+		if v == NoLAG || v == lagPortsPrefix { // a device can report a LAG without ports
 			continue
 		}
 		list, found := strings.CutPrefix(v, lagPortsPrefix)
@@ -375,8 +378,11 @@ func LAGPorts(ch *modelv1.Change) (ports []int32, ok bool) {
 		}
 	}
 	slices.Sort(ports)
-	return slices.Compact(ports), len(ports) > 0
+	return slices.Compact(ports), ch.GetOldValue() != ch.GetNewValue()
 }
+
+// NoLAG is the value of a LAG change for a LAG that does not exist.
+const NoLAG = "none"
 
 const lagPortsPrefix = "ports="
 

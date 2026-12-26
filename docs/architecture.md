@@ -120,9 +120,9 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
 
 For a LAG, the rule looks at each port of the old and the new LAG, also at a port that stays in it: a static LAG on only one
-end of a link can cut the traffic or make a loop. A LAG that is in place and does not change holds nothing. A LAG with a
-protected port does not count, because the driver refuses its change. When the switch refuses a LAG, each later push tries
-it again, so each one waits for approval until the LAG is correct in UniFi.
+end of a link can cut the traffic or make a loop. A LAG that is in place and does not change holds nothing. The removal
+of a LAG with a protected port does not count, because the driver refuses it. When the switch refuses a LAG that this rule
+holds, each later push tries it again and waits for approval too, until the LAG is correct in UniFi.
 
 The `mikrotik` driver finds the management VLAN from the IP address that it connects to, and reports 0 (unknown) when
 it cannot, for example behind NAT (see [drivers/mikrotik.md](drivers/mikrotik.md#management-vlan)).

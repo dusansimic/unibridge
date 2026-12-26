@@ -165,10 +165,12 @@ func closes(ch *modelv1.Change) bool {
 	}
 }
 
-// changesLAG reports whether ch makes, changes or removes a LAG. A change with the tag protected-port does not: the driver
-// refuses it. For example, a LAG of the uplink that was made by hand gives such a change with each push.
+// changesLAG reports whether ch makes, changes or removes a LAG. The removal of a LAG with a protected port does not count:
+// the driver refuses it, and a LAG of the uplink that was made by hand gives such a change with each push. A new or changed
+// LAG counts also with the tag: when the old LAG goes away after the plan, the driver can make the new one.
 func changesLAG(ch *modelv1.Change) bool {
-	return ch.GetKind() == modelv1.ChangeKind_CHANGE_KIND_LAG && !slices.Contains(ch.GetTags(), diff.TagProtected)
+	refused := ch.GetNewValue() == diff.NoLAG && slices.Contains(ch.GetTags(), diff.TagProtected)
+	return ch.GetKind() == modelv1.ChangeKind_CHANGE_KIND_LAG && !refused
 }
 
 // lagCarries reports whether a port of the old or the new LAG is in the VLAN. A port that stays in the LAG counts too: its
