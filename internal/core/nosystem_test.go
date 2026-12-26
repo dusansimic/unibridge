@@ -97,7 +97,8 @@ func TestNoSystemFacetPushIsIdempotent(t *testing.T) {
 		}
 	}
 
-	plansBefore := len(h.plans("")) // all statuses
+	h.waitCount(core.EventPlanHeld, 1) // the event of the first push must not count as a new one
+	plansBefore := len(h.plans(""))    // all statuses
 	eventsBefore := h.count(core.EventPlanHeld) + h.count(core.EventError) + h.count(core.EventPlanFailed)
 	h.ctl.push("v2", cfg+"# the same push again\n")
 	waitFor(t, "v2 reported", func() bool { return h.ctl.reported() == "v2" })
