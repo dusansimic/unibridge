@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # End-to-end test against a real dev controller. It starts the controller and unibridge with one sim unit, then
 # runs the scenarios at the end of this file: adopt, first push, VLAN changes, protected port,
-# config edit, forget, missed forget.
+# config edit, forget, missed forget. With E2E_AP=1 the unit is a wireless access point, with other scenarios:
+# WLAN create, VLAN change, WPA3, open, WPA-Enterprise, delete, country, no WLAN, and no passphrase anywhere.
 # Variables:
 #   NETWORK=11.1.61|10.6|vm   controller flavour (default 11.1.61); vm needs UB_CTRL_HOST and E2E_REUSE=1
+#   E2E_AP=1               test a wireless access point unit instead of a switch unit
 #   E2E_KEEP=1             leave the controller running (and keep its data) afterwards
 #   E2E_REUSE=1            do not start the controller; use the one that already runs (it must not have the unit or VLAN 10 and 20)
 #   E2E_LOGS=DIR           where to write logs (default .data/e2e-logs/<network>)
@@ -12,6 +14,8 @@
 # Inform address: unibridge runs on the host and the controller publishes its inform port on the host, so
 # http://127.0.0.1:$UB_CTRL_PORT/inform works. Host LAN IPs also work; container-only names do not.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ub_name=e2e-sw
+[ "${E2E_AP:-0}" != 1 ] || ub_name=e2e-ap
 # shellcheck source=lib/controller.sh
 . "$here/lib/controller.sh"
 # Stop before the cleanup trap is set: the teardown of a VM destroys it and its disks.
@@ -23,8 +27,8 @@ if [ -n "${E2E_RECORD:-}" ]; then
   mkdir -p "$E2E_RECORD"
   E2E_RECORD="$(cd "$E2E_RECORD" && pwd)"
   # unibridge continues the numbers of an older recording: two recordings in one directory make a wrong set.
-  if [ -e "$E2E_RECORD/e2e-sw-1" ]; then
-    echo "e2e: $E2E_RECORD/e2e-sw-1 exists, use an empty directory for E2E_RECORD" >&2
+  if [ -e "$E2E_RECORD/$ub_name-1" ]; then
+    echo "e2e: $E2E_RECORD/$ub_name-1 exists, use an empty directory for E2E_RECORD" >&2
     exit 2
   fi
 fi
@@ -39,7 +43,7 @@ CTL_POLL=1
 
 E2E_ADMIN_USER=e2e-admin
 E2E_ADMIN_PASS=e2e-admin-pass-1234 # dev only
-unit_id="e2e-sw/1"
+unit_id="$ub_name/1"
 ub_base="http://${UB_ADMIN_ADDR}"
 ub_jar="$work/ub-cookies"
 ub_pid=""
@@ -50,6 +54,8 @@ die() { echo "e2e: $*" >&2; exit 1; }
 # ---- unibridge ----
 
 ub_configure() {
+  local options='{ ports: "8" }' model=US8 ports='        ports: { uplink: 1, protected: [1] }'
+  [ "${E2E_AP:-0}" != 1 ] || options='{ radios: "2g,5g" }' model=UAL6 ports=''
   cat > "$work/unibridge.yaml" <<YAML
 controller:
   inform_url: $CTL_INFORM_URL
@@ -59,16 +65,16 @@ admin:
 database:
   path: $work/unibridge.db
 targets:
-  - name: e2e-sw
+  - name: $ub_name
     driver: sim
-    options: { ports: "8" }
+    options: $options
     poll: 5s
     units:
       - index: 1
-        model: US8
+        model: $model
         mac: auto
         serial: auto
-        ports: { uplink: 1, protected: [1] }
+$ports
 debug:
   record_dir: "${E2E_RECORD:-}" # empty: off
 YAML
@@ -205,7 +211,8 @@ collect() {
   cp "$work/unibridge.log" "$staged/unibridge.log" 2> /dev/null
   # Only these fields: the full device object has the inform key (x_authkey) and syslog_key.
   ctl_api GET "/api/s/$CTL_SITE/stat/device" 2> /dev/null \
-    | jq '[.data[]? | {_id, mac, model, version, state, adopted, cfgversion, provisioned_at, last_seen, port_overrides}]' \
+    | jq '[.data[]? | {_id, mac, model, version, state, adopted, cfgversion, provisioned_at, last_seen, port_overrides,
+      vap_table: [.vap_table[]? | {essid, name, radio, up, state}]}]' \
       > "$staged/devices.json" 2> /dev/null
   if "$here/redact-logs.sh" "$staged"; then
     mkdir -p "$logs" && cp -R "$staged/." "$logs/"
@@ -403,6 +410,153 @@ missed_forget() {
   expect_forgotten "$after" http-400
 }
 
+# ---- access point scenarios (E2E_AP=1) ----
+
+wifi_key="E2e-Wifi-Key-4711" # dev only; it must not be in the database, the log, the plans or the events
+
+vap_has() { device_is "any(.vap_table[]?; .essid == \"$1\" and .up != false)"; }
+vap_lacks() { device_is "any(.vap_table[]?; .essid == \"$1\") | not"; }
+
+# wlan_create NAME [JSON]: create a WLAN in the controller, WPA2 on both radios unless JSON says other; prints its id.
+wlan_create() {
+  local body
+  body="$(jq -nc --arg n "$1" --arg k "$wifi_key" --arg ug "$usergroup" --arg ag "$apgroup" --arg net "$net_default" \
+    --argjson x "${2:-"{}"}" '{name:$n,enabled:true,security:"wpapsk",wpa_mode:"wpa2",wpa_enc:"ccmp",x_passphrase:$k,
+      usergroup_id:$ug,ap_group_ids:[$ag],ap_group_mode:"all",networkconf_id:$net,wlan_bands:["2g","5g"]} + $x')"
+  ctl_cmd POST "/api/s/$CTL_SITE/rest/wlanconf" "$body" | jq -er '.data[0]._id'
+}
+wlan_update() { ctl_cmd PUT "/api/s/$CTL_SITE/rest/wlanconf/$1" "$2" > /dev/null; }
+wlan_delete() { ctl_cmd DELETE "/api/s/$CTL_SITE/rest/wlanconf/$1" > /dev/null; }
+
+# wlan_arrives ESSID JQ_CONDITION AFTER_PLAN: a plan applies without approval, and the controller shows the WLAN.
+wlan_arrives() {
+  wait_plan "$3" "$2"
+  plan_must '.status == "PLAN_STATUS_AUTO_APPLIED" and (.gateReasons // []) == []'
+  wait_connected "$(jq -r .cfgversion <<< "$plan")"
+  ctl_wait 60 "the WLAN $1 in the controller" vap_has "$1"
+}
+
+ap_setup() {
+  local k
+  step "site settings and the objects of the WLANs"
+  # With wireless meshing on, the controller allows only 4 WLANs on each radio.
+  for k in connectivity element_adopt; do
+    ctl_cmd PUT "/api/s/$CTL_SITE/set/setting/$k" '{"enabled":false}' > /dev/null
+  done
+  usergroup="$(ctl_api GET "/api/s/$CTL_SITE/list/usergroup" | jq -er '.data[0]._id')"
+  apgroup="$(ctl_api GET "/v2/api/site/$CTL_SITE/apgroups" | jq -er '.[0]._id')"
+  net_default="$(ctl_api GET "/api/s/$CTL_SITE/rest/networkconf" | jq -er '.data[] | select(.name == "Default") | ._id')"
+}
+
+# ap_adopt: adopt the access point, then create a WPA2 WLAN. The push is held as the first one.
+ap_adopt() {
+  local after
+  step "wait for the pending access point and adopt it"
+  ctl_wait 120 "the unit to be pending in the controller (state 2)" device_is '.state == 2 and (.adopted | not)'
+  after="$(last_plan)"
+  CTL_TMP="$CTL_TMP" ADOPT_OK_STATES="1 5" "$here/controller-adopt.sh" --wait 120 "$mac"
+  step "create a WPA2 WLAN: held as the first push"
+  wlan_wpa2="$(wlan_create e2e-wpa2)"
+  wait_plan "$after" '[.changes[] | select(.kind == "CHANGE_KIND_WLAN_CREATE")] | length == 2'
+  plan_must '.status == "PLAN_STATUS_HELD" and (.gateReasons | index("first-push"))'
+  approve_plan
+  wait_connected "$(jq -r .cfgversion <<< "$plan")"
+  ctl_wait 60 "the WLAN in the controller" vap_has e2e-wpa2
+}
+
+ap_wlans() {
+  local after after_event net20 open profile
+  step "move the WLAN to VLAN 20"
+  net20="$(create_vlan 20)"
+  after="$(last_plan)"
+  wlan_update "$wlan_wpa2" "$(jq -nc --arg n "$net20" '{networkconf_id:$n}')"
+  wait_plan "$after" '.changes | any(.kind == "CHANGE_KIND_WLAN_VLAN" and .newValue == "20")'
+  plan_must '.status == "PLAN_STATUS_AUTO_APPLIED"'
+  wait_connected "$(jq -r .cfgversion <<< "$plan")"
+
+  step "a WPA3-only WLAN"
+  after="$(last_plan)"
+  wlan_create e2e-wpa3 '{"wpa3_support":true,"wpa3_transition":false,"pmf_mode":"required"}' > /dev/null
+  wlan_arrives e2e-wpa3 '.changes | any(.kind == "CHANGE_KIND_WLAN_CREATE" and (.newValue | test("e2e-wpa3. WPA3")))' "$after"
+
+  step "an open WLAN"
+  after="$(last_plan)"
+  open="$(wlan_create e2e-open '{"security":"open"}')"
+  wlan_arrives e2e-open '.changes | any(.kind == "CHANGE_KIND_WLAN_CREATE" and (.newValue | test("e2e-open. open")))' "$after"
+
+  step "a WPA-Enterprise WLAN: a commit error"
+  profile="$(ctl_cmd POST "/api/s/$CTL_SITE/rest/radiusprofile" \
+    '{"name":"e2e-radius","auth_servers":[{"ip":"192.0.2.9","port":1812,"x_secret":"e2e-radius-secret"}]}' | jq -er '.data[0]._id')"
+  after_event="$(last_event)"
+  wlan_create e2e-eap "$(jq -nc --arg p "$profile" '{security:"wpaeap",radiusprofile_id:$p}')" > /dev/null
+  wait_event "$after_event" plan.applied '[.data.refused[]?.message] | any(test("e2e-eap.: WPA-Enterprise"))'
+  wait_connected "$(jq -r .data.cfgversion <<< "$event")"
+  vap_lacks e2e-eap || die "the WPA-Enterprise WLAN is on the device"
+
+  step "delete the open WLAN"
+  after="$(last_plan)"
+  wlan_delete "$open"
+  wait_plan "$after" '.changes | any(.kind == "CHANGE_KIND_WLAN_DELETE")'
+  plan_must '.status == "PLAN_STATUS_AUTO_APPLIED"'
+  wait_connected "$(jq -r .cfgversion <<< "$plan")"
+  ctl_wait 60 "the open WLAN to be gone" vap_lacks e2e-open
+}
+
+# ap_restart: the database never has the push of an access point, so the controller must send it again after a restart.
+ap_restart() {
+  local after_event
+  step "restart unibridge: the controller sends the push again"
+  after_event="$(last_event)"
+  ub_stop
+  ub_start
+  wait_event "$after_event" plan.applied true
+  wait_connected "$(jq -r .data.cfgversion <<< "$event")"
+  ctl_wait 60 "the WLAN after the restart" vap_has e2e-wpa2
+  ctl_wait 60 "the WPA3 WLAN after the restart" vap_has e2e-wpa3
+}
+
+# ap_no_wlans: the push after the last WLAN is deleted must take it off the air.
+ap_no_wlans() {
+  local after id
+  step "delete all WLANs"
+  after="$(last_plan)"
+  for id in $(ctl_api GET "/api/s/$CTL_SITE/rest/wlanconf" | jq -r '.data[] | select(.name | startswith("e2e-")) | ._id'); do
+    wlan_delete "$id"
+  done
+  wait_plan "$after" '.changes | any(.kind == "CHANGE_KIND_WLAN_DELETE")'
+  plan_must '.status == "PLAN_STATUS_AUTO_APPLIED"'
+  ctl_wait 60 "no WLAN on the device" unit_has_no_wlan
+  wait_connected "$(device | jq -r .cfgversion)"
+}
+# The admin API shows no WLANs of a unit, so read the last inform of the controller.
+unit_has_no_wlan() { device_is '[.vap_table[]? | select(.essid | startswith("e2e-"))] == []'; }
+
+ap_country() {
+  local after
+  step "another country: held as country"
+  after="$(last_plan)"
+  ctl_cmd PUT "/api/s/$CTL_SITE/set/setting/country" '{"code":276}' > /dev/null
+  wait_plan "$after" '.changes | any(.kind == "CHANGE_KIND_WIFI_COUNTRY" and .newValue == "DE")'
+  plan_must '.status == "PLAN_STATUS_HELD" and .gateReasons == ["country"]'
+  approve_plan
+  wait_connected "$(jq -r .cfgversion <<< "$plan")"
+}
+
+# no_key TEXT_NAME: stdin must not have the passphrase.
+no_key() { ! grep -qaF -e "$wifi_key" -e e2e-radius-secret || die "a passphrase is in $1"; }
+check_secrets() {
+  step "no passphrase in the database, the log, the plans and the events"
+  plans | no_key "the plans"
+  events | no_key "the events"
+  cat "$work"/unibridge.db* | no_key "the database"
+  no_key "the log" < "$work/unibridge.log"
+  ub_stop # also after the database is closed
+  cat "$work"/unibridge.db* | no_key "the database after the stop"
+  # The check reads the right files: the name of a WLAN is in them.
+  grep -qaF e2e-wpa2 "$work"/unibridge.db* || die "the database has no plan of the WLAN"
+  ub_start
+}
+
 # check_log: at level debug, each line is one JSON object, and no line has an inform key (32 hex digits). The log is in
 # the work directory, so it is not masked yet.
 check_log() {
@@ -427,6 +581,18 @@ ub_start
 
 ctl_wait 30 "the MAC of the sim unit" unit_is .mac
 mac="$(unit | jq -er .mac)"
+if [ "${E2E_AP:-0}" = 1 ]; then
+  ap_setup
+  ap_adopt
+  ap_wlans
+  ap_restart
+  ap_country
+  ap_no_wlans
+  check_secrets
+  kill -0 "$ub_pid" # unibridge must still run
+  check_log
+  exit 0
+fi
 adopt
 approve_first_push
 add_vlans

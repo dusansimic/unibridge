@@ -48,6 +48,7 @@ function FileBanner({ file }: { file: FileTargets }) {
 }
 
 function unitSummary(u: TargetUnitView): string {
+  if (u.accessPoint) return `Access point (experimental) · gate ${u.gateEnabled ? "on" : "off"}`;
   const protectedPorts = `${u.protected.length === 1 ? "protected port" : "protected ports"} ${u.protected.join(", ")}`;
   const gate = u.gateEnabled ? `gate on, max ${u.maxPorts} ports` : "gate off";
   return `Uplink ${u.uplink} · ${protectedPorts} · ${gate}`;

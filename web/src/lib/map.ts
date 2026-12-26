@@ -13,6 +13,7 @@ import {
   type UnhandledKey as PbUnhandledKey,
   type Unit as PbUnit,
   type User as PbUser,
+  UnitKind,
 } from "@/gen/unibridge/admin/v1/admin_pb";
 import {
   ChangeKind as PbChangeKind,
@@ -325,6 +326,7 @@ export function mapTarget(t: PbTarget): TargetView {
     units: (t.spec?.units ?? []).map((u) => ({
       index: u.index,
       model: u.model,
+      accessPoint: !u.ports,
       uplink: u.ports?.uplink || 1,
       protected: [...(u.ports?.protected ?? [])],
       gateEnabled: u.gate?.enabled ?? true,
@@ -340,7 +342,12 @@ export function mapTarget(t: PbTarget): TargetView {
 export function mapConfigOptions(r: PbConfigOptions): ConfigOptionsView {
   return {
     drivers: r.drivers.map((d) => ({ name: d.name, description: d.description })),
-    models: r.models.map((m) => ({ model: m.model, display: m.display, portCount: m.portCount })),
+    models: r.models.map((m) => ({
+      model: m.model,
+      display: m.display,
+      portCount: m.portCount,
+      accessPoint: m.kind === UnitKind.ACCESS_POINT,
+    })),
     gateRules: [...r.gateRules],
   };
 }

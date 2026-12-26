@@ -130,7 +130,7 @@ export function validateForm(f: TargetForm, ctx: ValidateContext): FieldErrors {
       const length = new TextEncoder().encode(u.serial.trim()).length;
       if (length < 1 || length > 12) set(`${path}.serial`, "Enter 1 to 12 characters");
     }
-    const count = ctx.portCounts.get(u.model);
+    const count = u.accessPoint ? undefined : ctx.portCounts.get(u.model);
     if (count !== undefined) {
       if (u.ports.uplink > count) set(`${path}.ports.uplink`, `Select a port from 1 to ${count}`);
       const beyond = u.ports.protected.filter((p) => p > count && p !== u.ports.uplink);
@@ -141,7 +141,7 @@ export function validateForm(f: TargetForm, ctx: ValidateContext): FieldErrors {
         );
       }
     }
-    set(`${path}.ports.map`, portMapProblem(u.ports)?.message);
+    if (!u.accessPoint) set(`${path}.ports.map`, portMapProblem(u.ports)?.message);
     set(`${path}.gate.max_ports`, countError(u.gate.maxPorts));
   });
   return out;

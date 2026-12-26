@@ -457,5 +457,13 @@ message DriverOption {
 message ModelOption {
   string model = 1;
   string display = 2;
-  int32 port_count = 3;
+  int32 port_count = 3; // 0 for an access point: a unit with such a model has no ports settings
+  UnitKind kind = 4;
+}
+
+// What a unit presents to the controller. The model decides it.
+enum UnitKind {
+  UNIT_KIND_UNSPECIFIED = 0;
+  UNIT_KIND_SWITCH = 1;
+  UNIT_KIND_ACCESS_POINT = 2;
 }

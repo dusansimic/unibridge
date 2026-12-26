@@ -29,6 +29,7 @@ import (
 	"github.com/dusansimic/unibridge/internal/config"
 	"github.com/dusansimic/unibridge/internal/core"
 	"github.com/dusansimic/unibridge/internal/driver"
+	finform "github.com/dusansimic/unibridge/internal/frontend/inform"
 	"github.com/dusansimic/unibridge/internal/gate"
 	adminv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1"
 	"github.com/dusansimic/unibridge/internal/secretbox"
@@ -662,11 +663,22 @@ func ConfigOptions() *adminv1.GetConfigOptionsResponse {
 		out.Drivers = append(out.Drivers, &adminv1.DriverOption{Name: d.Name, Description: d.Description})
 	}
 	for _, name := range catalog.Models() {
-		if p, ok := catalog.Profile(name); ok && p.Type == "usw" { // see core.CheckTarget
-			out.Models = append(out.Models, &adminv1.ModelOption{Model: name, Display: p.ModelDisplay, PortCount: int32(len(p.Ports))})
+		p, _ := catalog.Profile(name)
+		switch p.Type { // see core.CheckTarget
+		case finform.TypeSwitch:
+			out.Models = append(out.Models, &adminv1.ModelOption{
+				Model: name, Display: p.ModelDisplay, PortCount: int32(len(p.Ports)), Kind: adminv1.UnitKind_UNIT_KIND_SWITCH,
+			})
+		case finform.TypeAccessPoint:
+			if !finform.HasRadio(p) {
+				continue
+			}
+			out.Models = append(out.Models, &adminv1.ModelOption{
+				Model: name, Display: p.ModelDisplay, Kind: adminv1.UnitKind_UNIT_KIND_ACCESS_POINT,
+			})
 		}
 	}
-	// vlan-mode is not here: auto_approve cannot skip it.
+	// vlan-mode and country are not here: auto_approve cannot skip them.
 	for _, r := range []gate.Rule{gate.FirstPush, gate.WideChange, gate.MgmtPath, gate.VLANRemoval} {
 		out.GateRules = append(out.GateRules, string(r))
 	}

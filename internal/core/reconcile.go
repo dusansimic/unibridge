@@ -24,16 +24,23 @@ import (
 )
 
 // planSet is the driver plans for one config push. Result indexes refer to changes:
-// the switch changes first, then the system changes.
+// the switch changes first, then the wireless changes, then the system changes.
 type planSet struct {
 	sw      *modelv1.SwitchPlan
+	wl      *modelv1.WirelessPlan   // it can have passphrases: never store or log it
+	wifi    *modelv1.WirelessConfig // what wl makes; it has passphrases: never store or log it
 	sys     *modelv1.SystemPlan
-	changes []*modelv1.Change
-	caps    *modelv1.Capabilities // of the driver that made the plans
-	// swRefused: the driver refused the port settings of the push. The push does not count as the first push then,
-	// because the next one can bring all port changes.
+	changes []*modelv1.Change // of a wireless unit: copies without secrets
+	caps    proto.Message     // of the driver that made the plans
+	// swRefused: the driver refused the port settings of the push.
 	swRefused bool
+	// noWifi: there is no Wi-Fi plan for the push of an access point: the driver refused the settings, or the push has none.
+	noWifi bool
 }
+
+// isFirstPush reports whether the push counts as the first push. A push without its port or Wi-Fi plan does not,
+// because the next one can bring all changes.
+func (ps *planSet) isFirstPush() bool { return !ps.swRefused && !ps.noWifi }
 
 // heldPlan is a plan that waits for approval. It lives in memory next to its database row.
 type heldPlan struct {
@@ -51,9 +58,10 @@ type outcome struct {
 	raw         string     // the system_cfg of the plan
 	errs        []class.CommitError
 	failed      int
-	interrupted bool // the shutdown stopped the writes
-	swRefused   bool // see planSet
-	adoption    int  // of the push. After a forget, only the result counts
+	interrupted bool     // the shutdown stopped the writes
+	firstPush   bool     // see planSet.isFirstPush
+	fix         *wifiFix // for the failed WLAN changes, nil when there are none
+	adoption    int      // of the push. After a forget, only the result counts
 }
 
 // storeTimeout limits the store calls that must not end with a request or with the engine.
@@ -93,11 +101,24 @@ func (u *unitRT) wakeForPending() {
 
 func (u *unitRT) reconcileLoop(ctx context.Context) {
 	u.wakeForPending()
-	var retry <-chan time.Time
+	var retry, noPush <-chan time.Time
+	if u.waitsForPush() {
+		noPush = time.After(u.e.tun.pushWait)
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-noPush:
+			if noPush = nil; u.waitsForPush() {
+				if u.informState() == InformConnected {
+					u.emit(EventError, "the controller has not sent the config after the start, so the WLANs are not checked: "+
+						"change a setting of a WLAN in UniFi, so that it sends the config", nil)
+				} else {
+					noPush = time.After(u.e.tun.pushWait) // the controller does not answer
+				}
+			}
+			continue
 		case <-u.wake:
 		case <-retry:
 		case <-u.recovered:
@@ -105,8 +126,8 @@ func (u *unitRT) reconcileLoop(ctx context.Context) {
 				continue
 			}
 		}
-		if u.reconcile(ctx) {
-			retry = time.After(u.retry.delay)
+		if delay := u.round(ctx); delay > 0 {
+			retry = time.After(delay)
 		} else {
 			retry = nil
 		}
@@ -124,27 +145,39 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 		return nil, err
 	}
 	uc := *u.uc.Load()
-	parsed, err := class.ParseSystemCfg(raw, uc)
+	parse := class.ParseSystemCfg
+	if u.wireless() {
+		parse = class.ParseWirelessCfg
+		uc.Country = u.wsnap.Load().GetConfig().GetCountry()
+	}
+	parsed, err := parse(raw, uc)
 	if err != nil {
 		return nil, &parseError{err}
 	}
-	out := &planned{ps: &planSet{caps: uc.Caps}, rejected: slices.Clone(parsed.Rejected), unhandled: parsed.Unhandled}
+	out := &planned{ps: &planSet{caps: u.caps()}, rejected: slices.Clone(parsed.Rejected), unhandled: parsed.Unhandled}
 	if parsed.Switch != nil {
-		if u.sw == nil {
-			out.rejected = append(out.rejected, class.CommitError{Key: "switch", Message: "this target has no switch support"})
+		pctx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
+		p, err := u.sw.PlanPorts(pctx, u.index, parsed.Switch)
+		cancel()
+		if refused, ok := driver.Refused(err); ok {
+			out.ps.swRefused = true
+			out.rejected = append(out.rejected, class.CommitError{Key: "switch", Message: u.t.mask(refused.Reason)})
+		} else if err != nil {
+			return nil, fmt.Errorf("plan ports: %w", u.t.maskErr(err))
 		} else {
-			pctx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
-			p, err := u.sw.PlanPorts(pctx, u.index, parsed.Switch)
-			cancel()
-			if refused, ok := driver.Refused(err); ok {
-				out.ps.swRefused = true
-				out.rejected = append(out.rejected, class.CommitError{Key: "switch", Message: u.t.mask(refused.Reason)})
-			} else if err != nil {
-				return nil, fmt.Errorf("plan ports: %w", u.t.maskErr(err))
-			} else {
-				out.ps.sw = p
-			}
+			out.ps.sw = p
 		}
+	}
+	out.ps.noWifi = u.wireless() && parsed.Wireless == nil
+	if parsed.Wireless != nil {
+		// Before the driver gets them: its errors and log lines must not show a passphrase.
+		u.e.addPushSecrets(parsed.Wireless)
+		p, accepted, refused, err := u.planWireless(ctx, parsed.Wireless)
+		if err != nil {
+			return nil, fmt.Errorf("plan wireless: %w", u.t.maskErr(err))
+		}
+		out.ps.wl, out.ps.wifi, out.ps.noWifi = p, accepted, accepted == nil
+		out.rejected = append(out.rejected, refused...)
 	}
 	if parsed.System != nil {
 		if u.sys == nil {
@@ -173,7 +206,11 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 			out.rejected = append(out.rejected, refused...)
 		}
 	}
-	out.ps.changes = validChanges(append(slices.Clone(out.ps.sw.GetChanges()), out.ps.sys.GetChanges()...))
+	out.ps.changes = slices.Concat(out.ps.sw.GetChanges(), out.ps.wl.GetChanges(), out.ps.sys.GetChanges())
+	if u.wireless() {
+		out.ps.changes = u.t.maskChanges(out.ps.changes)
+	}
+	out.ps.changes = validChanges(out.ps.changes)
 	return out, nil
 }
 
@@ -247,6 +284,20 @@ func (u *unitRT) planFailed(ctx context.Context, ver, raw string, err error) (re
 	return true
 }
 
+// round is one round of the loop: the pending config push, if any, and then the WLAN changes that failed. It returns the
+// delay before the next round, 0 when nothing is left.
+func (u *unitRT) round(ctx context.Context) time.Duration {
+	var push time.Duration
+	if u.reconcile(ctx) {
+		push = u.retry.delay
+	}
+	fix := u.fixWifi(ctx)
+	if push == 0 || fix == 0 {
+		return max(push, fix)
+	}
+	return min(push, fix)
+}
+
 // reconcile handles the pending config push, if any. It returns true when it should be tried again after u.retry.delay.
 func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	u.applyMu.Lock()
@@ -268,7 +319,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	adoption := u.adoptionNow()
 	ver, raw, ok := u.runner.Pending()
 	if !ok {
-		if u.heldID() == 0 {
+		if u.heldID() == 0 || u.waitsForPush() {
 			return false
 		}
 		return u.supersedeHeld(ctx, "the controller went back to the applied config") != nil
@@ -291,8 +342,10 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		if u.supersedeHeld(ctx, "the newest push needs no changes") != nil {
 			return true
 		}
+		u.fix = nil
 		u.setCommitErrors(pl.rejected)
-		if !ps.swRefused {
+		// An access point often gets its first WLAN some time after the adoption. That first change must still be held.
+		if ps.isFirstPush() && !u.wireless() {
 			u.markFirstPush(adoption)
 		}
 		if err := u.runner.MarkApplied(ver, raw); err != nil {
@@ -353,7 +406,7 @@ func (u *unitRT) checkGate(ctx context.Context, ps *planSet) (hold bool, reasons
 	u.mu.RLock()
 	first := !u.firstPush
 	u.mu.RUnlock()
-	in := gate.Input{Switch: ps.sw, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN}
+	in := gate.Input{Switch: ps.sw, Wireless: ps.wl, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN}
 	if gate.DisablesPort(ps.sw) {
 		in.Ports = u.currentPorts(ctx)
 	}
@@ -411,6 +464,13 @@ func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rej
 			map[string]any{"plan_id": h.id, "cfgversion": ver, "changes": len(ps.changes), "reasons": reasons})
 	}
 	return err
+}
+
+// waitsForPush reports whether an access point has no config since the start, because the database never has it. The
+// controller sends it again. Until then nothing tells what the controller wants, so a held plan stays held.
+func (u *unitRT) waitsForPush() bool {
+	_, _, pending := u.runner.Pending()
+	return u.wireless() && !pending && u.runner.Adopted() && u.runner.SessionState().SystemCfg == ""
 }
 
 func (u *unitRT) adoptionNow() int {
@@ -500,7 +560,7 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 		if err := u.loadCaps(ctx); err != nil {
 			return fmt.Errorf("core: approve plan %d: %w", p.ID, err)
 		}
-		if !proto.Equal(h.ps.caps, u.uc.Load().Caps) {
+		if !proto.Equal(h.ps.caps, u.caps()) {
 			// Another version of the driver runs now, and it can read the plan in another way.
 			u.wakeUp()
 			return fmt.Errorf("%w: the capabilities of the driver changed since the plan was made", ErrStalePlan)
@@ -562,9 +622,14 @@ func (u *unitRT) execute(ps *planSet) *modelv1.ApplyResult {
 		r, err := u.sw.ApplyPorts(actx, u.index, ps.sw)
 		add(r, err, nsw, 0)
 	}
+	nwl := len(ps.wl.GetChanges())
+	if nwl > 0 {
+		r, err := u.wifi.ApplyWireless(actx, u.index, ps.wl)
+		add(r, err, nwl, nsw)
+	}
 	if n := len(ps.sys.GetChanges()); n > 0 {
 		r, err := u.sys.ApplySystem(actx, u.index, ps.sys)
-		add(r, err, n, nsw)
+		add(r, err, n, nsw+nwl)
 	}
 	if err := u.loadMgmtVLAN(u.e.applyCtx, u.sys); err != nil {
 		u.log.Warn("reading the management VLAN after the apply failed", "error", err)
@@ -588,7 +653,7 @@ func validChanges(changes []*modelv1.Change) []*modelv1.Change {
 // conclude records the result of an applied plan and reports the push as done. The parameters are the ones of apply. After
 // an error the result is not saved yet.
 func (u *unitRT) conclude(p store.Plan, raw string, ps *planSet, res *modelv1.ApplyResult, rejected []class.CommitError, by string, adoption int) error {
-	o := &outcome{plan: p, raw: raw, errs: slices.Clone(rejected), swRefused: ps.swRefused, adoption: adoption}
+	o := &outcome{plan: p, raw: raw, errs: slices.Clone(rejected), firstPush: ps.isFirstPush(), adoption: adoption}
 	for _, cr := range res.GetResults() {
 		if cr.GetOk() {
 			continue
@@ -599,6 +664,9 @@ func (u *unitRT) conclude(p store.Plan, raw string, ps *planSet, res *modelv1.Ap
 		}
 	}
 	o.interrupted = o.failed > 0 && u.e.applyCtx.Err() != nil
+	if !o.interrupted { // else the next start plans the push again
+		o.fix = newWifiFix(ps, res)
+	}
 	switch {
 	case o.failed > 0:
 		o.plan.Status = store.PlanFailed
@@ -629,7 +697,7 @@ func (u *unitRT) finish(o *outcome) error {
 	same := u.adoptionNow() == o.adoption
 	if same {
 		u.setCommitErrors(o.errs)
-		if o.failed == 0 && !o.swRefused {
+		if o.failed == 0 && o.firstPush {
 			u.markFirstPush(o.adoption)
 		}
 	}
@@ -639,6 +707,10 @@ func (u *unitRT) finish(o *outcome) error {
 	if r != nil { // nil: the target restarted and did not open yet. The push stays pending and is planned again
 		if err := r.MarkWritten(o.plan.CfgVersion, o.raw, same && !o.interrupted); err != nil {
 			u.log.Warn("mark applied failed", "plan_id", o.plan.ID, "error", err)
+		}
+		if u.fix = nil; same && o.fix != nil {
+			u.fix = o.fix
+			u.wakeUp()
 		}
 		defer r.Kick()
 	}
@@ -760,6 +832,14 @@ func (u *unitRT) unifiPort(devPort int32) int32 {
 
 // changeKey names the UniFi system_cfg key a change came from, as well as it can be told.
 func (u *unitRT) changeKey(c *modelv1.Change) string {
+	switch {
+	case c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_WIFI_COUNTRY:
+		return "radio.countrycode"
+	case c.GetWlan() != "":
+		return fmt.Sprintf("wireless.%s.%s", c.GetWlan(), c.GetField())
+	case c.GetRadio() != 0:
+		return fmt.Sprintf("radio.%s.%s", u.radioName(c.GetRadio()), c.GetField())
+	}
 	port := u.unifiPort(c.GetPort())
 	switch c.GetKind() {
 	case modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE:
@@ -818,6 +898,7 @@ func sameChanges(a, b []*modelv1.Change) bool {
 	for i := range a {
 		x, y := a[i], b[i]
 		if x.GetKind() != y.GetKind() || x.GetPort() != y.GetPort() || x.GetVlan() != y.GetVlan() ||
+			x.GetRadio() != y.GetRadio() || x.GetWlan() != y.GetWlan() ||
 			x.GetField() != y.GetField() || x.GetNewValue() != y.GetNewValue() {
 			return false
 		}

@@ -30,8 +30,10 @@ type tuning struct {
 	stopGrace      time.Duration
 	retryDelay     time.Duration
 	retryDelayMax  time.Duration
+	pushWait       time.Duration
 	httpClient     *http.Client
 	now            func() time.Time
+	addSecrets     func(values ...string)
 }
 
 func defaultTuning() tuning {
@@ -43,6 +45,7 @@ func defaultTuning() tuning {
 		stopGrace:      5 * time.Second, // a container has often only 10 s to stop
 		retryDelay:     30 * time.Second,
 		retryDelayMax:  5 * time.Minute,
+		pushWait:       2 * time.Minute, // the longest inform interval that was seen is 30 s
 		now:            time.Now,
 	}
 }
@@ -74,11 +77,18 @@ func WithStopGrace(d time.Duration) Option { return func(t *tuning) { t.stopGrac
 // WithRetryDelay sets the delay before a failed plan step is tried again. It doubles with each failure of the same push.
 func WithRetryDelay(d time.Duration) Option { return func(t *tuning) { t.retryDelay = d } }
 
+// WithPushWait sets how long an access point waits for its config after a start before an event says that it is missing.
+func WithPushWait(d time.Duration) Option { return func(t *tuning) { t.pushWait = d } }
+
 // WithMaxRetryDelay sets the limit of the growing retry delay.
 func WithMaxRetryDelay(d time.Duration) Option { return func(t *tuning) { t.retryDelayMax = d } }
 
 // WithHTTPClient sets the HTTP client used for informs.
 func WithHTTPClient(c *http.Client) Option { return func(t *tuning) { t.httpClient = c } }
+
+// WithAddSecrets sets the function that core calls with the passphrases of a Wi-Fi push before a driver gets them, so
+// that the log masks them.
+func WithAddSecrets(f func(values ...string)) Option { return func(t *tuning) { t.addSecrets = f } }
 
 // Engine is the unit runtime. It implements Runtime.
 type Engine struct {
@@ -88,6 +98,8 @@ type Engine struct {
 	tun tuning
 	bus *bus
 	rec *record.Dir // nil: the record mode is off
+
+	pushed pushSecrets
 
 	// replaceMu is held while targets start or stop: ReplaceTarget, the start in Run and the shutdown.
 	// The lock order is replaceMu, then unitRT.applyMu or mu. Nothing takes replaceMu or mu while it holds applyMu.
@@ -360,6 +372,9 @@ func protectedDevicePorts(t *config.Target) []int32 {
 	seen := map[int32]bool{}
 	var out []int32
 	for i := range t.Units {
+		if IsAccessPoint(t.Units[i].Model) {
+			continue // it has no ports, and its default uplink must not protect port 1 of a switch
+		}
 		for _, p := range t.Units[i].Ports.EffectiveProtected() {
 			d := p
 			if m, ok := t.Units[i].Ports.Map[p]; ok {

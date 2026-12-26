@@ -126,7 +126,12 @@ export function UnitBlock({
             unitLabel={name}
             value={unit.model}
             error={errors("model")}
-            onChange={(model) => set({ model })}
+            onChange={(model) =>
+              set({
+                model,
+                accessPoint: models.find((m) => m.model === model)?.accessPoint ?? false,
+              })
+            }
           />
         </div>
         <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
@@ -154,21 +159,27 @@ export function UnitBlock({
           />
         </div>
 
-        <div className="border-t pt-3">
-          <h3 className="mb-2 text-sm font-semibold">Ports</h3>
-          <PortEditor
-            id={`${id}-ports`}
-            value={unit.ports}
-            portCount={portCount}
-            unitLabel={name}
-            onChange={(ports) => set({ ports })}
-            errors={{
-              uplink: errors("ports.uplink"),
-              protected: errors("ports.protected"),
-              map: errors("ports.map"),
-            }}
-          />
-        </div>
+        {unit.accessPoint ? (
+          <p className="border-t pt-3 text-sm text-muted-foreground">
+            A wireless access point has no port settings. Wireless units are experimental.
+          </p>
+        ) : (
+          <div className="border-t pt-3">
+            <h3 className="mb-2 text-sm font-semibold">Ports</h3>
+            <PortEditor
+              id={`${id}-ports`}
+              value={unit.ports}
+              portCount={portCount}
+              unitLabel={name}
+              onChange={(ports) => set({ ports })}
+              errors={{
+                uplink: errors("ports.uplink"),
+                protected: errors("ports.protected"),
+                map: errors("ports.map"),
+              }}
+            />
+          </div>
+        )}
 
         <fieldset className="space-y-3 border-t pt-3">
           <legend className="sr-only">Safety gate of {name}</legend>
@@ -193,16 +204,18 @@ export function UnitBlock({
             </p>
             <FieldMessage id={`${id}-gate-error`} error={errors("gate.enabled")} />
           </div>
-          <Field
-            id={`${id}-max-ports`}
-            label="Maximum changed ports"
-            inputMode="numeric"
-            className="max-w-48"
-            value={unit.gate.maxPorts}
-            error={errors("gate.max_ports")}
-            onChange={(maxPorts) => setGate({ maxPorts })}
-            onBlur={() => onBlur("gate.max_ports")}
-          />
+          {!unit.accessPoint && (
+            <Field
+              id={`${id}-max-ports`}
+              label="Maximum changed ports"
+              inputMode="numeric"
+              className="max-w-48"
+              value={unit.gate.maxPorts}
+              error={errors("gate.max_ports")}
+              onChange={(maxPorts) => setGate({ maxPorts })}
+              onBlur={() => onBlur("gate.max_ports")}
+            />
+          )}
           <div className="space-y-1.5">
             <p className="text-sm font-medium">Auto approve</p>
             <p className="text-xs font-medium text-warning">

@@ -12,8 +12,8 @@ import (
 const Mask = "[redacted]"
 
 // SecretKey reports whether a key (a plain name or a dotted path) holds a secret.
-// Matching is case-insensitive. Masked: authkey, x_authkey, *password*, *secret*,
-// *.key (and "key"), wpa*, sshd.auth.key.*
+// Matching is case-insensitive. Masked: authkey, x_authkey, *password*, *passphrase*, *secret*, *.key (and "key"),
+// *_key (not _default_key, a flag), a part of a path that is psk or ends in _psk, wpa* and wep* parts, sshd.auth.key.*
 func SecretKey(key string) bool {
 	k := strings.ToLower(key)
 	last := k
@@ -23,9 +23,11 @@ func SecretKey(key string) bool {
 	switch {
 	case last == "authkey", last == "x_authkey", last == "key":
 		return true
-	case strings.Contains(k, "password"), strings.Contains(k, "secret"):
+	case strings.Contains(k, "password"), strings.Contains(k, "passphrase"), strings.Contains(k, "secret"):
 		return true
-	case hasWPASegment(k):
+	case strings.HasSuffix(last, "_key") && last != "_default_key":
+		return true
+	case hasWifiKeySegment(k):
 		return true
 	case strings.HasPrefix(k, "sshd.auth.key"), strings.Contains(k, ".sshd.auth.key"):
 		return true
@@ -101,9 +103,10 @@ func SystemCfg(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-func hasWPASegment(k string) bool {
+// hasWifiKeySegment reports whether a part of the path names a Wi-Fi key.
+func hasWifiKeySegment(k string) bool {
 	for _, seg := range strings.Split(k, ".") {
-		if strings.HasPrefix(seg, "wpa") {
+		if strings.HasPrefix(seg, "wpa") || strings.HasPrefix(seg, "wep") || seg == "psk" || strings.HasSuffix(seg, "_psk") {
 			return true
 		}
 	}

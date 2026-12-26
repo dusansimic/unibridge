@@ -322,6 +322,9 @@ func TestFixtureKeepsCommitErrors(t *testing.T) {
 			}
 			for _, m := range message.FindAllStringSubmatch(string(src), -1) {
 				n++
+				if strings.Contains(m[1], "%s") {
+					continue // a composed message: the tests of internal/class check it
+				}
 				text := strings.ReplaceAll(m[1], "%d", "4094")
 				if got := f.leaf(text, "commit_errors.message"); got != text {
 					t.Errorf("%s: %q becomes %q", file, text, got)

@@ -23,6 +23,9 @@ const (
 	// VLANMode holds a plan that switches the device VLAN mode (for example to 802.1Q).
 	// This resets the VLAN table of the device. The rule cannot be skipped with AutoApprove.
 	VLANMode Rule = "vlan-mode"
+	// Country holds a plan that changes the Wi-Fi country: it changes the allowed channels and TX powers. The rule
+	// cannot be skipped with AutoApprove.
+	Country Rule = "country"
 )
 
 // TagVLANModeChange is the change tag that a driver sets on a VLAN mode change.
@@ -49,6 +52,7 @@ func DefaultConfig() Config {
 // Input is what the gate evaluates.
 type Input struct {
 	Switch    *modelv1.SwitchPlan
+	Wireless  *modelv1.WirelessPlan
 	System    *modelv1.SystemPlan
 	FirstPush bool
 	// MgmtVLAN is the VLAN that carries the management traffic now. 0 means unknown: then
@@ -67,13 +71,13 @@ type Decision struct {
 }
 
 // Evaluate applies the gate rules. The reasons come in a fixed order:
-// first-push, wide-change, mgmt-path, vlan-removal, vlan-mode. A rule in AutoApprove is
-// skipped, except vlan-mode, which always holds. A disabled gate never holds.
+// first-push, wide-change, mgmt-path, vlan-removal, vlan-mode, country. A rule in AutoApprove is
+// skipped, except vlan-mode and country, which always hold. A disabled gate never holds.
 func Evaluate(cfg Config, in Input) Decision {
 	if !cfg.Enabled {
 		return Decision{}
 	}
-	changes := append(slices.Clone(in.Switch.GetChanges()), in.System.GetChanges()...)
+	changes := slices.Concat(in.Switch.GetChanges(), in.Wireless.GetChanges(), in.System.GetChanges())
 
 	checks := []struct {
 		rule Rule
@@ -84,10 +88,11 @@ func Evaluate(cfg Config, in Input) Decision {
 		{MgmtPath, mgmtPath(in.MgmtVLAN, in.Ports, changes)},
 		{VLANRemoval, vlanRemoval(changes)},
 		{VLANMode, vlanMode(changes)},
+		{Country, countryChange(changes)},
 	}
 	var d Decision
 	for _, c := range checks {
-		if c.hit && (c.rule == VLANMode || !slices.Contains(cfg.AutoApprove, c.rule)) {
+		if c.hit && (c.rule == VLANMode || c.rule == Country || !slices.Contains(cfg.AutoApprove, c.rule)) {
 			d.Reasons = append(d.Reasons, c.rule)
 		}
 	}
@@ -107,13 +112,16 @@ func wideChange(cfg Config, changes []*modelv1.Change) bool {
 	return len(ports) > cfg.MaxPorts
 }
 
-// mgmtPath is true when a change moves or deletes the management VLAN, or
-// changes how any port carries it (PVID, membership, or a port that is
-// disabled). With an unknown management VLAN (0) each of these changes can cut
-// the path, so each one counts. Only the delete of a VLAN that no port uses is
-// safe then.
+// mgmtPath is true when a change has the mgmt-path tag, when it moves or
+// deletes the management VLAN, or changes how any port carries it (PVID,
+// membership, or a port that is disabled). With an unknown management VLAN (0)
+// each of these changes can cut the path, so each one counts. Only the delete
+// of a VLAN that no port uses is safe then.
 func mgmtPath(mgmt int32, ports []*modelv1.PortConfig, changes []*modelv1.Change) bool {
 	for _, ch := range changes {
+		if slices.Contains(ch.GetTags(), diff.TagMgmtPath) {
+			return true
+		}
 		switch ch.GetKind() {
 		case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN:
 			return true
@@ -177,4 +185,11 @@ func vlanMode(changes []*modelv1.Change) bool {
 		}
 	}
 	return false
+}
+
+// countryChange is true when a change sets another Wi-Fi country.
+func countryChange(changes []*modelv1.Change) bool {
+	return slices.ContainsFunc(changes, func(ch *modelv1.Change) bool {
+		return ch.GetKind() == modelv1.ChangeKind_CHANGE_KIND_WIFI_COUNTRY
+	})
 }

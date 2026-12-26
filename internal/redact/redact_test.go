@@ -26,6 +26,15 @@ func TestSecretKey(t *testing.T) {
 		"switch.port.1.pvid":     false,
 		"ntpclient.1.server":     false,
 		"monkey":                 false,
+		"x_passphrase":           true,
+		"aaa.1.sae.psk.1.psk":    true,
+		"mesh.psk":               true,
+		"mesh_psk":               true,
+		"aaa.1.iapp_key":         true,
+		"x_iapp_key":             true,
+		"wireless.1.wepkey":      true,
+		"_default_key":           false,
+		"radio.1.psk_free":       false,
 	}
 	for k, want := range tests {
 		if got := SecretKey(k); got != want {

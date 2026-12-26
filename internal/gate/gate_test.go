@@ -29,6 +29,9 @@ const (
 
 func sw(cs ...*modelv1.Change) *modelv1.SwitchPlan  { return &modelv1.SwitchPlan{Changes: cs} }
 func sys(cs ...*modelv1.Change) *modelv1.SystemPlan { return &modelv1.SystemPlan{Changes: cs} }
+func wl(cs ...*modelv1.Change) *modelv1.WirelessPlan {
+	return &modelv1.WirelessPlan{Changes: cs}
+}
 
 func enables(ports ...int32) []*modelv1.Change {
 	var out []*modelv1.Change
@@ -64,6 +67,19 @@ func TestEvaluate(t *testing.T) {
 		want []Rule
 	}{
 		{name: "empty plan", cfg: def, in: Input{}},
+		{name: "wireless change without a tag applies", cfg: def, in: Input{Wireless: wl(
+			&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_WLAN_CREATE, Radio: 1, Wlan: "a"},
+			&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_WLAN_CREATE, Radio: 2, Wlan: "a"},
+			&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_WLAN_DELETE, Radio: 1, Wlan: "b"})}},
+		{name: "mgmt-path tag", cfg: def, in: Input{MgmtVLAN: 1, Wireless: wl(
+			&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_WLAN_DELETE, Radio: 1, Tags: []string{diff.TagMgmtPath}},
+		)}, want: []Rule{MgmtPath}},
+		{name: "country comes last", cfg: def, in: Input{FirstPush: true, Wireless: wl(
+			&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_WIFI_COUNTRY, Tags: []string{diff.TagMgmtPath}},
+		)}, want: []Rule{FirstPush, MgmtPath, Country}},
+		{name: "auto_approve cannot skip country", cfg: with(func(c *Config) { c.AutoApprove = []Rule{Country} }), in: Input{Wireless: wl(
+			&modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_WIFI_COUNTRY},
+		)}, want: []Rule{Country}},
 		{name: "nil plans", cfg: def, in: Input{Switch: nil, System: nil, MgmtVLAN: 1}},
 		{name: "small change auto-applies", cfg: def, in: Input{Switch: sw(enables(1, 2)...), MgmtVLAN: 1}},
 		{name: "first push", cfg: def, in: Input{FirstPush: true}, want: []Rule{FirstPush}},

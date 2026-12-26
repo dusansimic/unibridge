@@ -153,6 +153,20 @@ Gotchas:
 The missed forget is skipped with `NETWORK=vm`: there is no container to restart. The API calls are the same for
 11.1.61 and 10.6.109. The test logs in to the controller as few times as possible, because UniFi OS limits logins.
 
+With `E2E_AP=1`, the unit is a wireless access point (experimental, see [wireless.md](wireless.md)) and the steps are:
+
+| Step | In the controller | Expected in unibridge |
+| --- | --- | --- |
+| First push | Adopt the unit, create a WPA2 WLAN | Plan held with `first-push`; after the approval the controller shows the WLAN as up |
+| WLAN in a VLAN | Move the WLAN to VLAN 20 | Plan applied without approval |
+| WPA3, open | Create a WPA3 WLAN and an open WLAN | Plans applied without approval, the controller shows the WLANs |
+| WPA Enterprise | Create a WLAN with a RADIUS profile | A commit error, no WLAN |
+| Delete | Delete the open WLAN | Plan applied without approval |
+| Restart | - (unibridge stops and starts) | The controller sends the push again, and shows the WLANs |
+| Country | Change the country | Plan held with `country` |
+| No WLAN | Delete all WLANs | Plan applied without approval, no WLAN on the device |
+| Secrets | - | The Wi-Fi key is not in the database, the log, the plans and the events |
+
 The logs go to `.data/e2e-logs/<network>/` (or `E2E_LOGS`): controller log, unibridge log, and the device, plan and
 event lists. `scripts/redact-logs.sh` masks keys, tokens and passwords before the files get there.
 
@@ -177,7 +191,7 @@ event lists. `scripts/redact-logs.sh` masks keys, tokens and passwords before th
 
 `.github/workflows/e2e.yml` has the job `e2e-controller`. It runs on `ubuntu-24.04`: nightly, on pull requests
 with the label `e2e`, and by hand. It runs `mise run e2e` with `UB_CTRL_ENGINE=docker`. Matrix: `11.1.61`
-(required) and `10.6` (10.6.109, allowed to fail). The same compose files are used locally and in CI. Logs are
+(required) and `10.6` (10.6.109, allowed to fail), and both again with `E2E_AP=1` (allowed to fail). The same compose files are used locally and in CI. Logs are
 uploaded as an artifact when a job fails. This is the main e2e test.
 
 `.github/workflows/e2e-vm.yml` has the job `e2e-vm`. It runs **only by hand** (`workflow_dispatch`). It runs

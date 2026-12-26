@@ -12,10 +12,23 @@ import (
 
 	"github.com/dusansimic/unibridge/internal/config"
 	"github.com/dusansimic/unibridge/internal/driver"
+	finform "github.com/dusansimic/unibridge/internal/frontend/inform"
 )
 
+// IsAccessPoint reports whether a unit with this UniFi model is a wireless unit.
+func IsAccessPoint(model string) bool {
+	prof, _ := catalog.Profile(model)
+	return prof.Type == finform.TypeAccessPoint
+}
+
+// DefaultPorts reports whether p has no settings of the user, only the values of ApplyDefaults.
+func DefaultPorts(p *config.Ports) bool {
+	return len(p.Map) == 0 && p.UplinkPort() == config.DefaultUplink &&
+		slices.Equal(p.EffectiveProtected(), []int32{config.DefaultUplink})
+}
+
 // CheckTarget checks that a target can start: the driver exists, the credentials resolve and each unit has its own
-// index and a known switch model. It does no device I/O.
+// index and a known switch or access point model. An access point has no port settings. It does no device I/O.
 func CheckTarget(t *config.Target) error {
 	if _, err := driver.Lookup(t.Driver); err != nil {
 		return err
@@ -30,8 +43,18 @@ func CheckTarget(t *config.Target) error {
 		if !ok {
 			return fmt.Errorf("units[%d].model: unknown UniFi model %q", i, u.Model)
 		}
-		if prof.Type != "usw" {
-			return fmt.Errorf("units[%d].model: model %q is a %q, only switches (usw) are supported", i, u.Model, prof.Type)
+		switch prof.Type {
+		case finform.TypeSwitch:
+		case finform.TypeAccessPoint:
+			if !finform.HasRadio(prof) {
+				return fmt.Errorf("units[%d].model: model %q has no 2.4 GHz or 5 GHz radio", i, u.Model)
+			}
+			if !DefaultPorts(&u.Ports) {
+				return fmt.Errorf("units[%d].ports: model %q is an access point, it has no ports settings", i, u.Model)
+			}
+		default:
+			return fmt.Errorf("units[%d].model: model %q is a %q, only switches (usw) and access points (uap) are supported",
+				i, u.Model, prof.Type)
 		}
 		if seen[u.Index] {
 			return fmt.Errorf("units[%d].index: duplicate unit %s", i, config.UnitID(t.Name, u.Index))
@@ -48,7 +71,7 @@ func CheckTargetPorts(t *config.Target) error {
 	for i := range t.Units {
 		u := &t.Units[i]
 		prof, ok := catalog.Profile(u.Model)
-		if !ok {
+		if !ok || prof.Type == finform.TypeAccessPoint { // CheckTarget refuses the port settings of an access point
 			continue
 		}
 		n := int32(len(prof.Ports))

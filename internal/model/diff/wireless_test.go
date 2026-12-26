@@ -267,6 +267,18 @@ func TestValidateWireless(t *testing.T) {
 		{name: "channel that does not exist", mod: radio(func(_ *modelv1.WirelessCapabilities, r *modelv1.RadioConfig) {
 			r.Radio, r.Channel = 2, proto.Int32(38)
 		}), want: "radio 2: channel 38"},
+		{name: "channel between the 5 GHz ranges", mod: radio(func(_ *modelv1.WirelessCapabilities, r *modelv1.RadioConfig) {
+			r.Radio, r.Channel = 2, proto.Int32(68)
+		}), want: "radio 2: channel 68"},
+		{name: "last channel before the gap", mod: radio(func(_ *modelv1.WirelessCapabilities, r *modelv1.RadioConfig) {
+			r.Radio, r.Channel, r.WidthMhz = 2, proto.Int32(64), proto.Int32(80)
+		})},
+		{name: "channel 96", mod: radio(func(_ *modelv1.WirelessCapabilities, r *modelv1.RadioConfig) {
+			r.Radio, r.Channel = 2, proto.Int32(96)
+		}), want: "radio 2: channel 96"},
+		{name: "width that the channel cannot have", mod: radio(func(_ *modelv1.WirelessCapabilities, r *modelv1.RadioConfig) {
+			r.Radio, r.Channel, r.WidthMhz = 3, proto.Int32(233), proto.Int32(160)
+		}), want: "channel 233 cannot have the width 160 MHz"},
 		{name: "negative channel", mod: radio(func(_ *modelv1.WirelessCapabilities, r *modelv1.RadioConfig) {
 			r.Channel = proto.Int32(-1)
 		}), want: "channel -1"},
@@ -329,11 +341,13 @@ func TestWidthFits(t *testing.T) {
 		{g5, 177, 160, true},
 		{g6, 221, 160, true},
 		{g6, 225, 160, false},
+		{g6, 197, 320, true},
+		{g6, 225, 320, false},
 		{g6, 229, 40, true},
 		{g6, 233, 20, true},
 		{g6, 233, 40, false},
 	} {
-		if got := widthFits(tc.band, tc.ch, tc.width); got != tc.want {
+		if got := WidthFits(tc.band, tc.ch, tc.width); got != tc.want {
 			t.Errorf("%s channel %d width %d: %v, want %v", tc.band, tc.ch, tc.width, got, tc.want)
 		}
 	}

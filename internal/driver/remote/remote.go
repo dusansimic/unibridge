@@ -343,7 +343,11 @@ func (t *Target) CollectWireless(ctx context.Context, unit int32) (*modelv1.Wire
 	if err != nil {
 		return nil, t.mapErr("collect wireless", err)
 	}
-	return r.Msg.GetSnapshot(), nil
+	snap := r.Msg.GetSnapshot()
+	for _, w := range snap.GetConfig().GetWlans() {
+		w.Passphrase = "" // a server that breaks the rule must not leak a key
+	}
+	return snap, nil
 }
 
 // PlanWireless implements driver.WirelessFacet.

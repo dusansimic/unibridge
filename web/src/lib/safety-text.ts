@@ -123,8 +123,9 @@ function fieldLabel(field: string): string {
 function protectedDevicePorts(spec: TargetSpec): Set<number> {
   const out = new Set<number>();
   for (const u of spec.units) {
-    const map = u.ports?.map ?? {};
-    for (const p of [u.ports?.uplink || 1, ...(u.ports?.protected ?? [])]) out.add(map[p] ?? p);
+    if (!u.ports) continue; // an access point
+    const { map, uplink, protected: list } = u.ports;
+    for (const p of [uplink || 1, ...list]) out.add(map[p] ?? p);
   }
   return out;
 }

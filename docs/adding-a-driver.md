@@ -54,8 +54,8 @@ A `Target` has `Describe`, `Health` and `Close`. Facets are extra interfaces tha
 | `driver.SystemFacet` | `CurrentSystem`, `PlanSystem`, `ApplySystem` | `FACET_SYSTEM` |
 | `driver.WirelessFacet` | `WirelessInfo`, `CollectWireless`, `PlanWireless`, `ApplyWireless` | `FACET_WIRELESS` |
 
-unibridge does not present wireless units yet: it accepts switch models only. The wireless facet is ready for drivers
-(see [Wireless rules](#wireless-rules)). A later version adds the core support.
+A unit with an access point model needs the wireless facet, a unit with a switch model needs the switch facet (see
+[Wireless rules](#wireless-rules) and [wireless.md](wireless.md)). Wireless units are experimental.
 
 Rules:
 
@@ -109,6 +109,10 @@ Rules:
    - In `PlanPorts`, a refusal is for all port settings of the push, because they depend on each other. Core then also
      does not change the management VLAN, and the push does not count as the first push for the safety gate.
    - `Reason` goes to the admin and to the controller. Do not put credentials into it.
+   - When `PlanWireless` refuses the settings, core calls it again: with an empty config, and then with the country, each
+     radio and each WLAN added one by one. So it can be called many times for one push. Only the parts that the driver
+     refuses are left out, with a commit error for each one, and a refused WLAN is removed from the device. When the
+     driver also refuses the empty config, nothing of the Wi-Fi is planned, and the push does not count as the first push.
    - Never return `RefusedError` for a failed read or write: core would drop the push. The same applies to a port that
      does not exist: the port number comes from the config of unibridge, and the push must wait until that is correct.
    - `Plan*` must accept the settings that the device has now. The conformance test checks this, so it fails for a driver
@@ -132,7 +136,9 @@ an empty list removes all WLANs that unibridge made. A nil config means no chang
 a WLAN of somebody else. `CollectWireless` reports it in `wlans` with an empty `id`.
 
 - **Secrets.** A passphrase is only in the desired config and in `WirelessPlan.opaque`. Snapshots, changes, results,
-  errors and logs never have it. Never store or log `opaque`.
+  errors and logs never have it. Never store or log `opaque`. Core also masks the passphrases of a push in the texts of
+  your driver, but do not depend on it.
+- **Ids.** `WlanState.id` is the `WlanConfig.id` of a WLAN that unibridge made. The controller shows only those WLANs.
 - **Never open by mistake.** `WLAN_SECURITY_UNSPECIFIED` and an unknown value are errors. A WLAN with a key must never
   be open, also not for a moment. Write all settings of one WLAN together or not at all. All changes of one WLAN succeed
   or fail together.
@@ -147,7 +153,9 @@ a WLAN of somebody else. `CollectWireless` reports it in `wlans` with an empty `
   would be different from what UniFi shows.
 - **Validation.** Call `diff.ValidateWireless(info, desired)` in `Plan`, and again in `Apply`. In `Plan`, return its
   error as a `*driver.RefusedError`: a new try cannot help. It checks each value against
-  the radios and the capabilities, and the width against a fixed channel, but not which channels the country allows. Use
+  the radios and the capabilities, and the width against a fixed channel. It does not know the settings of the device: when only one of channel and width is
+  set, the driver must check it with the other one (`diff.WidthFits`). It also does not know which channels the country
+  allows. Use
   `diff.Wireless(current, desired)` for the changes: put the passphrases of the device into `current`, but only inside the
   driver.
 

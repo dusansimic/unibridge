@@ -33,6 +33,7 @@ export const GATE_REASON_TEXT: Record<string, string> = {
   "mgmt-path": "Touches the management VLAN path",
   "vlan-removal": "Removes a VLAN that a port still uses",
   "vlan-mode": "Switches the device to 802.1Q VLAN mode \u2014 this resets its VLAN table",
+  country: "Changes the Wi-Fi country \u2014 this changes the allowed channels and TX power",
 };
 
 /** Plain-language text for a gate reason, or undefined when the reason is not known. */

@@ -11,7 +11,10 @@ import type { ModelOptionView } from "@/lib/types";
 const SEARCH_FROM = 15;
 
 export function modelText(m: ModelOptionView): string {
-  return `${m.model} · ${m.display} · ${m.portCount} ${m.portCount === 1 ? "port" : "ports"}`;
+  const kind = m.accessPoint
+    ? "access point (experimental)"
+    : `${m.portCount} ${m.portCount === 1 ? "port" : "ports"}`;
+  return `${m.model} · ${m.display} · ${kind}`;
 }
 
 export function filterModels(models: ModelOptionView[], query: string): ModelOptionView[] {
