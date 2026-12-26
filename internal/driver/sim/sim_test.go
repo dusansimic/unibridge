@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -239,6 +240,112 @@ func TestApplyPortsAndProtected(t *testing.T) {
 	snap, _ := s.CollectPorts(ctx, 1)
 	if snap.Config.Ports[2].GetPvid() != 10 {
 		t.Fatal("snapshot must carry the applied config")
+	}
+}
+
+// applyPorts plans desired, applies it and fails on a change that is not ok.
+func applyPorts(t *testing.T, s *Sim, desired *modelv1.SwitchConfig) *modelv1.SwitchPlan {
+	t.Helper()
+	p, err := s.PlanPorts(t.Context(), 1, desired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ApplyPorts(t.Context(), 1, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range res.Results {
+		if !r.Ok {
+			t.Fatalf("change %v: %s", p.Changes[i], r.Error)
+		}
+	}
+	return p
+}
+
+func TestNoVLAN(t *testing.T) {
+	s := newSim(t, nil)
+	info, err := s.SwitchInfo(t.Context(), 1)
+	if err != nil || !info.Caps.PortNoVlan {
+		t.Fatalf("capabilities: %v %v", info, err)
+	}
+	desired := &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}}, Ports: []*modelv1.PortConfig{{Index: 3, NoVlan: true}}}
+	if p := applyPorts(t, s, desired); len(p.Changes) != 1 || p.Changes[0].NewValue != "none" {
+		t.Fatalf("changes %v", p.Changes)
+	}
+	pc := s.Config().Ports[2]
+	if !pc.NoVlan || pc.TagAll || pc.Pvid != nil || len(pc.Untagged)+len(pc.Tagged) != 0 {
+		t.Fatalf("the port must be in no VLAN: %v", pc)
+	}
+	if p := applyPorts(t, s, desired); len(p.Changes) != 0 {
+		t.Fatalf("changes after apply: %v", p.Changes)
+	}
+	applyPorts(t, s, &modelv1.SwitchConfig{Ports: []*modelv1.PortConfig{{Index: 3, Untagged: []int32{1}, Pvid: proto.Int32(1)}}})
+	if pc := s.Config().Ports[2]; pc.NoVlan || pc.GetPvid() != 1 || len(pc.Untagged) != 1 {
+		t.Fatalf("the port must be in VLAN 1 again: %v", pc)
+	}
+}
+
+// A port that the config does not manage, for example of a refused LAG, must not get a new VLAN.
+func TestUnmanagedPortGetsNoNewVLAN(t *testing.T) {
+	s := newSim(t, nil)
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 20}}, Ports: []*modelv1.PortConfig{
+		{Index: 3, TagAll: true, Untagged: []int32{1}, Pvid: proto.Int32(1)},
+		{Index: 4, TagAll: true, Untagged: []int32{1}, Pvid: proto.Int32(1)},
+	}})
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 10}, {Id: 20}}, Ports: []*modelv1.PortConfig{
+		{Index: 3},
+		{Index: 4, TagAll: true, Untagged: []int32{1}, Pvid: proto.Int32(1)},
+	}})
+	if pc := s.Config().Ports[2]; pc.TagAll || len(pc.Tagged) != 1 || pc.Tagged[0] != 20 {
+		t.Fatalf("port 3 got the new VLAN: %v", pc)
+	}
+	if pc := s.Config().Ports[3]; !pc.TagAll {
+		t.Fatalf("port 4 must have all VLANs: %v", pc)
+	}
+}
+
+// A deleted VLAN that comes back must not be on a port that the config does not manage.
+func TestDeletedVLANLeavesUnmanagedPort(t *testing.T) {
+	s := newSim(t, nil)
+	with20 := []*modelv1.Vlan{{Id: 1}, {Id: 20}}
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: with20, Ports: []*modelv1.PortConfig{
+		{Index: 3, Untagged: []int32{20}, Pvid: proto.Int32(20)},
+		{Index: 4, Untagged: []int32{1}, Tagged: []int32{20}, Pvid: proto.Int32(1)},
+	}})
+	unmanaged := []*modelv1.PortConfig{{Index: 3}, {Index: 4}}
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}}, Ports: unmanaged})
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: with20, Ports: unmanaged})
+	if pc := s.Config().Ports[2]; !pc.NoVlan || pc.Pvid != nil || len(pc.Untagged)+len(pc.Tagged) != 0 {
+		t.Fatalf("port 3 must be in no VLAN: %v", pc)
+	}
+	if pc := s.Config().Ports[3]; pc.NoVlan || pc.GetPvid() != 1 || len(pc.Untagged) != 1 || len(pc.Tagged) != 0 {
+		t.Fatalf("port 4 must only be in VLAN 1: %v", pc)
+	}
+}
+
+func TestVLANOfAProtectedPortIsNotDeleted(t *testing.T) {
+	s := newSim(t, nil)
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 20}, {Id: 30}}, Ports: []*modelv1.PortConfig{
+		{Index: 3, Untagged: []int32{20}, Pvid: proto.Int32(20)},
+	}})
+	s.protected[3] = true
+	before := s.Config().Ports[2]
+	p, err := s.PlanPorts(t.Context(), 1, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ApplyPorts(t.Context(), 1, p)
+	if err != nil || len(p.Changes) != 2 {
+		t.Fatalf("changes %v, error %v", p.Changes, err)
+	}
+	for i, c := range p.Changes {
+		used := c.GetVlan() == 20
+		if slices.Contains(c.Tags, "protected-port") != used || res.Results[i].Ok == used {
+			t.Errorf("change %v: %v", c, res.Results[i])
+		}
+	}
+	if after := s.Config().Ports[2]; !proto.Equal(before, after) {
+		t.Fatalf("port 3 is %v, want %v", after, before)
 	}
 }
 

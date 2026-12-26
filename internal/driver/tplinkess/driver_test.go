@@ -5,6 +5,7 @@ package tplinkess_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/davidlukac/escp-go/escptest"
 	"github.com/davidlukac/escp-go/model"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/driver/drivertest"
@@ -152,7 +154,7 @@ func TestDescribeAndInfo(t *testing.T) {
 	}
 	caps := si.GetCaps()
 	if si.GetPortCount() != 8 || len(si.GetPorts()) != 8 || caps.GetVlanMax() != 32 || caps.GetVlanIdMax() != 4094 ||
-		!caps.GetVlan_8021Q() || !caps.GetPvid() || !caps.GetMirror() || !caps.GetLagStatic() || caps.GetLacp() || caps.GetByteCounters() || caps.GetMgmtVlan() {
+		!caps.GetVlan_8021Q() || !caps.GetPvid() || !caps.GetMirror() || !caps.GetLagStatic() || caps.GetLacp() || caps.GetByteCounters() || caps.GetMgmtVlan() || caps.GetPortNoVlan() {
 		t.Fatalf("switch info: %v", si)
 	}
 	if _, err := tg.SwitchInfo(ctx(t), 2); err == nil {
@@ -373,6 +375,97 @@ func TestVLAN1WithoutMembersIsRefusedInPlan(t *testing.T) {
 	_, err = tg.PlanPorts(ctx(t), 1, want)
 	if _, ok := driver.Refused(err); ok || err == nil {
 		t.Fatalf("a port that does not exist is temporary: %v", err)
+	}
+}
+
+// It is not known what the switch does with a port in no VLAN, so no plan may leave a port there.
+func TestPortInNoVLANIsRefused(t *testing.T) {
+	requireDiff(t)
+	tg, sw := open(t, nil, nil)
+	_, res := apply(t, tg, desired())
+	for _, r := range res.GetResults() {
+		if !r.GetOk() {
+			t.Fatalf("setup: %v", r)
+		}
+	}
+	before, err := tg.CollectPorts(ctx(t), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := sw.WriteCount()
+	vlan20 := []*modelv1.Vlan{{Id: 1, Name: "Default"}, {Id: 20, Name: "iot"}}
+	port4 := &modelv1.PortConfig{Index: 4, Pvid: i32(1), Untagged: []int32{1}, Tagged: []int32{20}}
+	for _, tc := range []struct {
+		name string
+		want *modelv1.SwitchConfig
+		kind modelv1.ChangeKind
+	}{
+		{
+			"port 3 blocks all VLANs",
+			&modelv1.SwitchConfig{Vlans: vlan20, Ports: []*modelv1.PortConfig{{Index: 3, NoVlan: true}, port4}},
+			modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP,
+		},
+		{
+			// Port 3 is not managed, for example because its LAG was refused, and is only in VLAN 20.
+			"the VLAN of port 3 is deleted",
+			&modelv1.SwitchConfig{Vlans: vlan20[:1], Ports: []*modelv1.PortConfig{{Index: 3}}},
+			modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, res := apply(t, tg, tc.want)
+			if len(plan.GetChanges()) != 1 || plan.GetChanges()[0].GetKind() != tc.kind {
+				t.Fatalf("changes: %v", plan.GetChanges())
+			}
+			if slices.Contains(plan.GetChanges()[0].GetTags(), "protected-port") {
+				t.Error("the port is not protected")
+			}
+			if r := res.GetResults()[0]; r.GetOk() || !strings.Contains(r.GetError(), "port 3 would be in no VLAN") {
+				t.Errorf("result: %v", r)
+			}
+			if n := sw.WriteCount(); n != writes {
+				t.Errorf("%d writes", n-writes)
+			}
+			after, err := tg.CollectPorts(ctx(t), 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(before.GetConfig(), after.GetConfig()) {
+				t.Errorf("config:\n %v\nwant\n %v", after.GetConfig(), before.GetConfig())
+			}
+		})
+	}
+}
+
+// Port 3 has another VLAN, but its PVID would be a VLAN that does not exist.
+func TestVLANOfAnUnmanagedPVIDIsNotDeleted(t *testing.T) {
+	requireDiff(t)
+	tg, sw := open(t, nil, nil)
+	want := desired()
+	want.Ports[0].Tagged = []int32{1}
+	apply(t, tg, want)
+	writes := sw.WriteCount()
+	del := &modelv1.SwitchConfig{Vlans: want.Vlans[:1], Ports: []*modelv1.PortConfig{{Index: 3}, {Index: 4, Pvid: i32(1), Untagged: []int32{1}}}}
+	plan, res := apply(t, tg, del)
+	for i, c := range plan.GetChanges() {
+		if r := res.GetResults()[i]; c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE && (r.GetOk() || !strings.Contains(r.GetError(), "port 3 has PVID 20") || slices.Contains(c.GetTags(), "protected-port")) {
+			t.Fatalf("delete: %v %v", c, r)
+		}
+	}
+	if n := sw.WriteCount() - writes; n != 1 { // port 4 leaves VLAN 20
+		t.Fatalf("%d writes", n)
+	}
+	snap, err := tg.CollectPorts(ctx(t), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.GetConfig().GetVlans()) != 2 || snap.GetConfig().GetPorts()[2].GetPvid() != 20 {
+		t.Fatalf("config: %v", snap.GetConfig())
+	}
+	// When the config moves the port, the VLAN goes away.
+	del.Ports[0] = &modelv1.PortConfig{Index: 3, Pvid: i32(1), Untagged: []int32{1}}
+	if _, res := apply(t, tg, del); slices.ContainsFunc(res.GetResults(), func(r *modelv1.ChangeResult) bool { return !r.GetOk() }) {
+		t.Fatalf("results: %v", res)
 	}
 }
 

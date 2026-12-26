@@ -72,6 +72,29 @@ func TestSwitch(t *testing.T) {
 			},
 		},
 		{
+			name: "no VLAN",
+			cur:  &modelv1.SwitchConfig{Vlans: vlans(1, 10), Ports: []*modelv1.PortConfig{trunk(3, 1, 10), {Index: 4, TagAll: true, Untagged: []int32{1}}}},
+			des:  &modelv1.SwitchConfig{Vlans: vlans(1, 10), Ports: []*modelv1.PortConfig{{Index: 3, NoVlan: true}, {Index: 4, NoVlan: true}}},
+			want: []string{`PORT_MEMBERSHIP p3 v0 "U:1 T:10">"none"`, `PORT_MEMBERSHIP p4 v0 "U:1 T:*">"none"`},
+		},
+		{
+			name: "no VLAN already", wantNil: true,
+			cur: &modelv1.SwitchConfig{Vlans: vlans(1), Ports: []*modelv1.PortConfig{{Index: 3, NoVlan: true}, {Index: 4}}},
+			des: &modelv1.SwitchConfig{Vlans: vlans(1), Ports: []*modelv1.PortConfig{{Index: 3, NoVlan: true}, {Index: 4, NoVlan: true}}},
+		},
+		{
+			name: "from no VLAN",
+			cur:  &modelv1.SwitchConfig{Vlans: vlans(1), Ports: []*modelv1.PortConfig{{Index: 3, NoVlan: true}}},
+			des:  &modelv1.SwitchConfig{Vlans: vlans(1), Ports: []*modelv1.PortConfig{trunk(3, 1)}},
+			want: []string{`PORT_PVID p3 v0 "">"1"`, `PORT_MEMBERSHIP p3 v0 "none">"U:1"`},
+		},
+		{
+			name: "no VLAN and a deleted VLAN",
+			cur:  &modelv1.SwitchConfig{Vlans: vlans(1, 10), Ports: []*modelv1.PortConfig{{Index: 3, Tagged: []int32{10}}}},
+			des:  &modelv1.SwitchConfig{Vlans: vlans(1), Ports: []*modelv1.PortConfig{{Index: 3, NoVlan: true}}},
+			want: []string{`PORT_MEMBERSHIP p3 v0 "T:10">"none"`, `VLAN_DELETE p0 v10 "10">""[vlan-in-use]`},
+		},
+		{
 			name: "PVID and membership change",
 			cur:  &modelv1.SwitchConfig{Vlans: vlans(1, 10, 20), Ports: []*modelv1.PortConfig{trunk(3, 1, 10)}},
 			des:  &modelv1.SwitchConfig{Vlans: vlans(1, 10, 20), Ports: []*modelv1.PortConfig{trunk(3, 10, 20)}},

@@ -49,6 +49,7 @@ func (t *Target) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInf
 			ByteCounters: false, // the switch counts packets only
 			MgmtVlan:     false,
 			PortNames:    false,
+			PortNoVlan:   false, // see "Port in no VLAN" in docs/drivers/tplink-ess.md
 		},
 	}
 	for i := 1; i <= n; i++ {

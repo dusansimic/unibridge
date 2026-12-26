@@ -34,6 +34,7 @@ func (t *Target) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInf
 			Pvid:         true,
 			PortEnable:   true,
 			ByteCounters: true,
+			PortNoVlan:   true,
 		},
 	}
 	for i, name := range t.ports {
@@ -101,6 +102,7 @@ func (t *Target) config(st *bridgeState) *modelv1.SwitchConfig {
 		if id := pvidOf(p.vlans); id != 0 {
 			pc.Pvid = proto.Int32(id)
 		}
+		pc.NoVlan = len(p.vlans) == 0
 		if p.forced && p.speed > 0 {
 			pc.SpeedMbps, pc.FullDuplex = proto.Int32(p.speed), proto.Bool(p.fullDuplex)
 		}

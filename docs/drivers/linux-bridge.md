@@ -97,7 +97,7 @@ A container needs the host network and `--cap-add NET_ADMIN`. The user in the co
 
 | Capability | Value | Note |
 | --- | --- | --- |
-| `vlan_8021q`, `pvid`, `port_enable` | true | |
+| `vlan_8021q`, `pvid`, `port_enable`, `port_no_vlan` | true | |
 | `vlan_max`, `vlan_id_max` | 4094 | The limit of the kernel. A switch chip can have a smaller table. Then the kernel refuses the write, and the change gets that error. |
 | `byte_counters` | true, or false with DSA | See [Counters](#counters) |
 | `port_speed` | false | The driver reads the speed and does not set it |
@@ -112,6 +112,7 @@ and do nothing, the same as for a target without a system facet. A push that mov
 | Port untagged or tagged in a VLAN | VLAN entry of the port, with or without the flag `untagged` |
 | `pvid` | The flag `pvid` of one VLAN entry. The port must carry that VLAN. |
 | Native network "none" (only tagged VLANs) | No entry has the flag `pvid`, so the kernel drops untagged frames |
+| All VLANs blocked (`no_vlan`) | The port has no VLAN entry, so the kernel drops all frames of the port |
 | `status` (port enable) | Interface up or down |
 | Link, speed, duplex | Carrier, ethtool link settings. A driver without link settings gives speed 0. |
 | VLAN exists | At least one port in `ports` carries it |
@@ -119,6 +120,9 @@ and do nothing, the same as for a target without a system facet. A push that mov
 A VLAN is not an object in a Linux bridge. So a new UniFi network that no writable port carries makes no change. A removed network
 leaves the ports that unibridge manages. A protected port, or a port that is not in the UniFi port map, keeps the VLAN, and the push has
 no error for it. Change that port by hand if it must lose the VLAN.
+
+A port of a refused LAG keeps its VLANs too, also a removed one. Then the removal gets an error, and each later push gets it
+again and waits for approval (`vlan-removal`). Remove the LAG in UniFi to end this.
 
 An apply writes only to a port that a change in the plan names, and a restore after a reboot only to a port in the state file. The driver writes
 the new VLAN before it removes the old one, disables ports first and enables ports last. After the writes it reads the bridge again: a
@@ -210,9 +214,6 @@ when a member joins the bridge, unless the boot config sets it. A new MAC makes 
 
 - Each port in `ports` must exist. When one goes away (for example the TAP port of a stopped VM), the unit becomes unhealthy and gets no
   config until the port is back or is removed from `ports`.
-- When UniFi blocks all VLANs on a port (native network "none" and no tagged VLAN), nothing changes and there is no error. The unibridge
-  model reads an empty list as "not managed". Disable the port instead. The state file keeps the last VLANs that UniFi set on that port, also
-  when somebody changes them by hand after that.
 - Not supported: 802.1ad (QinQ) bridges, VLAN tunnels, MSTP, VLAN options per port. The driver does not change them.
 - `disabled` in UniFi sets the interface down. A program such as `netifd` or NetworkManager can set it up again.
 - Changes that another program makes are visible after the next poll. The driver does not change them back.

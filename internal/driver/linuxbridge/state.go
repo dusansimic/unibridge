@@ -168,8 +168,7 @@ func (t *Target) restore(ctx context.Context, st *bridgeState) error {
 
 // record updates the saved settings from the ports of the newest UniFi config, and writes the
 // file when something is new. A port that is not in the config any more is dropped. A setting that
-// is not in effect yet, or that the config does not have, keeps its older value. An
-// empty membership (all VLANs blocked) is such a case: the kernel port gets no write then either.
+// is not in effect yet, or that the config does not have, keeps its older value.
 func (t *Target) record(st *bridgeState, ports map[int32]*modelv1.PortConfig) error {
 	if t.stateFile == "" {
 		return nil

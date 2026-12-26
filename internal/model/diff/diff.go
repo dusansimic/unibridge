@@ -4,8 +4,9 @@
 //
 // A desired config can leave things unmanaged: a nil optional field, a port
 // without membership, an empty VLAN table, a nil mirror and an empty system
-// field all mean "do not change". Only a LAG list is always managed, so an
-// empty list in desired removes the LAGs of current.
+// field all mean "do not change". A port that must be in no VLAN has no_vlan.
+// Only a LAG list is always managed, so an empty list in desired removes the
+// LAGs of current.
 package diff
 
 import (
@@ -181,8 +182,9 @@ func setEqual(a, b map[int32]bool) bool {
 	return true
 }
 
+// hasMembership reports whether a desired port manages its membership.
 func hasMembership(pc *modelv1.PortConfig) bool {
-	return pc.GetTagAll() || len(pc.GetUntagged()) > 0 || len(pc.GetTagged()) > 0
+	return pc.GetNoVlan() || pc.GetTagAll() || len(pc.GetUntagged()) > 0 || len(pc.GetTagged()) > 0
 }
 
 // effectiveMembership resolves tag_all against the VLAN table of the same

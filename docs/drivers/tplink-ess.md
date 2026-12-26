@@ -31,6 +31,7 @@ firmware build that escp-go did not verify (see `allow_unverified_firmware`).
 | `byte_counters` | false | The switch counts packets only. The driver reports 0 bytes. |
 | `mgmt_vlan` | false | No management VLAN on this switch |
 | `port_names` | false | Port names are stored in the bridge only |
+| `port_no_vlan` | false | See [Port in no VLAN](#port-in-no-vlan) |
 
 Counters: `rx_packets`/`tx_packets` are the "good" frame counters. Bad frames go to `rx_errors`/`tx_errors`.
 The counters are 32 bit and wrap. Ports: 8, media `GE`, speeds 10, 100, 1000 Mbps.
@@ -95,6 +96,26 @@ When the switch is in another mode, the plan starts with one extra change: kind 
 `vlan_mode`, new value `802.1q`, tag `vlan-mode-change`. The switch discards the settings of the old mode and
 starts with VLAN 1 on all ports, untagged, PVID 1. The plan is computed against that state. Review such a
 plan before approval.
+
+### Port in no VLAN
+
+UniFi can block all VLANs on a port. It is not known what the switch does with a port that is in no 802.1Q VLAN: the port
+keeps a PVID, and the switch can put untagged frames into that VLAN. So the driver never plans such a port:
+
+- When a push blocks all VLANs on a port, the port keeps its VLANs, and the push gets a commit error for
+  `switch.port.N.vlan`. A port that is disabled is not enabled. Disable the port instead.
+- A disabled port keeps its VLANs.
+- When a VLAN is removed, and a port has no other VLAN after that or keeps it as PVID, the switch keeps the VLAN. The
+  change gets an error, now and with each later push. Each later push also waits for approval (`vlan-removal`), until
+  the port is in another VLAN.
+
+So before you delete a network in UniFi, move each port that has only this network to another one. UniFi does not send the
+VLANs of a disabled port: enable the port, move it, then disable it again.
+
+When the switch refuses a write during an apply, the driver still does the other writes. Then a port can be in no VLAN
+after all. The changes that failed get an error: look at the port and apply the config again (#65).
+
+A test on real hardware can change this (issue #13).
 
 ### Apply order
 

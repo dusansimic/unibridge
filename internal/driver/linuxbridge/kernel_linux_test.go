@@ -378,6 +378,28 @@ func testFrames(t *testing.T) {
 	if got := peers[1].receive(t); got != 0 {
 		t.Fatalf("tagged frame: VLAN tag %d, want untagged", got)
 	}
+	// A port in no VLAN drops each frame, in both directions.
+	apply(t, tg, &modelv1.SwitchConfig{Ports: []*modelv1.PortConfig{{Index: 3, NoVlan: true}}})
+	wantVLANs(t, map[string][]string{
+		"br0": {"1 pvid untagged"}, "p1": {"10 pvid untagged"}, "p2": {"10 pvid untagged"}, "p4": {"1 pvid untagged"},
+	})
+	for _, p := range peers {
+		p.drain(t)
+	}
+	for _, tag := range []uint16{0, 1, 10} {
+		peers[2].send(t, tag)
+	}
+	for _, i := range []int{0, 1, 3} {
+		if got := peers[i].receive(t); got != -1 {
+			t.Fatalf("h%d got a frame of a port in no VLAN (tag %d)", i+1, got)
+		}
+	}
+	peers[2].drain(t)
+	peers[0].send(t, 0)
+	peers[3].send(t, 0)
+	if got := peers[2].receive(t); got != -1 {
+		t.Fatalf("the port in no VLAN got a frame (tag %d)", got)
+	}
 }
 
 // packetSocket sends and receives raw frames on one interface.

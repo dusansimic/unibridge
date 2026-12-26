@@ -38,6 +38,11 @@ func enables(ports ...int32) []*modelv1.Change {
 	return out
 }
 
+func port1(pc *modelv1.PortConfig) []*modelv1.PortConfig {
+	pc.Index = 1
+	return []*modelv1.PortConfig{pc}
+}
+
 func TestDefaultConfig(t *testing.T) {
 	c := DefaultConfig()
 	if !c.Enabled || c.MaxPorts != 2 || len(c.AutoApprove) != 0 {
@@ -62,16 +67,17 @@ func TestEvaluate(t *testing.T) {
 		{name: "nil plans", cfg: def, in: Input{Switch: nil, System: nil, MgmtVLAN: 1}},
 		{name: "small change auto-applies", cfg: def, in: Input{Switch: sw(enables(1, 2)...), MgmtVLAN: 1}},
 		{name: "first push", cfg: def, in: Input{FirstPush: true}, want: []Rule{FirstPush}},
-		{name: "first push holds even a small plan", cfg: def, in: Input{FirstPush: true, Switch: sw(enables(1)...)}, want: []Rule{FirstPush}},
-		{name: "wide change over max", cfg: def, in: Input{Switch: sw(enables(1, 2, 3)...)}, want: []Rule{WideChange}},
-		{name: "wide change at max is fine", cfg: with(func(c *Config) { c.MaxPorts = 3 }), in: Input{Switch: sw(enables(1, 2, 3)...)}},
+		{name: "first push holds even a small plan", cfg: def, in: Input{MgmtVLAN: 1, FirstPush: true, Switch: sw(enables(1)...)}, want: []Rule{FirstPush}},
+		{name: "wide change over max", cfg: def, in: Input{MgmtVLAN: 1, Switch: sw(enables(1, 2, 3)...)}, want: []Rule{WideChange}},
+		{name: "wide change at max is fine", cfg: with(func(c *Config) { c.MaxPorts = 3 }), in: Input{MgmtVLAN: 1, Switch: sw(enables(1, 2, 3)...)}},
 		{name: "same port many fields is one port", cfg: def, in: Input{MgmtVLAN: 1, Switch: sw(
 			ch(kEnable, 1, 0, "enabled", "disabled"), ch(kName, 1, 0, "a", "b"), ch(kPVID, 1, 0, "5", "6"),
 			ch(kEnable, 2, 0, "enabled", "disabled"))}},
-		{name: "max ports zero holds any port change", cfg: with(func(c *Config) { c.MaxPorts = 0 }), in: Input{Switch: sw(enables(1)...)}, want: []Rule{WideChange}},
+		{name: "max ports zero holds any port change", cfg: with(func(c *Config) { c.MaxPorts = 0 }), in: Input{MgmtVLAN: 1, Switch: sw(enables(1)...)}, want: []Rule{WideChange}},
 		{name: "max ports zero ignores system changes", cfg: with(func(c *Config) { c.MaxPorts = 0 }), in: Input{System: sys(ch(kOther, 0, 0, "a", "b"))}},
 		{name: "system changes do not count as ports", cfg: def, in: Input{
-			Switch: sw(enables(1, 2)...), System: sys(ch(kOther, 0, 0, "a", "b"), ch(kOther, 0, 0, "c", "d")),
+			MgmtVLAN: 1,
+			Switch:   sw(enables(1, 2)...), System: sys(ch(kOther, 0, 0, "a", "b"), ch(kOther, 0, 0, "c", "d")),
 		}},
 		{name: "mirror counts destination and sources", cfg: def, in: Input{
 			Switch: sw(ch(kMirror, 4, 0, "off", "dst=4 src=1,2")),
@@ -80,7 +86,8 @@ func TestEvaluate(t *testing.T) {
 			Switch: sw(ch(kLAG, 2, 0, "none", "ports=2,3,4")),
 		}, want: []Rule{WideChange}},
 		{name: "ports across switch changes are distinct", cfg: def, in: Input{
-			Switch: sw(append(enables(1, 2), ch(kLAG, 2, 0, "none", "ports=2,3"))...),
+			MgmtVLAN: 1,
+			Switch:   sw(append(enables(1, 2), ch(kLAG, 2, 0, "none", "ports=2,3"))...),
 		}, want: []Rule{WideChange}},
 		{name: "VLAN create alone is quiet", cfg: def, in: Input{Switch: sw(ch(kCreate, 0, 10, "", "10")), MgmtVLAN: 1}},
 
@@ -91,16 +98,31 @@ func TestEvaluate(t *testing.T) {
 		{name: "mgmt membership leaves", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:10", "U:1"))}, want: []Rule{MgmtPath}},
 		{name: "mgmt membership tagged to untagged", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:10", "U:10"))}, want: []Rule{MgmtPath}},
 		{name: "mgmt membership via tag all", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1", "U:1 T:*"))}, want: []Rule{MgmtPath}},
+		{name: "mgmt membership to no VLAN", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:10", "none"))}, want: []Rule{MgmtPath}},
+		{name: "mgmt membership from tag all to no VLAN", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:*", "none"))}, want: []Rule{MgmtPath}},
+		{name: "no VLAN with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kMember, 1, 0, "U:20", "none"))}, want: []Rule{MgmtPath}},
+		{name: "no VLAN on a port without mgmt", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:20", "none"))}},
 		{name: "membership change that keeps mgmt", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 0, "U:1 T:10", "U:1 T:10,20"))}},
 		{name: "membership change by vlan field", cfg: def, in: Input{MgmtVLAN: 10, Switch: sw(ch(kMember, 1, 10, "", ""))}, want: []Rule{MgmtPath}},
 		{name: "membership with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kMember, 1, 0, "U:1", "U:2"))}, want: []Rule{MgmtPath}},
 		{name: "pvid with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kPVID, 1, 0, "1", "2"))}, want: []Rule{MgmtPath}},
-		{name: "other port change with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(enables(1)...)}},
+		{name: "disable with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(enables(1)...)}, want: []Rule{MgmtPath}},
+		{name: "enable with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kEnable, 1, 0, "disabled", "enabled"))}},
+		{name: "disable an untagged port of mgmt", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{Untagged: []int32{10}}), Switch: sw(enables(1)...)}, want: []Rule{MgmtPath}},
+		{name: "disable a tagged port of mgmt", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{Untagged: []int32{1}, Tagged: []int32{10}}), Switch: sw(enables(1)...)}, want: []Rule{MgmtPath}},
+		{name: "disable a port with mgmt as PVID only", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{Pvid: ptr(int32(10)), Tagged: []int32{20}}), Switch: sw(enables(1)...)}, want: []Rule{MgmtPath}},
+		{name: "disable a port with all VLANs", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{TagAll: true, Untagged: []int32{1}}), Switch: sw(enables(1)...)}, want: []Rule{MgmtPath}},
+		{name: "disable a port with unknown VLANs", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{}), Switch: sw(enables(1)...)}, want: []Rule{MgmtPath}},
+		{name: "disable a port that is not listed", cfg: def, in: Input{MgmtVLAN: 10, Ports: []*modelv1.PortConfig{{Index: 2, Untagged: []int32{5}}}, Switch: sw(enables(1)...)}, want: []Rule{MgmtPath}},
+		{name: "disable a port in no VLAN", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{NoVlan: true}), Switch: sw(enables(1)...)}},
+		{name: "disable a port without mgmt", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{Untagged: []int32{20}, Pvid: ptr(int32(20))}), Switch: sw(enables(1)...)}},
 		{name: "system mgmt vlan change", cfg: def, in: Input{System: sys(ch(kMgmt, 0, 20, "1", "20"))}, want: []Rule{MgmtPath}},
 		{name: "system mgmt vlan change with mgmt unknown", cfg: def, in: Input{MgmtVLAN: 0, System: sys(ch(kMgmt, 0, 20, "", "20"))}, want: []Rule{MgmtPath}},
 		{name: "system other change", cfg: def, in: Input{MgmtVLAN: 1, System: sys(ch(kOther, 0, 0, "UTC", "CET"))}},
 
-		{name: "vlan removal in use", cfg: def, in: Input{Switch: sw(ch(kDelete, 0, 20, "20", "", "vlan-in-use"))}, want: []Rule{VLANRemoval}},
+		{name: "vlan removal in use", cfg: def, in: Input{MgmtVLAN: 1, Switch: sw(ch(kDelete, 0, 20, "20", "", "vlan-in-use"))}, want: []Rule{VLANRemoval}},
+		{name: "removal of the mgmt vlan", cfg: def, in: Input{MgmtVLAN: 20, Switch: sw(ch(kDelete, 0, 20, "20", ""))}, want: []Rule{MgmtPath}},
+		{name: "vlan removal in use with mgmt unknown", cfg: def, in: Input{Switch: sw(ch(kDelete, 0, 20, "20", "", "vlan-in-use"))}, want: []Rule{MgmtPath, VLANRemoval}},
 		{name: "vlan removal unused", cfg: def, in: Input{Switch: sw(ch(kDelete, 0, 20, "20", ""))}},
 		{name: "vlan removal with other tag", cfg: def, in: Input{Switch: sw(ch(kDelete, 0, 20, "20", "", "protected-port"))}},
 		{name: "in-use tag on a non-delete is ignored", cfg: def, in: Input{Switch: sw(ch(kCreate, 0, 20, "", "20", "vlan-in-use"))}},
@@ -142,6 +164,9 @@ func TestEvaluate(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.in.Ports == nil {
+				tc.in.Ports = []*modelv1.PortConfig{{Index: 1, Untagged: []int32{5}}, {Index: 2, Untagged: []int32{5}}, {Index: 3, Untagged: []int32{5}}}
+			}
 			got := Evaluate(tc.cfg, tc.in)
 			if !slices.Equal(got.Reasons, tc.want) {
 				t.Fatalf("reasons = %v, want %v", got.Reasons, tc.want)
@@ -169,6 +194,13 @@ func TestEvaluateOnDiffOutput(t *testing.T) {
 		}
 		d := Evaluate(DefaultConfig(), Input{Switch: &modelv1.SwitchPlan{Changes: diff.Switch(cur, des)}, MgmtVLAN: 10})
 		if !d.Hold || !slices.Equal(d.Reasons, []Rule{MgmtPath}) {
+			t.Fatalf("decision = %+v", d)
+		}
+	})
+	t.Run("blocking all VLANs on a port of the management VLAN", func(t *testing.T) {
+		des := &modelv1.SwitchConfig{Ports: []*modelv1.PortConfig{{Index: 2, NoVlan: true}}}
+		d := Evaluate(DefaultConfig(), Input{Switch: &modelv1.SwitchPlan{Changes: diff.Switch(cur, des)}, MgmtVLAN: 10})
+		if !slices.Equal(d.Reasons, []Rule{MgmtPath}) {
 			t.Fatalf("decision = %+v", d)
 		}
 	})

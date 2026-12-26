@@ -316,7 +316,7 @@ func TestDescribeInfoCollect(t *testing.T) {
 		t.Fatal(err)
 	}
 	if sw.PortCount != 3 || sw.Ports[1].Name != "p2" || !slices.Equal(sw.Ports[1].SpeedCapsMbps, ids{100, 1000}) ||
-		sw.Caps.ByteCounters || sw.Caps.PortSpeed || !sw.Caps.PortEnable || sw.Caps.VlanMax != 4094 {
+		sw.Caps.ByteCounters || sw.Caps.PortSpeed || !sw.Caps.PortEnable || !sw.Caps.PortNoVlan || sw.Caps.VlanMax != 4094 {
 		t.Fatalf("switch info: %v", sw)
 	}
 
@@ -327,7 +327,9 @@ func TestDescribeInfoCollect(t *testing.T) {
 	up := enabled(port(1, 1, ids{1}, nil), true)
 	forced := enabled(port(2, 10, ids{10}, ids{20, 30}), true)
 	forced.SpeedMbps, forced.FullDuplex = proto.Int32(100), proto.Bool(true)
-	want := desired(ids{1, 10, 20, 30}, up, forced, enabled(port(3, 0, nil, nil), true))
+	none := enabled(port(3, 0, nil, nil), true)
+	none.NoVlan = true
+	want := desired(ids{1, 10, 20, 30}, up, forced, none)
 	if !proto.Equal(snap.Config, want) {
 		t.Fatalf("config:\n %v\nwant\n %v", snap.Config, want)
 	}
@@ -426,6 +428,20 @@ func TestPVID(t *testing.T) {
 			port(2, 0, ids{1}, nil),
 			[]string{"del p2 10"},
 			map[int32]vlanFlags{1: plain},
+		},
+		{
+			"no VLAN",
+			map[int32]vlanFlags{1: access, 10: tagged, 20: tagged},
+			&modelv1.PortConfig{Index: 2, NoVlan: true},
+			[]string{"del p2 1", "del p2 10", "del p2 20"},
+			map[int32]vlanFlags{},
+		},
+		{
+			"from no VLAN",
+			map[int32]vlanFlags{},
+			port(2, 1, ids{1}, nil),
+			[]string{"set p2 1 pvid untagged"},
+			map[int32]vlanFlags{1: access},
 		},
 		{
 			"move only the PVID",
@@ -547,12 +563,15 @@ func TestVLANTable(t *testing.T) {
 func TestPlanErrors(t *testing.T) {
 	f := newFake()
 	tg := newTarget(t, f)
+	both := port(2, 0, ids{1}, nil)
+	both.NoVlan = true
 	for name, des := range map[string]*modelv1.SwitchConfig{
 		"VLAN id in the table":    desired(ids{4095}),
 		"VLAN id on a port":       desired(nil, port(2, 0, ids{5000}, nil)),
 		"tagged and untagged":     desired(nil, port(2, 0, ids{10}, ids{10})),
 		"PVID not in membership":  desired(nil, port(2, 10, ids{1}, nil)),
 		"PVID removed":            desired(nil, port(2, 1, ids{10}, nil)),
+		"no VLAN and VLANs":       desired(nil, both),
 		"PVID without membership": desired(nil, port(2, 10, nil, nil)),
 	} {
 		_, err := tg.PlanPorts(t.Context(), 1, des)
@@ -884,7 +903,7 @@ func TestRestoreOnlyWhatUniFiWants(t *testing.T) {
 	f.boot = "boot-4"
 	tg = restart()
 
-	// UniFi blocks all VLANs of port 2, or sends no enable: the port keeps what it has, and the file too.
+	// UniFi does not manage the VLANs of port 2 (a refused LAG), or sends no enable: the port keeps what it has, and the file too.
 	apply(t, tg, plan(t, tg, desired(ids{10}, enabled(port(2, 10, ids{10}, nil), false))))
 	if p := plan(t, tg, desired(ids{10}, port(2, 0, nil, nil))); len(p.Changes) != 0 {
 		t.Fatalf("changes %v", p.Changes)
@@ -897,7 +916,13 @@ func TestRestoreOnlyWhatUniFiWants(t *testing.T) {
 	plan(t, tg, desired(ids{10}, enabled(port(2, 10, nil, ids{10}), true)))
 	f.reset()
 	f.boot = "boot-6"
-	restart("down p2", "set p2 10 pvid untagged", "del p2 1")
+	tg = restart("down p2", "set p2 10 pvid untagged", "del p2 1")
+
+	// UniFi blocks all VLANs of port 2: the VLANs of the boot config must not come back.
+	apply(t, tg, plan(t, tg, desired(ids{10}, &modelv1.PortConfig{Index: 2, NoVlan: true})))
+	f.reset()
+	f.boot = "boot-7"
+	restart("down p2", "del p2 1")
 }
 
 // A write that the kernel loses is not ok, also when only the flag "untagged" is wrong.

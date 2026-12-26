@@ -211,6 +211,7 @@ func TestAllowAllDefaultsAndPVIDKey(t *testing.T) {
 
 func TestMatrixAllExcludeAndInvalidMode(t *testing.T) {
 	uc := ctx8()
+	uc.Caps.PortNoVlan = true
 	p := parse(t, uc,
 		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged",
 		"switch.vlan.2.id=20", "switch.vlan.2.mode=tagged",
@@ -218,12 +219,133 @@ func TestMatrixAllExcludeAndInvalidMode(t *testing.T) {
 		"switch.vlan.1.port.3.mode=sideways", "switch.vlan.2.port.3.mode=tagged",
 		"switch.vlan.9.port.4.mode=tagged")
 	pc := portOf(t, p.Switch, 2)
-	if pc.GetTagAll() || len(pc.GetUntagged()) != 0 || len(pc.GetTagged()) != 0 || pc.Pvid != nil {
+	if !pc.GetNoVlan() || !membershipUnset(pc) {
 		t.Fatalf("all-exclude port must carry nothing: %+v", pc)
+	}
+	// A VLAN line that is refused is not "Allow All".
+	if pc := portOf(t, p.Switch, 4); pc.GetNoVlan() || !membershipUnset(pc) {
+		t.Fatalf("a port with only a refused VLAN line must keep its VLANs: %+v", pc)
 	}
 	want := []string{"switch.vlan.1.port.3.mode", "switch.vlan.9.port.4.mode"}
 	if !slices.Equal(rejectedKeys(p), want) {
 		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
+	}
+}
+
+// membershipUnset reports whether pc names no VLAN.
+func membershipUnset(pc *modelv1.PortConfig) bool {
+	return !pc.GetTagAll() && len(pc.GetUntagged()) == 0 && len(pc.GetTagged()) == 0 && pc.Pvid == nil
+}
+
+// UniFi sends this for a port with native network "none" that allows one network, after that network is deleted.
+func TestAllVLANsBlocked(t *testing.T) {
+	lines := []string{
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.vlan.2.id=20", "switch.vlan.2.mode=tagged",
+		"switch.port.3.pvid=1", "switch.vlan.1.port.3.mode=exclude", "switch.vlan.2.port.3.mode=exclude",
+	}
+	uc := ctx8()
+	p := parse(t, uc, lines...)
+	if pc := portOf(t, p.Switch, 3); pc.GetNoVlan() || !membershipUnset(pc) {
+		t.Fatalf("without the capability, the port must stay as it is: %+v", pc)
+	}
+	if !slices.Equal(rejectedKeys(p), []string{"switch.port.3.vlan"}) {
+		t.Fatalf("a driver that does not know no_vlan needs a commit error: %v", p.Rejected)
+	}
+	// The port keeps blocked VLANs, so the push must not open it when it is disabled. It can still disable it.
+	if pc := portOf(t, p.Switch, 3); pc.Enabled != nil {
+		t.Fatalf("the push must not enable the port: %+v", pc)
+	}
+	if pc := portOf(t, parse(t, uc, append(lines, "switch.port.3.status=disabled")...).Switch, 3); pc.Enabled == nil || pc.GetEnabled() {
+		t.Fatalf("the push must disable the port: %+v", pc)
+	}
+
+	uc.Caps.PortNoVlan = true
+	p = parse(t, uc, lines...)
+	if pc := portOf(t, p.Switch, 3); !pc.GetNoVlan() || !membershipUnset(pc) {
+		t.Fatalf("the port must be in no VLAN: %+v", pc)
+	}
+	if len(p.Rejected) != 0 {
+		t.Fatalf("rejected = %v", p.Rejected)
+	}
+
+	uc.PortMap.Protected = []int32{3}
+	p = parse(t, uc, lines...)
+	if !slices.Equal(rejectedKeys(p), []string{"switch.port.3"}) {
+		t.Fatalf("a protected port that blocks all VLANs must be reported: %v", p.Rejected)
+	}
+}
+
+// UniFi sends a port that blocks everything as a disabled port without VLAN lines. That is not "Allow All".
+func TestDisabledPortGetsNoVLANs(t *testing.T) {
+	lines := []string{"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.vlan.2.id=20", "switch.port.3.status=disabled"}
+	uc := ctx8()
+	uc.Caps.PortEnable = false
+	p := parse(t, uc, lines...)
+	if pc := portOf(t, p.Switch, 3); !membershipUnset(pc) {
+		t.Fatalf("a port that cannot be disabled must not get all VLANs: %+v", pc)
+	}
+	enable := ctx8()
+	if pc := portOf(t, parse(t, enable, lines...).Switch, 3); pc.GetEnabled() || pc.GetNoVlan() || !membershipUnset(pc) {
+		t.Fatalf("without the capability, the port must keep its VLANs: %+v", pc)
+	}
+	enable.Caps.PortNoVlan = true
+	if pc := portOf(t, parse(t, enable, lines...).Switch, 3); pc.GetEnabled() || !pc.GetNoVlan() || !membershipUnset(pc) {
+		t.Fatalf("the port must be in no VLAN: %+v", pc)
+	}
+	if pc := portOf(t, parse(t, enable, append(lines, "switch.vlan.2.port.3.mode=untagged")...).Switch, 3); pc.GetNoVlan() || !slices.Equal(pc.GetUntagged(), []int32{20}) {
+		t.Fatalf("VLAN lines win: %+v", pc)
+	}
+	if !slices.Equal(rejectedKeys(p), []string{"switch.port.3.status"}) {
+		t.Fatalf("rejected = %v", p.Rejected)
+	}
+}
+
+// Without its aggregate, a port must not get VLANs from the push: no lines are not "Allow All", and lines are about the
+// aggregate.
+func TestRefusedLAGKeepsVLANs(t *testing.T) {
+	base := []string{
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.vlan.2.id=20", "switch.vlan.2.mode=tagged",
+		"switch.port.3.opmode=aggregate",
+	}
+	pair := append(slices.Clone(base), "switch.port.3.lag=1", "switch.port.4.opmode=aggregate", "switch.port.4.lag=1")
+	blocked := []string{
+		"switch.vlan.1.port.3.mode=exclude", "switch.vlan.2.port.3.mode=untagged",
+		"switch.vlan.1.port.4.mode=exclude", "switch.vlan.2.port.4.mode=untagged",
+	}
+	noLAG := func(uc *UnitContext) { uc.Caps.LagStatic = false }
+	protected := func(uc *UnitContext) { uc.PortMap.Protected = []int32{4} }
+	for _, tc := range []struct {
+		name   string
+		change func(*UnitContext)
+		lines  []string
+		ports  []int32
+		want   []string
+	}{
+		{"no support", noLAG, pair, []int32{3, 4}, []string{"switch.port.3.opmode", "switch.port.4.opmode"}},
+		{"no support, with VLAN lines", noLAG, append(slices.Clone(pair), blocked...), []int32{3, 4}, []string{"switch.port.3.opmode", "switch.port.4.opmode"}},
+		{"one port", nil, append(slices.Clone(base), "switch.port.3.lag=1"), []int32{3}, []string{"switch.port.3.lag"}},
+		{"no aggregate id", nil, base, []int32{3}, []string{"switch.port.3.lag"}},
+		{"protected member", protected, pair, []int32{3}, []string{"switch.port.3.lag", "switch.port.4"}},
+		{"protected member, with VLAN lines", protected, append(slices.Clone(pair), blocked...), []int32{3}, []string{"switch.port.3.lag", "switch.port.4"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uc := ctx8()
+			if tc.change != nil {
+				tc.change(&uc)
+			}
+			p := parse(t, uc, tc.lines...)
+			if len(p.Switch.GetLags()) != 0 {
+				t.Fatalf("lags = %v", p.Switch.GetLags())
+			}
+			for _, n := range tc.ports {
+				if pc := portOf(t, p.Switch, n); pc.GetNoVlan() || !membershipUnset(pc) {
+					t.Errorf("port %d must keep its VLANs: %+v", n, pc)
+				}
+			}
+			if !slices.Equal(rejectedKeys(p), tc.want) {
+				t.Errorf("rejected = %v, want %v", p.Rejected, tc.want)
+			}
+		})
 	}
 }
 
@@ -284,8 +406,28 @@ func TestNoVLANSupport(t *testing.T) {
 	if pc.GetTagAll() || len(pc.GetUntagged()) != 0 || len(pc.GetTagged()) != 0 || pc.Pvid != nil {
 		t.Fatalf("membership must stay unset: %+v", pc)
 	}
-	if !slices.Equal(rejectedKeys(p), []string{"switch.vlan.2.id"}) {
+	// UniFi does not allow VLAN 1 on port 3, and the device cannot remove it.
+	if !slices.Equal(rejectedKeys(p), []string{"switch.port.3.vlan", "switch.vlan.2.id"}) {
 		t.Fatalf("rejected = %v", rejectedKeys(p))
+	}
+}
+
+func TestAllVLANsBlockedWithoutVLANSupport(t *testing.T) {
+	uc := ctx8()
+	uc.Caps = &modelv1.Capabilities{PortEnable: true}
+	p := parse(t, uc,
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged",
+		"switch.vlan.1.port.3.mode=exclude", "switch.vlan.1.port.4.mode=untagged",
+		// A line of a VLAN that is not in use does not allow anything.
+		"switch.vlan.2.id=20", "switch.vlan.2.status=disabled",
+		"switch.vlan.1.port.5.mode=exclude", "switch.vlan.2.port.5.mode=tagged",
+		"switch.vlan.2.port.6.mode=tagged",
+		"switch.vlan.1.port.7.mode=untagged", "switch.vlan.2.port.7.mode=exclude")
+	if !slices.Equal(rejectedKeys(p), []string{"switch.port.3.vlan", "switch.port.5.vlan", "switch.port.6.vlan"}) {
+		t.Fatalf("rejected = %v", p.Rejected)
+	}
+	if a, b := portOf(t, p.Switch, 3), portOf(t, p.Switch, 4); a.Enabled != nil || !b.GetEnabled() {
+		t.Fatalf("only a port without blocked VLANs can be enabled: %v, %v", a, b)
 	}
 }
 
@@ -535,8 +677,8 @@ func TestFilterProtected(t *testing.T) {
 	for _, e := range errs {
 		keys = append(keys, e.Key)
 	}
-	// Port 7 is rejected through its LAG; port 8 through disable and the mirror.
-	if !slices.Equal(keys, []string{"switch.port.7", "switch.port.8"}) {
+	// Port 7 is rejected through its LAG, also for port 4; port 8 through disable and the mirror.
+	if !slices.Equal(keys, []string{"switch.port.4.lag", "switch.port.7", "switch.port.8"}) {
 		t.Fatalf("errs = %v", errs)
 	}
 
@@ -576,8 +718,9 @@ func TestFilterProtectedTouchedConditions(t *testing.T) {
 		"empty":        {},
 		"name only":    {Name: "x"},
 		"lag member":   {},
+		"no VLAN":      {NoVlan: true},
 	}
-	want := map[string]bool{"disabled": true, "forced speed": true, "duplex": true, "tagged list": true, "explicit": true, "two untagged": true}
+	want := map[string]bool{"disabled": true, "forced speed": true, "duplex": true, "tagged list": true, "explicit": true, "two untagged": true, "no VLAN": true}
 	for name, pc := range cases {
 		if got := portTouched(pc); got != want[name] {
 			t.Errorf("%s: touched = %v, want %v", name, got, want[name])

@@ -9,7 +9,8 @@ import {
   UnitHealth,
   UnitSchema,
 } from "@/gen/unibridge/admin/v1/admin_pb";
-import { ChangeKind } from "@/gen/unibridge/model/v1/model_pb";
+import { portDescription } from "@/components/port-strip";
+import { ChangeKind, PortConfigSchema } from "@/gen/unibridge/model/v1/model_pb";
 import { mapPlan, mapUnit } from "@/lib/map";
 
 const at = new Date("2026-03-01T10:00:00Z");
@@ -103,6 +104,15 @@ describe("mapUnit", () => {
     expect(v.capabilities["vlan_8021q"]).toBe(true);
     expect(v.capabilities["vlan_max"]).toBe(32);
     expect(v.capabilities["byte_counters"]).toBe(false);
+  });
+
+  it("shows no PVID for a port in no VLAN", () => {
+    const msg = unitMsg();
+    msg.snapshot!.config!.ports[1] = create(PortConfigSchema, { index: 2, noVlan: true });
+    const none = mapUnit(msg);
+    expect(none.membership[1]).toEqual({ index: 2, pvid: 0, untagged: [], tagged: [] });
+    expect(none.ports[1]?.pvid).toBe(0);
+    expect(portDescription(none.ports[1]!)).toContain("PVID none");
   });
 
   it("copes with a unit that has no snapshot yet", () => {

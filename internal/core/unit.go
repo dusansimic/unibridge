@@ -350,6 +350,27 @@ func (u *unitRT) resetForNewMAC(ctx context.Context, mac string) (old string, er
 	return row.MAC, nil
 }
 
+// loadCaps reads the capabilities again. A driver server can be replaced while unibridge runs, and an older one
+// ignores the fields that it does not know: with the old capabilities, unibridge would not see that.
+func (u *unitRT) loadCaps(ctx context.Context) error {
+	if u.sw == nil {
+		return nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, u.e.tun.collectTimeout)
+	defer cancel()
+	info, err := u.sw.SwitchInfo(rctx, u.index)
+	if err != nil {
+		return fmt.Errorf("switch info: %w", u.t.maskErr(err))
+	}
+	uc := *u.uc.Load()
+	uc.Caps = info.GetCaps()
+	u.uc.Store(&uc)
+	u.mu.Lock()
+	u.info = info
+	u.mu.Unlock()
+	return nil
+}
+
 // loadMgmtVLAN reads the management VLAN from the device into the unit context. After an
 // error, or when the driver cannot report it, the VLAN is 0 (unknown), never a guess.
 func (u *unitRT) loadMgmtVLAN(ctx context.Context, sys driver.SystemFacet) error {

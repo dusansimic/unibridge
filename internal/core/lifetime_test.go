@@ -129,19 +129,19 @@ func TestBackToAppliedDuringApply(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
-		off  []int                      // the ports that the newer push switches off
+		off  []int                      // the ports that the newer push switches off. Port 5 is not in the management VLAN
 		more func(p *pushUnit) []string // more pushes before the controller goes back: version, content
 		// after: go back only after the apply, when the newest content is held
 		after, restart bool
 		same           bool // all pushes have the version of the applied push
 	}{
-		{name: "automatic apply with the applied version", off: []int{4}, same: true},
+		{name: "automatic apply with the applied version", off: []int{5}, same: true},
 		{name: "approved apply with the applied version", off: []int{4, 5, 6}, same: true},
 		{
 			name: "back after the apply, all with the applied version", off: []int{4, 5, 6}, after: true, same: true,
 			more: func(p *pushUnit) []string { return []string{"v1", demoWith(p.t, "", 2, 3, 8)} },
 		},
-		{name: "automatic apply", off: []int{4}},
+		{name: "automatic apply", off: []int{5}},
 		{name: "approved apply", off: []int{4, 5, 6}},
 		{name: "other content with the same version in between", off: []int{4, 5, 6}, more: func(p *pushUnit) []string { return []string{"v2", demoWith(p.t, "", 2, 3, 4)} }},
 		{name: "a newer version in between", off: []int{4, 5, 6}, more: func(p *pushUnit) []string { return []string{"v3", demoWith(p.t, "", 2, 3, 4)} }},
@@ -184,7 +184,7 @@ func TestBackToAppliedDuringApply(t *testing.T) {
 				p.approvePlan(p.heldPlan().ID)
 			}
 			p.sw = real
-			if p.portEnabled(4) {
+			if p.portEnabled(5) {
 				t.Fatal("the newer push did not reach the device")
 			}
 			if tc.after {
@@ -202,7 +202,7 @@ func TestBackToAppliedDuringApply(t *testing.T) {
 			if len(tc.off) > 2 { // more ports than the gate allows
 				p.wantPending("v1", applied, reported)
 				plan := p.heldPlan()
-				if p.portEnabled(4) || !slices.Contains(plan.GateReasons, "wide-change") {
+				if p.portEnabled(5) || !slices.Contains(plan.GateReasons, "wide-change") {
 					t.Fatalf("the gate must hold the way back: %+v", plan)
 				}
 				p.approvePlan(plan.ID)
@@ -234,7 +234,7 @@ func TestBackToAppliedDuringApplyThenRestart(t *testing.T) {
 func TestForgetDuringApply(t *testing.T) {
 	p := newPushUnit(t)
 	p.firstPushDone()
-	p.push("v2", demoWith(t, "", 4))
+	p.push("v2", demoWith(t, "", 5))
 	p.sw = &hookSwitch{SwitchFacet: p.sw, apply: func() { p.answer(map[string]any{"_type": "setdefault"}) }}
 	p.reconcileWoken()
 	p.unitRT.t.wg.Wait() // onForgotten
@@ -256,7 +256,7 @@ func TestResultIsSavedBeforeTheMark(t *testing.T) {
 	}{
 		{name: "status of an approved plan", off: []int{4, 5, 6}, fail: func(f *failStore, err error) { f.status = err }, want: store.PlanApplied},
 		{name: "commit errors of an approved plan", off: []int{4, 5, 6}, fail: func(f *failStore, err error) { f.errs = err }, want: store.PlanApplied},
-		{name: "automatic plan", off: []int{4}, fail: func(f *failStore, err error) { f.create = err }, want: store.PlanAutoApplied},
+		{name: "automatic plan", off: []int{5}, fail: func(f *failStore, err error) { f.create = err }, want: store.PlanAutoApplied},
 	} {
 		for _, end := range []string{"retry", "shutdown", "forget"} {
 			t.Run(tc.name+", then "+end, func(t *testing.T) {
@@ -300,7 +300,7 @@ func TestResultIsSavedBeforeTheMark(t *testing.T) {
 				if err != nil || len(plans) != 2 || plans[0].Status != tc.want || plans[0].Result == nil {
 					t.Fatalf("the plan has not its real result: %+v %v", plans, err)
 				}
-				if p.portEnabled(4) {
+				if p.portEnabled(5) {
 					t.Fatal("the push is not on the device")
 				}
 			})
@@ -313,7 +313,7 @@ func TestSupersedeFailsBeforeTheMark(t *testing.T) {
 	t.Parallel()
 	for name, cfg := range map[string]func(t *testing.T) string{
 		"no changes":       func(t *testing.T) string { return demoWith(t, "# again\n") },
-		"small change":     func(t *testing.T) string { return demoWith(t, "", 2) },
+		"small change":     func(t *testing.T) string { return demoWith(t, "", 3) },
 		"cannot be parsed": func(*testing.T) string { return "x=" + strings.Repeat("y", 5<<20) },
 		"back to applied":  nil,
 	} {
@@ -338,7 +338,7 @@ func TestSupersedeFailsBeforeTheMark(t *testing.T) {
 			if cfg != nil {
 				p.wantPending(ver, next, "v1")
 			}
-			if !p.portEnabled(2) {
+			if !p.portEnabled(3) {
 				t.Fatal("the push is on the device")
 			}
 			st.supersede = nil
@@ -570,7 +570,7 @@ func (p *pushUnit) errorEvents() (out []string) {
 func TestAutomaticApplyDoesNotStart(t *testing.T) {
 	p := newPushUnit(t)
 	p.firstPushDone()
-	cfg := demoWith(t, "", 4)
+	cfg := demoWith(t, "", 5)
 	p.push("v2", cfg)
 	st := p.e.st
 	p.e.st = noSession{st}
@@ -580,8 +580,8 @@ func TestAutomaticApplyDoesNotStart(t *testing.T) {
 			t.Fatal("the apply must be tried again")
 		}
 	}
-	if got := p.errorEvents(); len(got) != 1 || !strings.Contains(got[0], "does not start") || !p.portEnabled(4) {
-		t.Fatalf("events %q, port 4 enabled: %v", got, p.portEnabled(4))
+	if got := p.errorEvents(); len(got) != 1 || !strings.Contains(got[0], "does not start") || !p.portEnabled(5) {
+		t.Fatalf("events %q, port 5 enabled: %v", got, p.portEnabled(5))
 	}
 	// Now the apply runs, but its result cannot be saved. That does not use the grown delay.
 	p.e.st = &failStore{Store: st, create: errDisk}
@@ -634,11 +634,11 @@ func TestFirstPushAfterForgetDuringApply(t *testing.T) {
 		t.Run(fmt.Sprintf("same push=%v", same), func(t *testing.T) {
 			p := newPushUnit(t)
 			p.firstPushDone()
-			ver, cfg := "v2", demoWith(t, "", 4)
+			ver, cfg := "v2", demoWith(t, "", 5)
 			p.push(ver, cfg)
 			next := cfg
 			if !same {
-				ver, next = "v3", demoWith(t, "", 4, 5)
+				ver, next = "v3", demoWith(t, "", 3, 5)
 			}
 			p.sw = &hookSwitch{SwitchFacet: p.sw, apply: func() {
 				p.readopt()
@@ -652,7 +652,7 @@ func TestFirstPushAfterForgetDuringApply(t *testing.T) {
 			p.reconcile(t.Context())
 			p.unitRT.t.wg.Wait()
 			p.reconcile(t.Context())
-			if !p.portEnabled(5) {
+			if !p.portEnabled(3) {
 				t.Fatal("the first push is on the device without an approval")
 			}
 			if same { // the device has it already
@@ -723,7 +723,7 @@ func TestNoWriteAfterForget(t *testing.T) {
 				p := newPushUnit(t)
 				p.firstPushDone()
 				p.gateCfg.AutoApprove = append(p.gateCfg.AutoApprove, gate.FirstPush)
-				cfg := demoWith(t, "", 4)
+				cfg := demoWith(t, "", 5)
 				p.push("v2", cfg)
 				hook(p, func() {
 					p.readopt()
@@ -734,7 +734,7 @@ func TestNoWriteAfterForget(t *testing.T) {
 				p.woken()
 				p.reconcile(t.Context())
 				p.unitRT.t.wg.Wait() // onForgotten
-				if !p.portEnabled(4) {
+				if !p.portEnabled(5) {
 					t.Fatal("the push of the old adoption is on the device")
 				}
 				if again {
@@ -916,7 +916,7 @@ func TestApproveEndedRequest(t *testing.T) {
 func TestLoopEndsDuringApply(t *testing.T) {
 	p := newPushUnit(t)
 	p.firstPushDone()
-	cfg := demoWith(t, "", 4)
+	cfg := demoWith(t, "", 5)
 	p.push("v2", cfg)
 	p.woken()
 	ctx, cancel := context.WithCancel(t.Context())

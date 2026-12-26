@@ -119,6 +119,9 @@ func (t *Target) validate(desired *modelv1.SwitchConfig) error {
 		if pc.Pvid != nil {
 			ids = append(ids, pc.GetPvid())
 		}
+		if pc.GetNoVlan() && len(ids) > 0 {
+			return fmt.Errorf("port %d has both no_vlan and the VLANs %v", n, ids)
+		}
 		for _, id := range ids {
 			if err := checkID(id); err != nil {
 				return fmt.Errorf("port %d: %w", n, err)
@@ -134,12 +137,13 @@ func (t *Target) validate(desired *modelv1.SwitchConfig) error {
 }
 
 // desiredPVID returns the PVID that des asks for. A port with tagged VLANs only (UniFi: native
-// network "none") must have no PVID, or untagged frames would still get into a VLAN: id is 0 then.
+// network "none") or with no VLAN must have no PVID, or untagged frames would still get into a
+// VLAN: id is 0 then.
 func desiredPVID(des *modelv1.PortConfig) (id int32, managed bool) {
 	if des.GetPvid() != 0 {
 		return des.GetPvid(), true
 	}
-	return 0, len(des.GetUntagged()) == 0 && len(des.GetTagged()) > 0
+	return 0, des.GetNoVlan() || len(des.GetUntagged()) == 0 && len(des.GetTagged()) > 0
 }
 
 // wantVLANs returns the VLANs of a port after a plan that changes what s names.
@@ -149,8 +153,8 @@ func wantVLANs(cur map[int32]vlanFlags, des *modelv1.PortConfig, s scope) (map[i
 		want = map[int32]vlanFlags{}
 	}
 	if s.membership {
-		// The diff never lists a change for an empty membership: it means "not managed".
-		if len(des.GetUntagged())+len(des.GetTagged()) == 0 {
+		// The diff never lists a change for an empty membership without no_vlan: it means "not managed".
+		if !des.GetNoVlan() && len(des.GetUntagged())+len(des.GetTagged()) == 0 {
 			return nil, errors.New("the plan has no VLAN membership for the port")
 		}
 		clear(want)

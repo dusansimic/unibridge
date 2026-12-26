@@ -194,6 +194,7 @@ const CAP_KEYS = [
   "byte_counters",
   "mgmt_vlan",
   "port_names",
+  "port_no_vlan",
 ] as const;
 
 function mapCapabilities(u: PbUnit): Record<string, boolean | number> {
@@ -214,6 +215,7 @@ function mapCapabilities(u: PbUnit): Record<string, boolean | number> {
     byte_counters: caps.byteCounters,
     mgmt_vlan: caps.mgmtVlan,
     port_names: caps.portNames,
+    port_no_vlan: caps.portNoVlan,
   };
 }
 
@@ -249,7 +251,7 @@ export function mapUnit(u: PbUnit): UnitView {
     const st = states.get(index);
     const cfg = cfgFor(cfgPorts, index);
     const name = infoByIndex.get(index)?.name || cfg?.name || "";
-    const pvid = cfg?.pvid ?? 1;
+    const pvid = cfg ? (cfg.pvid ?? 0) : 1;
     const untagged = cfg ? [...cfg.untagged] : [];
     const tagged = cfg ? [...cfg.tagged] : [];
     ports.push({

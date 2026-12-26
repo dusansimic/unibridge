@@ -17,6 +17,24 @@ import (
 // config (index 1) must be the unit number of the driver.
 func TestTPLinkESSUnitConnects(t *testing.T) {
 	sw := escptest.Start(t)
+	h := newTPLinkHarness(t, sw)
+	h.launch()
+	waitFor(t, "tplink-ess unit open", func() bool {
+		u := h.unit()
+		if u.LastError != "" {
+			t.Fatalf("the unit does not open: %s", u.LastError)
+		}
+		return u.Snapshot != nil
+	})
+	h.waitConnected()
+	if n := h.unit().SwitchInfo.GetPortCount(); n != 8 {
+		t.Fatalf("%d ports, want 8", n)
+	}
+}
+
+// newTPLinkHarness is newHarness with the driver "tplink-ess" and a fake switch.
+func newTPLinkHarness(t *testing.T, sw *escptest.Switch) *harness {
+	t.Helper()
 	sw.EnableModel(map[model.PortID]escptest.LinkSpeed{1: escptest.Link1000Full})
 	var stats [][]byte
 	for p := byte(1); p <= 8; p++ {
@@ -37,16 +55,5 @@ func TestTPLinkESSUnitConnects(t *testing.T) {
 		"timeout":        "2s",
 		"retries":        "0",
 	}
-	h.launch()
-	waitFor(t, "tplink-ess unit open", func() bool {
-		u := h.unit()
-		if u.LastError != "" {
-			t.Fatalf("the unit does not open: %s", u.LastError)
-		}
-		return u.Snapshot != nil
-	})
-	h.waitConnected()
-	if n := h.unit().SwitchInfo.GetPortCount(); n != 8 {
-		t.Fatalf("%d ports, want 8", n)
-	}
+	return h
 }

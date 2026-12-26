@@ -123,7 +123,7 @@ function PortsTable({ unit }: { unit: UnitView }) {
                   </Badge>
                 )}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{p.pvid}</TableCell>
+              <TableCell className="text-right tabular-nums">{p.pvid || dash}</TableCell>
               <TableCell className="tabular-nums">{vlanList(p.untagged)}</TableCell>
               <TableCell className="tabular-nums">{vlanList(p.tagged)}</TableCell>
               <TableCell className="text-right tabular-nums">{fmtCount(p.rxPackets)}</TableCell>

@@ -71,7 +71,8 @@ Rules:
   facet, before all other work.
 - `SwitchInfo` returns the port list and `Capabilities`. Set a capability to true only if you can read **and** write it.
   Core refuses UniFi settings that the capabilities do not cover. Hardware facts (port count, table size) do not
-  change: read them once.
+  change: read them once. Core calls `SwitchInfo` before each plan, because a driver server can be replaced by another
+  version at any time.
 - `CurrentSystem` reads the system settings from the device and never writes. The safety gate uses its `mgmt_vlan` to
   hold changes that can cut the management path. Return the VLAN that carries the management traffic now, not the
   last value that unibridge applied. Return 0 if the driver does not know it, never a guess. If the driver cannot read
@@ -149,6 +150,30 @@ a WLAN of somebody else. `CollectWireless` reports it in `wlans` with an empty `
   the radios and the capabilities, and the width against a fixed channel, but not which channels the country allows. Use
   `diff.Wireless(current, desired)` for the changes: put the passphrases of the device into `current`, but only inside the
   driver.
+
+### VLAN membership of a port
+
+The desired config of a port has one of these forms. A port must never carry a VLAN that UniFi blocks without an error.
+
+| `PortConfig` | Meaning |
+| --- | --- |
+| `untagged`, `tagged` | The port carries exactly these VLANs. |
+| `tag_all` | "Allow All": the port also carries each other VLAN of `vlans`, tagged. |
+| `no_vlan` | The port carries no VLAN and drops all frames. It has no PVID, and the other VLAN fields are empty. |
+| None of them | Not managed: the port keeps the VLANs that it has. For example, UniFi asked for a LAG that core refused. A new VLAN must not get to this port. |
+
+- Set the capability `port_no_vlan` only if the driver knows `no_vlan` and the device can really block all frames of a
+  port. Without it, core never sends `no_vlan`: the port keeps its VLANs, and the push gets a commit error (not when it
+  only disables the port). A driver that was made before `no_vlan` works in this way without a change.
+  Update a driver server together with unibridge all the same: an older `tplink-ess` driver can delete the last VLAN of a
+  port that is not managed.
+- UniFi sends the same push for a disabled port and for a port that blocks all VLANs. Such a port has `enabled: false`, and
+  also `no_vlan` with the capability.
+- Report the VLANs of each port in `CollectPorts`. The safety gate reads them when a plan disables a port: it holds the
+  plan when the port carries the management VLAN, or when its VLANs are not known.
+- When the plan removes a VLAN, look at the ports that are not managed too. If the device cannot have a port in no
+  VLAN, refuse to remove the last VLAN of a port.
+- `diff.Switch` knows these forms. The new value of a change to `no_vlan` is `none`.
 
 ### Protected ports
 

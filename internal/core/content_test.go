@@ -280,7 +280,7 @@ func TestContentChangesDuringWork(t *testing.T) {
 		},
 		{
 			name: "automatic apply",
-			old:  func(t *testing.T) string { return demoWith(t, "", 2) },
+			old:  func(t *testing.T) string { return demoWith(t, "", 3) },
 			work: func(p *pushUnit, change func()) {
 				p.sw = &hookSwitch{SwitchFacet: p.sw, apply: change}
 				p.reconcileWoken()

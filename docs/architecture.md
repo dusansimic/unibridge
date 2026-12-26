@@ -42,8 +42,9 @@ Each unit has three loops.
   After `unhealthy_after` failures the unit is unhealthy. One success makes it healthy again.
 - **inform**: a session on `inform.NewSessionWith`. It reads only cached data. It stops while the unit is unhealthy,
   so the controller shows the unit as disconnected.
-- **reconciler**: on a pending config push it parses `system_cfg`, removes protected ports, asks the driver for a plan,
-  runs the safety gate, then applies the plan or holds it. It saves every plan and its result.
+- **reconciler**: on a pending config push it reads the capabilities of the driver again, parses `system_cfg`, removes
+  protected ports, asks the driver for a plan, runs the safety gate, then applies the plan or holds it. It saves every
+  plan and its result.
 
 ### Errors from the driver while planning
 
@@ -56,13 +57,26 @@ Each unit has three loops.
   unhealthy unit becomes healthy, unibridge tries again at once. Only the first failure of a push
   makes an `error` event. The log has each failure.
 
+## VLANs of a port
+
+A port must never carry more VLANs than UniFi says. A push names the VLANs of a port with
+`switch.vlan.N.port.M.mode` lines (measured with Network 11.1.61):
+
+| Push | Result |
+| --- | --- |
+| No line for the port | "Allow All": each VLAN of the push |
+| Lines, and not all are `exclude` | The VLANs of the lines |
+| Only `exclude` lines. UniFi sends this for a port with native network "none" when the last network that it allows is deleted. | `no_vlan`: the port carries nothing. A driver without the capability `port_no_vlan` (or without `vlan_8021q`) gives a commit error, and the port keeps its VLANs. Such a push does not enable a port that is disabled. |
+| `status=disabled` and no line. UniFi sends this when a user disables the port, and also when a user sets native network "none" and blocks all tagged VLANs. | The port is disabled and gets `no_vlan`. A driver without the capability `port_no_vlan` only disables the port, and the port keeps its VLANs. When the driver cannot disable a port, there is a commit error. |
+| Port of a LAG. Without VLAN limits, it has no lines. | When the LAG is refused, there is a commit error, and the port keeps its VLANs, also when it has lines. |
+
 ## Safety gate
 
 | Rule | Hold when |
 | --- | --- |
 | `first-push` | The first `system_cfg` after adoption, after a new target, or after an edit of a port, the device or the identity |
 | `wide-change` | The plan changes more than `gate.max_ports` ports (default 2) |
-| `mgmt-path` | The plan changes PVID or membership of the management VLAN, or the management VLAN itself |
+| `mgmt-path` | The plan changes PVID or membership of the management VLAN, disables a port that carries it, deletes it, or changes the management VLAN itself |
 | `vlan-removal` | The plan deletes a VLAN that a port uses |
 | `vlan-mode` | A change has the tag `vlan-mode-change` (the device is not in 802.1Q mode; the switch resets its VLAN table). `gate.auto_approve` cannot skip this rule |
 
@@ -74,7 +88,7 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
 `CurrentSystem` when the unit starts, before each plan and after each apply:
 
 - When the read fails, unibridge does not plan the push. It tries again later (a temporary error, see above).
-- When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change.
+- When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change, each disable of a port, and each delete of a VLAN that a port uses.
 - A target without a system facet and without the `mgmt_vlan` capability (for example `tplink-ess`) has no management
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
 

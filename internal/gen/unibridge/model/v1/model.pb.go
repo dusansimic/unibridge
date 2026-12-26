@@ -460,21 +460,25 @@ func (x *UnitInfo) GetFacets() []Facet {
 }
 
 type Capabilities struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Vlan_8021Q    bool                   `protobuf:"varint,1,opt,name=vlan_8021q,json=vlan8021q,proto3" json:"vlan_8021q,omitempty"`
-	VlanMax       int32                  `protobuf:"varint,2,opt,name=vlan_max,json=vlanMax,proto3" json:"vlan_max,omitempty"`
-	VlanIdMax     int32                  `protobuf:"varint,3,opt,name=vlan_id_max,json=vlanIdMax,proto3" json:"vlan_id_max,omitempty"`
-	Pvid          bool                   `protobuf:"varint,4,opt,name=pvid,proto3" json:"pvid,omitempty"`
-	PortEnable    bool                   `protobuf:"varint,5,opt,name=port_enable,json=portEnable,proto3" json:"port_enable,omitempty"`
-	PortSpeed     bool                   `protobuf:"varint,6,opt,name=port_speed,json=portSpeed,proto3" json:"port_speed,omitempty"`
-	Mirror        bool                   `protobuf:"varint,7,opt,name=mirror,proto3" json:"mirror,omitempty"`
-	LagStatic     bool                   `protobuf:"varint,8,opt,name=lag_static,json=lagStatic,proto3" json:"lag_static,omitempty"`
-	Lacp          bool                   `protobuf:"varint,9,opt,name=lacp,proto3" json:"lacp,omitempty"`
-	IgmpGlobal    bool                   `protobuf:"varint,10,opt,name=igmp_global,json=igmpGlobal,proto3" json:"igmp_global,omitempty"`
-	Fdb           bool                   `protobuf:"varint,11,opt,name=fdb,proto3" json:"fdb,omitempty"`
-	ByteCounters  bool                   `protobuf:"varint,12,opt,name=byte_counters,json=byteCounters,proto3" json:"byte_counters,omitempty"`
-	MgmtVlan      bool                   `protobuf:"varint,13,opt,name=mgmt_vlan,json=mgmtVlan,proto3" json:"mgmt_vlan,omitempty"`
-	PortNames     bool                   `protobuf:"varint,14,opt,name=port_names,json=portNames,proto3" json:"port_names,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Vlan_8021Q   bool                   `protobuf:"varint,1,opt,name=vlan_8021q,json=vlan8021q,proto3" json:"vlan_8021q,omitempty"`
+	VlanMax      int32                  `protobuf:"varint,2,opt,name=vlan_max,json=vlanMax,proto3" json:"vlan_max,omitempty"`
+	VlanIdMax    int32                  `protobuf:"varint,3,opt,name=vlan_id_max,json=vlanIdMax,proto3" json:"vlan_id_max,omitempty"`
+	Pvid         bool                   `protobuf:"varint,4,opt,name=pvid,proto3" json:"pvid,omitempty"`
+	PortEnable   bool                   `protobuf:"varint,5,opt,name=port_enable,json=portEnable,proto3" json:"port_enable,omitempty"`
+	PortSpeed    bool                   `protobuf:"varint,6,opt,name=port_speed,json=portSpeed,proto3" json:"port_speed,omitempty"`
+	Mirror       bool                   `protobuf:"varint,7,opt,name=mirror,proto3" json:"mirror,omitempty"`
+	LagStatic    bool                   `protobuf:"varint,8,opt,name=lag_static,json=lagStatic,proto3" json:"lag_static,omitempty"`
+	Lacp         bool                   `protobuf:"varint,9,opt,name=lacp,proto3" json:"lacp,omitempty"`
+	IgmpGlobal   bool                   `protobuf:"varint,10,opt,name=igmp_global,json=igmpGlobal,proto3" json:"igmp_global,omitempty"`
+	Fdb          bool                   `protobuf:"varint,11,opt,name=fdb,proto3" json:"fdb,omitempty"`
+	ByteCounters bool                   `protobuf:"varint,12,opt,name=byte_counters,json=byteCounters,proto3" json:"byte_counters,omitempty"`
+	MgmtVlan     bool                   `protobuf:"varint,13,opt,name=mgmt_vlan,json=mgmtVlan,proto3" json:"mgmt_vlan,omitempty"`
+	PortNames    bool                   `protobuf:"varint,14,opt,name=port_names,json=portNames,proto3" json:"port_names,omitempty"`
+	// The driver knows PortConfig.no_vlan and can take a port out of every VLAN. When it is false,
+	// core never sends no_vlan and the port keeps its VLANs. Core then reports a commit error for the port,
+	// except when the push only disables the port.
+	PortNoVlan    bool `protobuf:"varint,15,opt,name=port_no_vlan,json=portNoVlan,proto3" json:"port_no_vlan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -603,6 +607,13 @@ func (x *Capabilities) GetMgmtVlan() bool {
 func (x *Capabilities) GetPortNames() bool {
 	if x != nil {
 		return x.PortNames
+	}
+	return false
+}
+
+func (x *Capabilities) GetPortNoVlan() bool {
+	if x != nil {
+		return x.PortNoVlan
 	}
 	return false
 }
@@ -1058,9 +1069,13 @@ type PortConfig struct {
 	// UniFi "Allow All": the port carries every VLAN tagged.
 	TagAll bool `protobuf:"varint,6,opt,name=tag_all,json=tagAll,proto3" json:"tag_all,omitempty"`
 	// 0 means auto-negotiation.
-	SpeedMbps     *int32 `protobuf:"varint,7,opt,name=speed_mbps,json=speedMbps,proto3,oneof" json:"speed_mbps,omitempty"`
-	FullDuplex    *bool  `protobuf:"varint,8,opt,name=full_duplex,json=fullDuplex,proto3,oneof" json:"full_duplex,omitempty"`
-	Name          string `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`
+	SpeedMbps  *int32 `protobuf:"varint,7,opt,name=speed_mbps,json=speedMbps,proto3,oneof" json:"speed_mbps,omitempty"`
+	FullDuplex *bool  `protobuf:"varint,8,opt,name=full_duplex,json=fullDuplex,proto3,oneof" json:"full_duplex,omitempty"`
+	Name       string `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`
+	// The port carries no VLAN: it drops all tagged and untagged frames, and it has no PVID. pvid,
+	// untagged, tagged and tag_all are empty then. In a desired config, a port with an empty
+	// membership and without no_vlan is not managed: it keeps the VLANs that it has.
+	NoVlan        bool `protobuf:"varint,10,opt,name=no_vlan,json=noVlan,proto3" json:"no_vlan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1156,6 +1171,13 @@ func (x *PortConfig) GetName() string {
 		return x.Name
 	}
 	return ""
+}
+
+func (x *PortConfig) GetNoVlan() bool {
+	if x != nil {
+		return x.NoVlan
+	}
+	return false
 }
 
 type WirelessCapabilities struct {
@@ -2744,7 +2766,7 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\bUnitInfo\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x10\n" +
 	"\x03mac\x18\x02 \x01(\tR\x03mac\x121\n" +
-	"\x06facets\x18\x03 \x03(\x0e2\x19.unibridge.model.v1.FacetR\x06facets\"\x9b\x03\n" +
+	"\x06facets\x18\x03 \x03(\x0e2\x19.unibridge.model.v1.FacetR\x06facets\"\xbd\x03\n" +
 	"\fCapabilities\x12\x1d\n" +
 	"\n" +
 	"vlan_8021q\x18\x01 \x01(\bR\tvlan8021q\x12\x19\n" +
@@ -2766,7 +2788,9 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\rbyte_counters\x18\f \x01(\bR\fbyteCounters\x12\x1b\n" +
 	"\tmgmt_vlan\x18\r \x01(\bR\bmgmtVlan\x12\x1d\n" +
 	"\n" +
-	"port_names\x18\x0e \x01(\bR\tportNames\"\x9e\x01\n" +
+	"port_names\x18\x0e \x01(\bR\tportNames\x12 \n" +
+	"\fport_no_vlan\x18\x0f \x01(\bR\n" +
+	"portNoVlan\"\x9e\x01\n" +
 	"\bPortInfo\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -2807,7 +2831,7 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\x03fdb\x18\x04 \x03(\v2\x1c.unibridge.model.v1.FdbEntryR\x03fdb\"*\n" +
 	"\x04Vlan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x05R\x02id\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"\xb9\x02\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xd2\x02\n" +
 	"\n" +
 	"PortConfig\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x1d\n" +
@@ -2820,7 +2844,9 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"speed_mbps\x18\a \x01(\x05H\x02R\tspeedMbps\x88\x01\x01\x12$\n" +
 	"\vfull_duplex\x18\b \x01(\bH\x03R\n" +
 	"fullDuplex\x88\x01\x01\x12\x12\n" +
-	"\x04name\x18\t \x01(\tR\x04nameB\n" +
+	"\x04name\x18\t \x01(\tR\x04name\x12\x17\n" +
+	"\ano_vlan\x18\n" +
+	" \x01(\bR\x06noVlanB\n" +
 	"\n" +
 	"\b_enabledB\a\n" +
 	"\x05_pvidB\r\n" +
