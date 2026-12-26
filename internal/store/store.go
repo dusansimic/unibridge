@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	adminv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
 
@@ -151,6 +152,30 @@ type Controller struct {
 	UpdatedBy   string
 }
 
+// SeedStatus is the state of a seed.
+type SeedStatus string
+
+// Seed statuses.
+const (
+	SeedRunning     SeedStatus = "running"
+	SeedApplied     SeedStatus = "applied"
+	SeedFailed      SeedStatus = "failed"      // at least one write is not done; some can be
+	SeedInterrupted SeedStatus = "interrupted" // unibridge stopped during the seed
+)
+
+// Seed is one copy of the port config of a device into the controller.
+type Seed struct {
+	ID         int64
+	UnitID     string
+	Status     SeedStatus
+	CreatedBy  string
+	CreatedAt  time.Time
+	FinishedAt time.Time // zero while it runs
+	Error      string
+	Writes     []*adminv1.SeedWrite
+	Changes    []*modelv1.Change // what the admin saw
+}
+
 // UnitReset changes unit state in the same transaction as a target write. Unit ids without a row are ignored.
 type UnitReset struct {
 	FirstPush []string // unit ids: clear first_push_done, so the gate holds the next push
@@ -252,6 +277,17 @@ type ControllerStore interface {
 	DeleteController(ctx context.Context, expect string, evs ...*Event) error
 }
 
+// SeedStore manages the seeds.
+type SeedStore interface {
+	CreateSeed(ctx context.Context, s Seed) (Seed, error)
+	// UpdateSeed saves the status, the end time, the error and the writes. evs are written in the same transaction and
+	// get their ID and time.
+	UpdateSeed(ctx context.Context, s Seed, evs ...*Event) error
+	// ListSeeds returns the last 100 seeds of a unit, the newest first.
+	ListSeeds(ctx context.Context, unitID string) ([]Seed, error)
+	ListRunningSeeds(ctx context.Context) ([]Seed, error)
+}
+
 // Store is the full persistence interface.
 type Store interface {
 	UserStore
@@ -262,6 +298,7 @@ type Store interface {
 	UnhandledKeyStore
 	TargetStore
 	ControllerStore
+	SeedStore
 
 	// Backup writes a consistent copy of the database to dest, which must not exist.
 	Backup(ctx context.Context, dest string) error

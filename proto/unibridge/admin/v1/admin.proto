@@ -156,6 +156,8 @@ message Unit {
   PortMap port_map = 17;
   int64 held_plan_id = 18;
   string controller_url = 19;
+  // The first push of this adoption is on the device. Before that, a seed is possible.
+  bool first_push_done = 20;
 }
 
 message UnhandledKey {
@@ -550,4 +552,135 @@ message GetControllerCertificateResponse {
   google.protobuf.Timestamp not_after = 5;
   // The certificate is valid for the CAs of the system and for this address, so a fingerprint is not necessary.
   bool trusted = 6;
+}
+
+// A VLAN of the device without a usable UniFi network.
+message SeedVlan {
+  int32 vlan = 1;
+  // Name of the network that unibridge would create.
+  string name = 2;
+  // Device ports that use the VLAN.
+  repeated int32 ports = 3;
+  // The request asked to create the network.
+  bool create = 4;
+  // Why no network can be created, for example two networks with this VLAN. Empty when it is possible.
+  string problem = 5;
+}
+
+// One field of a write. Networks show as names.
+message SeedField {
+  string name = 1;
+  // Empty: the field is not set.
+  string before = 2;
+  string after = 3;
+}
+
+enum SeedWriteStatus {
+  SEED_WRITE_STATUS_UNSPECIFIED = 0; // in a plan
+  SEED_WRITE_STATUS_DONE = 1;
+  SEED_WRITE_STATUS_FAILED = 2;
+  // unibridge sent it and got no usable answer: it can be written or not.
+  SEED_WRITE_STATUS_UNKNOWN = 3;
+  // Not sent, because an earlier write failed.
+  SEED_WRITE_STATUS_SKIPPED = 4;
+}
+
+// One write to the controller: a new network, or the override of one port. All port overrides go in one request.
+message SeedWrite {
+  // UniFi port number, 0 for a network.
+  int32 unifi_port = 1;
+  // Device port number, 0 for a network.
+  int32 port = 2;
+  // VLAN of a new network, 0 for a port.
+  int32 vlan = 3;
+  repeated SeedField fields = 4;
+  SeedWriteStatus status = 5;
+  string error = 6;
+}
+
+// A port that differs and that the seed does not write.
+message SeedSkippedPort {
+  int32 port = 1;
+  int32 unifi_port = 2;
+  repeated string reasons = 3;
+}
+
+message SeedPlan {
+  string unit_id = 1;
+  // Identifies everything in the plan. ApplySeed needs it.
+  string digest = 2;
+  string controller_url = 3;
+  string site = 4;
+  // Name of the device in UniFi.
+  string device_name = 5;
+  repeated SeedVlan missing_vlans = 6;
+  // From the UniFi config to the device config, in device port numbers.
+  repeated unibridge.model.v1.Change changes = 7;
+  repeated SeedWrite writes = 8;
+  repeated SeedSkippedPort skipped = 9;
+  // What the seed does not copy although the device has it, for example a mirror.
+  repeated string notes = 10;
+  // The safety gate holds the first push. When it does not, the switch gets the push directly after the seed.
+  bool first_push_held = 11;
+}
+
+enum SeedStatus {
+  SEED_STATUS_UNSPECIFIED = 0;
+  SEED_STATUS_RUNNING = 1;
+  SEED_STATUS_APPLIED = 2;
+  // At least one write failed. The writes tell which ones are done.
+  SEED_STATUS_FAILED = 3;
+  // unibridge stopped during the seed.
+  SEED_STATUS_INTERRUPTED = 4;
+}
+
+message Seed {
+  int64 id = 1;
+  string unit_id = 2;
+  SeedStatus status = 3;
+  repeated SeedWrite writes = 4;
+  string error = 5;
+  string created_by = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp finished_at = 8;
+}
+
+// Copies the port config of a device into its UniFi config before the first push. All methods are for admins only.
+service SeedService {
+  // Reads both sides. It writes nothing.
+  rpc PlanSeed(PlanSeedRequest) returns (PlanSeedResponse);
+  // Writes a plan to the controller, only when it is still the same as the one with this digest. The end of the request
+  // does not stop it after the first write.
+  rpc ApplySeed(ApplySeedRequest) returns (ApplySeedResponse);
+  rpc ListSeeds(ListSeedsRequest) returns (ListSeedsResponse);
+}
+
+message PlanSeedRequest {
+  string unit_id = 1;
+  // VLANs that get a new UniFi network.
+  repeated int32 create_vlans = 2;
+}
+
+message PlanSeedResponse {
+  SeedPlan plan = 1;
+}
+
+message ApplySeedRequest {
+  string unit_id = 1;
+  repeated int32 create_vlans = 2;
+  string digest = 3;
+}
+
+message ApplySeedResponse {
+  // Also when a write failed: see its status.
+  Seed seed = 1;
+}
+
+message ListSeedsRequest {
+  string unit_id = 1;
+}
+
+message ListSeedsResponse {
+  // The newest first.
+  repeated Seed seeds = 1;
 }

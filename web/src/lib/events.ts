@@ -36,6 +36,8 @@ export const KNOWN_KINDS = [
   "config.deleted",
   "controller.saved",
   "controller.deleted",
+  "seed.applied",
+  "seed.failed",
 ];
 
 export type EventTone = "success" | "danger" | "warning" | "primary" | "muted";
@@ -61,6 +63,8 @@ const KIND_TONE: Record<string, EventTone> = {
   "config.deleted": "warning",
   "controller.saved": "primary",
   "controller.deleted": "warning",
+  "seed.applied": "success",
+  "seed.failed": "danger",
 };
 
 /** Color group of an event kind. Unknown kinds are muted. */

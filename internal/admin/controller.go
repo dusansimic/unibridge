@@ -19,7 +19,7 @@ type ControllerManager interface {
 	Get(ctx context.Context) (*adminv1.ControllerConnection, error)
 	Save(ctx context.Context, api *adminv1.ControllerApi, etag, user string) (*adminv1.ControllerConnection, error)
 	Delete(ctx context.Context, etag, user string) error
-	Test(ctx context.Context, api *adminv1.ControllerApi) (unifiapi.Info, error)
+	Test(ctx context.Context, api *adminv1.ControllerApi, user string) (unifiapi.Info, error)
 	Certificate(ctx context.Context, url string) (unifiapi.Certificate, error)
 }
 
@@ -95,10 +95,11 @@ func (c *controllerService) DeleteController(ctx context.Context, req *connect.R
 }
 
 func (c *controllerService) TestController(ctx context.Context, req *connect.Request[adminv1.TestControllerRequest]) (*connect.Response[adminv1.TestControllerResponse], error) {
-	if _, err := c.admin(ctx); err != nil {
+	me, err := c.admin(ctx)
+	if err != nil {
 		return nil, err
 	}
-	info, err := c.s.controller.Test(ctx, req.Msg.GetApi())
+	info, err := c.s.controller.Test(ctx, req.Msg.GetApi(), me.User.Username)
 	if err != nil {
 		return nil, c.fail(err)
 	}

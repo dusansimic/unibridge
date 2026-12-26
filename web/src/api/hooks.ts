@@ -9,6 +9,7 @@ import {
   EventService,
   ListSessionsRequestSchema,
   PlanService,
+  SeedService,
   UnitService,
   UserService,
 } from "@/gen/unibridge/admin/v1/admin_pb";
@@ -17,6 +18,7 @@ import {
   mapController,
   mapEvent,
   mapPlan,
+  mapSeed,
   mapSession,
   mapTarget,
   mapUnhandledKey,
@@ -35,15 +37,12 @@ export function useUnits() {
   );
 }
 
+/** An empty id asks for nothing. */
 export function useUnit(id: string) {
-  return useQuery(
-    UnitService.method.getUnit,
-    { id },
-    {
-      refetchInterval: POLL_MS,
-      select: (r) => (r.unit ? mapUnit(r.unit) : undefined),
-    },
-  );
+  return useQuery(UnitService.method.getUnit, id === "" ? skipToken : { id }, {
+    refetchInterval: POLL_MS,
+    select: (r) => (r.unit ? mapUnit(r.unit) : undefined),
+  });
 }
 
 export function usePlans() {
@@ -265,4 +264,36 @@ export function useDeleteController() {
     networkMode: "always",
     onSuccess: () => qc.invalidateQueries(),
   });
+}
+
+// The plan of a seed is not a query: nothing may load it again or swap it under the user. The page
+// asks for it when it opens and when the selection changes. Only the answer to the newest request
+// counts.
+export function useSeedPlan() {
+  return useMutation(SeedService.method.planSeed, { networkMode: "always", retry: false });
+}
+
+/** Writes to the controller. Never sent a second time by itself. */
+export function useApplySeed() {
+  const qc = useQueryClient();
+  return useMutation(SeedService.method.applySeed, {
+    networkMode: "always",
+    retry: false,
+    // Also after an error: the writes can be done. Not awaited: the result shows at once.
+    onSettled: () => {
+      void qc.invalidateQueries();
+    },
+  });
+}
+
+export function useSeeds(unitId: string) {
+  return useQuery(
+    SeedService.method.listSeeds,
+    { unitId },
+    {
+      refetchInterval: POLL_MS,
+      refetchOnMount: "always",
+      select: (r) => r.seeds.map(mapSeed),
+    },
+  );
 }

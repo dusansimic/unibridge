@@ -65,7 +65,7 @@ func unitToProto(u core.UnitStatus) *adminv1.Unit {
 			Uplink: u.PortMap.Uplink, Protected: append([]int32(nil), u.PortMap.Protected...),
 			ProfilePortCount: u.PortMap.ProfilePorts,
 		},
-		HeldPlanId: u.HeldPlanID, ControllerUrl: u.ControllerURL,
+		HeldPlanId: u.HeldPlanID, ControllerUrl: u.ControllerURL, FirstPushDone: u.FirstPushDone,
 	}
 }
 

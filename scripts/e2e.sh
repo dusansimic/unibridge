@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # End-to-end test against a real dev controller. It starts the controller and unibridge with one sim unit, then
 # runs the scenarios at the end of this file: adopt, first push, VLAN changes, protected port,
-# config edit, forget, missed forget. With E2E_AP=1 the unit is a wireless access point, with other scenarios:
+# config edit, forget, missed forget, seed. With E2E_AP=1 the unit is a wireless access point, with other scenarios:
 # WLAN create, VLAN change, WPA3, open, WPA-Enterprise, delete, country, no WLAN, and no passphrase anywhere.
 # Variables:
-#   NETWORK=11.1.61|10.6|vm   controller flavour (default 11.1.61); vm needs UB_CTRL_HOST and E2E_REUSE=1
+#   NETWORK=11.1.61|10.6|unihosted|vm   controller flavour (default 11.1.61); vm needs UB_CTRL_HOST and E2E_REUSE=1.
+#                          10.6 has no API keys, so the seed runs on 10.6.109 only with unihosted
 #   E2E_AP=1               test a wireless access point unit instead of a switch unit
 #   E2E_KEEP=1             leave the controller running (and keep its data) afterwards
 #   E2E_REUSE=1            do not start the controller; use the one that already runs (it must not have the unit or VLAN 10 and 20)
@@ -81,9 +82,12 @@ YAML
   printf '%s\n' "$E2E_ADMIN_PASS" | "$work/unibridge" user create --config "$work/unibridge.yaml" --username "$E2E_ADMIN_USER" --admin
 }
 
-ub_rpc() { # ub_rpc Service/Method JSON
-  curl -fsS -m 30 -b "$ub_jar" -c "$ub_jar" -H 'Content-Type: application/json' -H 'Connect-Protocol-Version: 1' \
-    -d "$2" "$ub_base/unibridge.admin.v1.$1"
+ub_rpc() { # ub_rpc Service/Method JSON; the answer of an error goes to stderr
+  local out rc=0
+  out="$(curl --fail-with-body -sS -m 30 -b "$ub_jar" -c "$ub_jar" -H 'Content-Type: application/json' \
+    -H 'Connect-Protocol-Version: 1' -d "$2" "$ub_base/unibridge.admin.v1.$1")" || rc=$?
+  if [ "$rc" -eq 0 ]; then printf '%s\n' "$out"; else echo "$1: $out" >&2; fi
+  return "$rc"
 }
 ub_login() {
   ub_rpc AuthService/Login "$(jq -nc --arg u "$E2E_ADMIN_USER" --arg p "$E2E_ADMIN_PASS" '{username:$u,password:$p}')" \
@@ -557,6 +561,88 @@ check_secrets() {
   ub_start
 }
 
+networks() { ctl_api GET "/api/s/$CTL_SITE/rest/networkconf" | jq -c '.data | sort_by(._id)'; }
+
+# seed: a second unit has its own VLANs. unibridge copies its port config into the controller before the first push, and
+# then the held first push has no port change. VLAN 40 has no network yet, and the network of VLAN 90 is disabled. Port 1 is
+# protected, so it has the VLANs that an "Allow All" port gets. It needs an API key, which only UniFi OS has.
+seed() {
+  local config key cert body plan_body digest seed_result after before networks_before ports_before other other_before
+  step "seed: connect unibridge to the controller API"
+  key="$(CTL_PROXY="" ctl_api POST /proxy/users/api/v2/user/self/keys '{"name":"unibridge-e2e"}' | jq -er '.data.full_api_key')"
+  cert="$(ub_rpc ControllerService/GetControllerCertificate "$(jq -nc --arg u "$CTL_BASE" '{url:$u}')" | jq -er .fingerprint)"
+  body="$(jq -nc --arg u "$CTL_BASE" --arg s "$CTL_SITE" --arg f "$cert" --arg k "$key" \
+    '{api:{url:$u,site:$s,fingerprint:$f,apiKey:{value:$k}}}')"
+  ub_rpc ControllerService/SaveController "$body" > /dev/null
+  ub_rpc ControllerService/TestController "$(jq -c '.api.apiKey = {stored:true}' <<< "$body")" | jq -r '"network \(.version), site \(.siteName)"'
+
+  step "seed: add a switch with VLANs and adopt it"
+  other="$mac"
+  # UniFi sends a disabled network to a switch as an enabled one, so the seed must know it.
+  networks | jq -e 'any(.[]; .vlan == 90)' > /dev/null || ctl_cmd POST "/api/s/$CTL_SITE/rest/networkconf" \
+    '{"name":"e2e-off","purpose":"vlan-only","enabled":false,"vlan_enabled":true,"vlan":90}' > /dev/null
+  config="$(jq -nc '{vlans:[{id:10},{id:20},{id:40},{id:90}], ports:[
+    {index:1,enabled:true,pvid:1,untagged:[1],tagged:[10,20,40,90],name:"Port 1"},
+    {index:2,enabled:true,pvid:1,untagged:[1],name:"Port 2"},
+    {index:3,enabled:true,pvid:20,untagged:[20],name:"Port 3"},
+    {index:4,enabled:true,pvid:10,untagged:[10],tagged:[20,40],name:"Port 4"},
+    {index:5,enabled:true,pvid:1,untagged:[1],tagged:[10,20,40],name:"Port 5"},
+    {index:6,enabled:false,noVlan:true,name:"Port 6"},
+    {index:7,enabled:true,pvid:40,untagged:[40],speedMbps:100,fullDuplex:true,name:"Port 7"},
+    {index:8,enabled:true,tagged:[10,40],name:"Port 8"}]}')"
+  ub_rpc ConfigService/CreateTarget "$(jq -nc --arg c "$config" '{confirmed:true, spec:{name:"e2e-seed", driver:"sim",
+    options:{ports:"8", config:$c}, poll:"5s", units:[{index:1, model:"US8", mac:"auto", serial:"auto",
+    ports:{uplink:1, protected:[1]}}]}}')" > /dev/null
+  unit_id="e2e-seed/1"
+  ctl_wait 30 "the MAC of the second unit" unit_is .mac
+  mac="$(unit | jq -er .mac)"
+  adopt
+  before="$(unit | jq -c .snapshot.config)"
+  networks_before="$(networks)"
+  other_before="$(mac="$other" device | jq -cS '.port_overrides')"
+  # Port 4 has a custom list already: UniFi excludes each new network from it, a little after it made the network.
+  body="$(jq -c '{port_overrides:[{port_idx:4, name:"Port 4", setting_preference:"manual", tagged_vlan_mgmt:"custom",
+    forward:"customize", native_networkconf_id:(.[] | select(.name == "Default") | ._id),
+    excluded_networkconf_ids:[.[] | select(.vlan == 20) | ._id]}]}' <<< "$networks_before")"
+  ctl_cmd PUT "/api/s/$CTL_SITE/rest/device/$(device | jq -er ._id)" "$body" > /dev/null
+  ports_before="$(device | jq -cS .port_overrides)"
+
+  step "seed: the plan writes nothing"
+  plan_body="$(jq -nc --arg u "$unit_id" '{unitId:$u, createVlans:[40]}')"
+  ub_rpc SeedService/PlanSeed "$(jq -c 'del(.createVlans)' <<< "$plan_body")" | jq -ec '.plan
+    | select([.missingVlans[].vlan] == [40] and all(.writes[]?; .vlan == null) and ([.skipped[].port] | contains([4, 7, 8])))
+    | "without a new network: ports \([.writes[]?.port]), not copied \([.skipped[].port])"' || die "the plan without a new network is wrong"
+  digest="$(ub_rpc SeedService/PlanSeed "$plan_body" | jq -ec '.plan | select([.writes[] | .vlan // 0] == [40, 0, 0, 0, 0, 0, 0, 0])
+    | select([.writes[1:][].port] == [2, 3, 4, 5, 6, 7, 8]) | .digest')" || die "the plan with VLAN 40 is wrong"
+  if ub_rpc SeedService/ApplySeed "$(jq -c '.digest = "0"' <<< "$plan_body")" > /dev/null 2>&1; then
+    die "a seed with a wrong digest must fail"
+  fi
+  [ "$(networks)" = "$networks_before" ] || die "a plan or a refused seed changed the networks"
+  [ "$(device | jq -cS .port_overrides)" = "$ports_before" ] || die "a plan or a refused seed changed the ports"
+
+  step "seed: write it, then the first push stays held and has no port change"
+  after="$(last_plan)"
+  seed_result="$(ub_rpc SeedService/ApplySeed "$(jq -c --argjson d "$digest" '.digest = $d' <<< "$plan_body")" | jq -c .seed)"
+  jq -r '"seed \(.id): \(.status) \(.error // "")", (.writes[] | "  port=\(.port // "-") vlan=\(.vlan // "-") \(.status) \(.error // "")")' <<< "$seed_result"
+  jq -e '.status == "SEED_STATUS_APPLIED" and all(.writes[]; .status == "SEED_WRITE_STATUS_DONE")' <<< "$seed_result" > /dev/null \
+    || die "the seed failed"
+  [ "$(networks | jq -c 'map(select(.vlan != 40))')" = "$networks_before" ] || die "the seed changed a network"
+  [ "$(mac="$other" device | jq -cS '.port_overrides')" = "$other_before" ] || die "the seed changed another device"
+  wait_plan "$after" 'all(.changes[]; .kind == "CHANGE_KIND_SYSTEM_OTHER")'
+  plan_must '.status == "PLAN_STATUS_HELD" and (.gateReasons | index("first-push"))'
+  ub_rpc SeedService/PlanSeed "$plan_body" > /dev/null 2>&1 && die "VLAN 40 is not missing any more, so the old request must fail"
+  ub_rpc SeedService/PlanSeed "$(jq -c 'del(.createVlans)' <<< "$plan_body")" | jq -e '(.plan.writes // []) == []' > /dev/null \
+    || die "a second seed must have nothing to write"
+  approve_first_push
+  wait_collect
+  [ "$(unit | jq -c .snapshot.config)" = "$before" ] || die "the first push changed the config of the device"
+  if ub_rpc SeedService/PlanSeed "$(jq -c 'del(.createVlans)' <<< "$plan_body")" > /dev/null 2>&1; then
+    die "a seed after the first push must fail"
+  fi
+  ! grep -qF -- "$key" "$work/unibridge.log" || die "the API key is in the log"
+  ! grep -qaF -- "$key" "$work"/unibridge.db* || die "the API key is in the database"
+}
+
 # check_log: at level debug, each line is one JSON object, and no line has an inform key (32 hex digits). The log is in
 # the work directory, so it is not masked yet.
 check_log() {
@@ -609,6 +695,11 @@ else
   missed_forget
   adopt
   approve_first_push
+fi
+if [ "$CTL_FLAVOUR" = uos ]; then
+  seed
+else
+  step "seed: skipped, a standalone Network application has no API keys"
 fi
 kill -0 "$ub_pid" # unibridge must still run
 check_log

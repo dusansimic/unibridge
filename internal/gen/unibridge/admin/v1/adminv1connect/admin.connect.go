@@ -37,6 +37,8 @@ const (
 	ConfigServiceName = "unibridge.admin.v1.ConfigService"
 	// ControllerServiceName is the fully-qualified name of the ControllerService service.
 	ControllerServiceName = "unibridge.admin.v1.ControllerService"
+	// SeedServiceName is the fully-qualified name of the SeedService service.
+	SeedServiceName = "unibridge.admin.v1.SeedService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -116,6 +118,12 @@ const (
 	// ControllerServiceGetControllerCertificateProcedure is the fully-qualified name of the
 	// ControllerService's GetControllerCertificate RPC.
 	ControllerServiceGetControllerCertificateProcedure = "/unibridge.admin.v1.ControllerService/GetControllerCertificate"
+	// SeedServicePlanSeedProcedure is the fully-qualified name of the SeedService's PlanSeed RPC.
+	SeedServicePlanSeedProcedure = "/unibridge.admin.v1.SeedService/PlanSeed"
+	// SeedServiceApplySeedProcedure is the fully-qualified name of the SeedService's ApplySeed RPC.
+	SeedServiceApplySeedProcedure = "/unibridge.admin.v1.SeedService/ApplySeed"
+	// SeedServiceListSeedsProcedure is the fully-qualified name of the SeedService's ListSeeds RPC.
+	SeedServiceListSeedsProcedure = "/unibridge.admin.v1.SeedService/ListSeeds"
 )
 
 // AuthServiceClient is a client for the unibridge.admin.v1.AuthService service.
@@ -1137,4 +1145,132 @@ func (UnimplementedControllerServiceHandler) TestController(context.Context, *co
 
 func (UnimplementedControllerServiceHandler) GetControllerCertificate(context.Context, *connect.Request[v1.GetControllerCertificateRequest]) (*connect.Response[v1.GetControllerCertificateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ControllerService.GetControllerCertificate is not implemented"))
+}
+
+// SeedServiceClient is a client for the unibridge.admin.v1.SeedService service.
+type SeedServiceClient interface {
+	// Reads both sides. It writes nothing.
+	PlanSeed(context.Context, *connect.Request[v1.PlanSeedRequest]) (*connect.Response[v1.PlanSeedResponse], error)
+	// Writes a plan to the controller, only when it is still the same as the one with this digest. The end of the request
+	// does not stop it after the first write.
+	ApplySeed(context.Context, *connect.Request[v1.ApplySeedRequest]) (*connect.Response[v1.ApplySeedResponse], error)
+	ListSeeds(context.Context, *connect.Request[v1.ListSeedsRequest]) (*connect.Response[v1.ListSeedsResponse], error)
+}
+
+// NewSeedServiceClient constructs a client for the unibridge.admin.v1.SeedService service. By
+// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
+// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewSeedServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SeedServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	seedServiceMethods := v1.File_unibridge_admin_v1_admin_proto.Services().ByName("SeedService").Methods()
+	return &seedServiceClient{
+		planSeed: connect.NewClient[v1.PlanSeedRequest, v1.PlanSeedResponse](
+			httpClient,
+			baseURL+SeedServicePlanSeedProcedure,
+			connect.WithSchema(seedServiceMethods.ByName("PlanSeed")),
+			connect.WithClientOptions(opts...),
+		),
+		applySeed: connect.NewClient[v1.ApplySeedRequest, v1.ApplySeedResponse](
+			httpClient,
+			baseURL+SeedServiceApplySeedProcedure,
+			connect.WithSchema(seedServiceMethods.ByName("ApplySeed")),
+			connect.WithClientOptions(opts...),
+		),
+		listSeeds: connect.NewClient[v1.ListSeedsRequest, v1.ListSeedsResponse](
+			httpClient,
+			baseURL+SeedServiceListSeedsProcedure,
+			connect.WithSchema(seedServiceMethods.ByName("ListSeeds")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// seedServiceClient implements SeedServiceClient.
+type seedServiceClient struct {
+	planSeed  *connect.Client[v1.PlanSeedRequest, v1.PlanSeedResponse]
+	applySeed *connect.Client[v1.ApplySeedRequest, v1.ApplySeedResponse]
+	listSeeds *connect.Client[v1.ListSeedsRequest, v1.ListSeedsResponse]
+}
+
+// PlanSeed calls unibridge.admin.v1.SeedService.PlanSeed.
+func (c *seedServiceClient) PlanSeed(ctx context.Context, req *connect.Request[v1.PlanSeedRequest]) (*connect.Response[v1.PlanSeedResponse], error) {
+	return c.planSeed.CallUnary(ctx, req)
+}
+
+// ApplySeed calls unibridge.admin.v1.SeedService.ApplySeed.
+func (c *seedServiceClient) ApplySeed(ctx context.Context, req *connect.Request[v1.ApplySeedRequest]) (*connect.Response[v1.ApplySeedResponse], error) {
+	return c.applySeed.CallUnary(ctx, req)
+}
+
+// ListSeeds calls unibridge.admin.v1.SeedService.ListSeeds.
+func (c *seedServiceClient) ListSeeds(ctx context.Context, req *connect.Request[v1.ListSeedsRequest]) (*connect.Response[v1.ListSeedsResponse], error) {
+	return c.listSeeds.CallUnary(ctx, req)
+}
+
+// SeedServiceHandler is an implementation of the unibridge.admin.v1.SeedService service.
+type SeedServiceHandler interface {
+	// Reads both sides. It writes nothing.
+	PlanSeed(context.Context, *connect.Request[v1.PlanSeedRequest]) (*connect.Response[v1.PlanSeedResponse], error)
+	// Writes a plan to the controller, only when it is still the same as the one with this digest. The end of the request
+	// does not stop it after the first write.
+	ApplySeed(context.Context, *connect.Request[v1.ApplySeedRequest]) (*connect.Response[v1.ApplySeedResponse], error)
+	ListSeeds(context.Context, *connect.Request[v1.ListSeedsRequest]) (*connect.Response[v1.ListSeedsResponse], error)
+}
+
+// NewSeedServiceHandler builds an HTTP handler from the service implementation. It returns the path
+// on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewSeedServiceHandler(svc SeedServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	seedServiceMethods := v1.File_unibridge_admin_v1_admin_proto.Services().ByName("SeedService").Methods()
+	seedServicePlanSeedHandler := connect.NewUnaryHandler(
+		SeedServicePlanSeedProcedure,
+		svc.PlanSeed,
+		connect.WithSchema(seedServiceMethods.ByName("PlanSeed")),
+		connect.WithHandlerOptions(opts...),
+	)
+	seedServiceApplySeedHandler := connect.NewUnaryHandler(
+		SeedServiceApplySeedProcedure,
+		svc.ApplySeed,
+		connect.WithSchema(seedServiceMethods.ByName("ApplySeed")),
+		connect.WithHandlerOptions(opts...),
+	)
+	seedServiceListSeedsHandler := connect.NewUnaryHandler(
+		SeedServiceListSeedsProcedure,
+		svc.ListSeeds,
+		connect.WithSchema(seedServiceMethods.ByName("ListSeeds")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/unibridge.admin.v1.SeedService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case SeedServicePlanSeedProcedure:
+			seedServicePlanSeedHandler.ServeHTTP(w, r)
+		case SeedServiceApplySeedProcedure:
+			seedServiceApplySeedHandler.ServeHTTP(w, r)
+		case SeedServiceListSeedsProcedure:
+			seedServiceListSeedsHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedSeedServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedSeedServiceHandler struct{}
+
+func (UnimplementedSeedServiceHandler) PlanSeed(context.Context, *connect.Request[v1.PlanSeedRequest]) (*connect.Response[v1.PlanSeedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.SeedService.PlanSeed is not implemented"))
+}
+
+func (UnimplementedSeedServiceHandler) ApplySeed(context.Context, *connect.Request[v1.ApplySeedRequest]) (*connect.Response[v1.ApplySeedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.SeedService.ApplySeed is not implemented"))
+}
+
+func (UnimplementedSeedServiceHandler) ListSeeds(context.Context, *connect.Request[v1.ListSeedsRequest]) (*connect.Response[v1.ListSeedsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.SeedService.ListSeeds is not implemented"))
 }

@@ -204,7 +204,11 @@ func TestInfoErrors(t *testing.T) {
 		"html":             {sites: answer{200, "<html>SECRETBODY</html>"}, kind: ErrNotConsole},
 		"json without rc":  {sites: answer{200, `{"data":[]}`}, kind: ErrNotConsole},
 		"unknown data":     {sites: answer{200, `{"meta":{"rc":"ok"},"data":"SECRETBODY"}`}, kind: ErrNotConsole},
-		"401 without json": {sites: answer{401, "SECRETBODY"}, kind: ErrNotConsole},
+		"401 without json": {sites: answer{401, "SECRETBODY"}, kind: ErrKeyRefused},
+		"403 without json": {sites: answer{403, "<html>SECRETBODY</html>"}, kind: ErrKeyRefused},
+		"too many":         {sites: answer{429, "SECRETBODY"}, kind: ErrBusy, contains: "429"},
+		"starting":         {sites: answer{502, "<html>SECRETBODY</html>"}, kind: ErrBusy, contains: "502"},
+		"server error":     {sysinfo: apiError(500, "api.err.ServerError"), kind: ErrBusy, contains: "500"},
 		"redirect":         {sites: answer{302, target.URL + "/SECRETBODY"}, kind: ErrNotConsole, contains: "302"},
 		"no system info":   {sysinfo: answer{200, `{"meta":{"rc":"ok"},"data":[]}`}, kind: ErrNotConsole},
 		"too large":        {sites: answer{200, strings.Repeat(" ", maxBody+1)}, kind: ErrTooLarge},
@@ -233,6 +237,17 @@ func TestInfoErrors(t *testing.T) {
 	}
 	if followed {
 		t.Fatal("a redirect was followed")
+	}
+}
+
+func TestInfoIsNotTooLong(t *testing.T) {
+	c := newConsole(t, nil)
+	long := strings.Repeat("x", 10*maxText)
+	c.sites = answer{200, `{"meta":{"rc":"ok"},"data":[{"name":"default","desc":"` + long + `"}]}`}
+	c.sysinfo = answer{200, `{"meta":{"rc":"ok"},"data":[{"version":"` + long + `"}]}`}
+	info, err := newClient(t, c.config()).Info(context.Background())
+	if err != nil || len(info.SiteName) != maxText || len(info.Version) != maxText {
+		t.Fatalf("%d %d %v", len(info.SiteName), len(info.Version), err)
 	}
 }
 

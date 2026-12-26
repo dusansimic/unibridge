@@ -18,11 +18,11 @@ const planId = process.env.UB_SHOTS_PLAN ?? "41";
 const target = process.env.UB_SHOTS_TARGET ?? "lab-8";
 const prefix = process.env.UB_SHOTS_PREFIX ?? "stage3";
 
-async function shot(page: Page, name: string) {
+async function shot(page: Page, name: string, fullPage = false) {
   mkdirSync(dir!, { recursive: true });
   // Let skeletons, animations and relative times settle.
   await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(dir!, `${name}.png`) });
+  await page.screenshot({ path: path.join(dir!, `${name}.png`), fullPage });
 }
 
 for (const scheme of schemes) {
@@ -168,3 +168,54 @@ test.describe("phone light", () => {
     await controllerShots(page, "phone-light");
   });
 });
+
+for (const scheme of schemes) {
+  for (const width of [390, 1440]) {
+    test.describe(`copy to UniFi ${width} ${scheme}`, () => {
+      test.use({ colorScheme: scheme, viewport: { width, height: 900 } });
+      test("card, plan, dialog and result", async ({ page }) => {
+        await seedShots(page, `${width}-${scheme}`);
+      });
+    });
+  }
+}
+
+/** The card, the plan, the confirm dialog, a failed result and a long plan. Mock API only. */
+async function seedShots(page: Page, suffix: string) {
+  test.skip(REAL, "writes to the controller");
+  const api = (await openSignedIn(page, "/units"))!;
+  const unit = `/units/${encodeURIComponent("lab-8/0")}`;
+  await page.goto(`${unit}/seed`);
+  await expect(page.getByText("No connection to the UniFi controller")).toBeVisible();
+  await shot(page, `${prefix}-copy-off-${suffix}`);
+  api.state.controller = makeController(Date.now());
+  await page.goto(unit);
+  await expect(page.getByTestId("seed-card")).toBeVisible();
+  await shot(page, `${prefix}-copy-card-${suffix}`);
+  await page.goto("/plans/41");
+  await expect(page.getByTestId("seed-card")).toBeVisible();
+  await shot(page, `${prefix}-copy-held-plan-${suffix}`);
+  await page.goto(`${unit}/seed`);
+  await page.getByRole("checkbox", { name: "VLAN 20:" }).check();
+  const write = page.getByRole("button", { name: "Write to UniFi..." });
+  await expect(write).toBeEnabled();
+  await shot(page, `${prefix}-copy-plan-${suffix}`, true);
+  await write.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await shot(page, `${prefix}-copy-dialog-${suffix}`);
+  api.state.seed.applyMode = "unknown";
+  await page.getByRole("button", { name: "Write to UniFi", exact: true }).click();
+  await expect(page.getByTestId("seed-outcome")).toBeVisible();
+  await page.getByTestId("seed-history").getByText("Show").click();
+  await shot(page, `${prefix}-copy-result-${suffix}`, true);
+  api.state.seed.applyMode = "lost";
+  api.state.seed.big = true;
+  await page.getByRole("button", { name: "Make a new plan" }).click();
+  await page.getByRole("checkbox", { name: "VLAN 20:" }).check();
+  await expect(write).toBeEnabled();
+  await shot(page, `${prefix}-copy-48ports-${suffix}`, true);
+  await write.click();
+  await page.getByRole("button", { name: "Write to UniFi", exact: true }).click();
+  await expect(page.getByTestId("seed-outcome")).toContainText("No answer");
+  await shot(page, `${prefix}-copy-lost-${suffix}`);
+}

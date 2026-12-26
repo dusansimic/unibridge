@@ -4,11 +4,16 @@ import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import {
   InformState as PbInformState,
   PlanStatus as PbPlanStatus,
+  SeedStatus as PbSeedStatus,
+  SeedWriteStatus as PbSeedWriteStatus,
   UnitHealth as PbUnitHealth,
   type ControllerConnection as PbController,
   type Event as PbEvent,
   type GetConfigOptionsResponse as PbConfigOptions,
   type Plan as PbPlan,
+  type Seed as PbSeed,
+  type SeedPlan as PbSeedPlan,
+  type SeedWrite as PbSeedWrite,
   type Session as PbSession,
   type Target as PbTarget,
   type UnhandledKey as PbUnhandledKey,
@@ -34,6 +39,11 @@ import type {
   PortMembership,
   PortStatsView,
   PortView,
+  SeedPlanView,
+  SeedStatus,
+  SeedView,
+  SeedWriteStatus,
+  SeedWriteView,
   SessionView,
   TargetView,
   UnhandledKeyView,
@@ -319,6 +329,7 @@ export function mapUnit(u: PbUnit): UnitView {
         }
       : undefined,
     snapshotAt: toDate(snap?.at),
+    firstPushDone: u.firstPushDone,
   };
 }
 
@@ -367,5 +378,85 @@ export function mapController(c: PbController): ControllerView {
     updatedBy: c.updatedBy,
     updatedAt: toDate(c.updatedAt),
     problem: c.problem,
+  };
+}
+
+export function mapSeedWriteStatus(s: PbSeedWriteStatus): SeedWriteStatus {
+  switch (s) {
+    case PbSeedWriteStatus.UNSPECIFIED:
+      return "planned";
+    case PbSeedWriteStatus.DONE:
+      return "done";
+    case PbSeedWriteStatus.FAILED:
+      return "failed";
+    case PbSeedWriteStatus.SKIPPED:
+      return "skipped";
+    default:
+      return "unknown";
+  }
+}
+
+export function mapSeedWrite(w: PbSeedWrite): SeedWriteView {
+  return {
+    unifiPort: w.unifiPort,
+    port: w.port,
+    vlan: w.vlan,
+    fields: w.fields.map((f) => ({ name: f.name, before: f.before, after: f.after })),
+    status: mapSeedWriteStatus(w.status),
+    error: w.error,
+  };
+}
+
+export function mapSeedPlan(p: PbSeedPlan): SeedPlanView {
+  return {
+    unitId: p.unitId,
+    digest: p.digest,
+    controllerUrl: p.controllerUrl,
+    site: p.site,
+    deviceName: p.deviceName,
+    missingVlans: p.missingVlans.map((v) => ({
+      vlan: v.vlan,
+      name: v.name,
+      ports: [...v.ports],
+      create: v.create,
+      problem: v.problem,
+    })),
+    changes: p.changes.map((c, i) => mapChange(c, i)),
+    writes: p.writes.map(mapSeedWrite),
+    skipped: p.skipped.map((s) => ({
+      port: s.port,
+      unifiPort: s.unifiPort,
+      reasons: [...s.reasons],
+    })),
+    notes: [...p.notes],
+    firstPushHeld: p.firstPushHeld,
+  };
+}
+
+export function mapSeedStatus(s: PbSeedStatus): SeedStatus {
+  switch (s) {
+    case PbSeedStatus.RUNNING:
+      return "running";
+    case PbSeedStatus.APPLIED:
+      return "applied";
+    case PbSeedStatus.FAILED:
+      return "failed";
+    case PbSeedStatus.INTERRUPTED:
+      return "interrupted";
+    default:
+      return "unknown";
+  }
+}
+
+export function mapSeed(s: PbSeed): SeedView {
+  return {
+    id: toNum(s.id),
+    unitId: s.unitId,
+    status: mapSeedStatus(s.status),
+    writes: s.writes.map(mapSeedWrite),
+    error: s.error,
+    createdBy: s.createdBy,
+    createdAt: toDate(s.createdAt),
+    finishedAt: toDate(s.finishedAt),
   };
 }

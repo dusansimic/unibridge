@@ -89,6 +89,26 @@ The API key can be a value that you enter, which unibridge stores encrypted, or 
   have these values.
 - To stop the access, remove the connection in unibridge and delete the API key in UniFi.
 
+### Copy the switch config to UniFi
+
+The first push of an adopted switch brings the UniFi config, which does not know the VLANs of the switch. You can copy the
+port config of the switch into UniFi first. This is called a seed. It is possible only before the first push is applied.
+
+1. Adopt the switch in UniFi. Do not approve the held plan.
+2. In unibridge, open the unit and choose "Copy the switch config to UniFi".
+3. Read the plan. Select the missing VLANs that UniFi has to create. A new network is VLAN-only, without a gateway and
+   DHCP. Ports with "Allow All" on **all** UniFi devices of the site carry it, too.
+4. Check the ports that are not copied and their reasons. unibridge never writes a protected port or the uplink: set
+   those in UniFi yourself.
+5. Choose "Write to UniFi". UniFi then sends a new push. unibridge holds it: check the plan and approve it.
+   When that plan still changes a copied port, wait for the next one: UniFi can send a push in the middle of the seed, too.
+   A push without changes gives no plan. When the safety gate is off, or has `first-push` in `auto_approve`, unibridge
+   applies the push without your approval.
+
+Nothing is rolled back. When a write fails, the list of the writes says which ones are done: check them in UniFi, then
+make a new plan. A write with an unknown result can be made or not. To undo a seed, change the ports and remove the new
+networks in UniFi.
+
 ## Why host networking
 
 The TP-Link switch answers every ESCP request with a broadcast to UDP port 29809. unibridge must see these
