@@ -50,12 +50,12 @@ func TestHardwareReadOnly(t *testing.T) {
 	if err := tg.Health(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	si, err := tg.SwitchInfo(t.Context(), 0)
+	si, err := tg.SwitchInfo(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("ports=%d vlan_max=%d", si.GetPortCount(), si.GetCaps().GetVlanMax())
-	snap, err := tg.CollectPorts(t.Context(), 0)
+	snap, err := tg.CollectPorts(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestHardwareReadOnly(t *testing.T) {
 		t.Logf("port %d link=%t speed=%d enabled=%t rx=%d tx=%d", p.GetIndex(), p.GetLinkUp(), p.GetSpeedMbps(), p.GetEnabled(), p.GetRxPackets(), p.GetTxPackets())
 	}
 	// Planning the current state must find nothing to do (the plan does not write).
-	plan, err := tg.PlanPorts(t.Context(), 0, snap.GetConfig())
+	plan, err := tg.PlanPorts(t.Context(), 1, snap.GetConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestHardwareWritePVID(t *testing.T) {
 		t.Fatalf("UB_HW_PORT: %v", err)
 	}
 	tg := hwOpen(t, nil)
-	before, err := tg.CollectPorts(t.Context(), 0)
+	before, err := tg.CollectPorts(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestHardwareWritePVID(t *testing.T) {
 	if p := before.GetPorts()[port-1]; p.GetLinkUp() {
 		t.Fatalf("port %d has a link; use a free port", port)
 	}
-	plan, err := tg.PlanPorts(t.Context(), 0, orig)
+	plan, err := tg.PlanPorts(t.Context(), 1, orig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,12 +101,12 @@ func TestHardwareWritePVID(t *testing.T) {
 
 	// Always put the original state back.
 	t.Cleanup(func() {
-		p, err := tg.PlanPorts(t.Context(), 0, orig)
+		p, err := tg.PlanPorts(t.Context(), 1, orig)
 		if err != nil {
 			t.Errorf("RESTORE plan failed, check the switch by hand: %v", err)
 			return
 		}
-		res, err := tg.ApplyPorts(t.Context(), 0, p)
+		res, err := tg.ApplyPorts(t.Context(), 1, p)
 		if err != nil {
 			t.Errorf("RESTORE apply failed, check the switch by hand: %v", err)
 			return
@@ -128,11 +128,11 @@ func TestHardwareWritePVID(t *testing.T) {
 			pc.Tagged = nil
 		}
 	}
-	plan, err = tg.PlanPorts(t.Context(), 0, want)
+	plan, err = tg.PlanPorts(t.Context(), 1, want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := tg.ApplyPorts(t.Context(), 0, plan)
+	res, err := tg.ApplyPorts(t.Context(), 1, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestHardwareWritePVID(t *testing.T) {
 			t.Errorf("change %d (%v): %s", i, plan.GetChanges()[i], r.GetError())
 		}
 	}
-	after, err := tg.CollectPorts(t.Context(), 0)
+	after, err := tg.CollectPorts(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

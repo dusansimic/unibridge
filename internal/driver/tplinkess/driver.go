@@ -195,9 +195,12 @@ func (t *Target) refreshInfo(ctx context.Context) (model.Info, error) {
 	return info, nil
 }
 
+// unitIndex is the index of the only unit. The config numbers the units from 1.
+const unitIndex = 1
+
 func checkUnit(unit int32) error {
-	if unit != 0 {
-		return fmt.Errorf("tplink-ess: no unit %d (this target has one unit, index 0)", unit)
+	if unit != unitIndex {
+		return fmt.Errorf("tplink-ess: no unit %d (this target has one unit, index %d)", unit, unitIndex)
 	}
 	return nil
 }
@@ -218,7 +221,7 @@ func (t *Target) Describe(ctx context.Context) (*modelv1.TargetInfo, error) {
 		Mac:      mac,
 		Facets:   []modelv1.Facet{modelv1.Facet_FACET_SWITCH},
 		Units: []*modelv1.UnitInfo{{
-			Index:  0,
+			Index:  unitIndex,
 			Mac:    mac,
 			Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH},
 		}},

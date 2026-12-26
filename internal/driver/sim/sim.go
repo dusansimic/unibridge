@@ -46,6 +46,9 @@ const (
 	vlanIDMax       = 4094
 )
 
+// unitIndex is the index of the only unit.
+const unitIndex = 1
+
 // ErrFailed is returned by Health and Collect while a failure is simulated.
 var ErrFailed = errors.New("sim: simulated failure")
 
@@ -223,6 +226,13 @@ func (s *Sim) failing(forHealth bool) bool {
 	return false
 }
 
+func checkUnit(unit int32) error {
+	if unit != unitIndex {
+		return fmt.Errorf("sim: no unit %d (this target has one unit, index %d)", unit, unitIndex)
+	}
+	return nil
+}
+
 // Describe implements driver.Target.
 func (s *Sim) Describe(context.Context) (*modelv1.TargetInfo, error) {
 	facets := []modelv1.Facet{modelv1.Facet_FACET_SWITCH, modelv1.Facet_FACET_SYSTEM}
@@ -234,7 +244,7 @@ func (s *Sim) Describe(context.Context) (*modelv1.TargetInfo, error) {
 		Firmware: "1.0.0-sim",
 		Mac:      s.mac,
 		Facets:   facets,
-		Units:    []*modelv1.UnitInfo{{Index: 1, Mac: s.mac, Facets: facets}},
+		Units:    []*modelv1.UnitInfo{{Index: unitIndex, Mac: s.mac, Facets: facets}},
 	}, nil
 }
 
@@ -250,7 +260,10 @@ func (s *Sim) Health(context.Context) error {
 func (s *Sim) Close() error { return nil }
 
 // SwitchInfo implements driver.SwitchFacet.
-func (s *Sim) SwitchInfo(context.Context, int32) (*modelv1.SwitchInfo, error) {
+func (s *Sim) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	info := &modelv1.SwitchInfo{
 		PortCount: int32(s.ports),
 		Caps: &modelv1.Capabilities{
@@ -269,7 +282,10 @@ func (s *Sim) SwitchInfo(context.Context, int32) (*modelv1.SwitchInfo, error) {
 }
 
 // CollectPorts implements driver.SwitchFacet.
-func (s *Sim) CollectPorts(context.Context, int32) (*modelv1.SwitchSnapshot, error) {
+func (s *Sim) CollectPorts(_ context.Context, unit int32) (*modelv1.SwitchSnapshot, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	if s.failing(false) {
 		return nil, ErrFailed
 	}
@@ -310,7 +326,10 @@ func (s *Sim) CollectPorts(context.Context, int32) (*modelv1.SwitchSnapshot, err
 }
 
 // PlanPorts implements driver.SwitchFacet. It does not write.
-func (s *Sim) PlanPorts(_ context.Context, _ int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
+func (s *Sim) PlanPorts(_ context.Context, unit int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	if desired == nil {
 		return &modelv1.SwitchPlan{}, nil
 	}
@@ -330,7 +349,10 @@ func (s *Sim) PlanPorts(_ context.Context, _ int32, desired *modelv1.SwitchConfi
 }
 
 // ApplyPorts implements driver.SwitchFacet. It is idempotent.
-func (s *Sim) ApplyPorts(_ context.Context, _ int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+func (s *Sim) ApplyPorts(_ context.Context, unit int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	var desired modelv1.SwitchConfig
 	if err := proto.Unmarshal(plan.GetOpaque(), &desired); err != nil {
 		return nil, fmt.Errorf("sim: decode plan: %w", err)
@@ -449,7 +471,10 @@ func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) erro
 }
 
 // CurrentSystem implements driver.SystemFacet.
-func (s *Sim) CurrentSystem(context.Context, int32) (*modelv1.SystemConfig, error) {
+func (s *Sim) CurrentSystem(_ context.Context, unit int32) (*modelv1.SystemConfig, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	if s.failing(false) {
 		return nil, ErrFailed
 	}
@@ -457,7 +482,10 @@ func (s *Sim) CurrentSystem(context.Context, int32) (*modelv1.SystemConfig, erro
 }
 
 // PlanSystem implements driver.SystemFacet. It does not write.
-func (s *Sim) PlanSystem(_ context.Context, _ int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
+func (s *Sim) PlanSystem(_ context.Context, unit int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	if desired == nil {
 		return &modelv1.SystemPlan{}, nil
 	}
@@ -472,7 +500,10 @@ func (s *Sim) PlanSystem(_ context.Context, _ int32, desired *modelv1.SystemConf
 }
 
 // ApplySystem implements driver.SystemFacet. It is idempotent.
-func (s *Sim) ApplySystem(_ context.Context, _ int32, plan *modelv1.SystemPlan) (*modelv1.ApplyResult, error) {
+func (s *Sim) ApplySystem(_ context.Context, unit int32, plan *modelv1.SystemPlan) (*modelv1.ApplyResult, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	var desired modelv1.SystemConfig
 	if err := proto.Unmarshal(plan.GetOpaque(), &desired); err != nil {
 		return nil, fmt.Errorf("sim: decode plan: %w", err)

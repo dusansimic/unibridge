@@ -26,6 +26,7 @@ message TargetInfo {
 }
 
 message UnitInfo {
+  // Number of the unit in the config and in each request. The first unit is 1.
   int32 index = 1;
   string mac = 2;
   repeated Facet facets = 3;
