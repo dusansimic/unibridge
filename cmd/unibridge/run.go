@@ -17,6 +17,7 @@ import (
 	"github.com/dusansimic/unibridge/internal/core"
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/secretbox"
+	"github.com/dusansimic/unibridge/internal/seed"
 	"github.com/dusansimic/unibridge/internal/store"
 	"github.com/dusansimic/unibridge/internal/targets"
 )
@@ -66,6 +67,8 @@ func cmdRun(ctx context.Context, args []string) error {
 		Logger:     slog.Default(),
 	})
 	unifi.Load(ctx)
+	seeds := seed.New(seed.Options{Store: st, Connection: unifi, Engine: eng, Logger: slog.Default()})
+	seeds.Load(ctx) // before the first request: it marks the seeds that a stop interrupted
 	engDone := make(chan error, 1)
 	go func() { engDone <- eng.Run(ctx) }()
 	defer func() { _ = eng.Close() }()
@@ -75,6 +78,7 @@ func cmdRun(ctx context.Context, args []string) error {
 		Runtime:       eng,
 		Config:        manager,
 		Controller:    unifi,
+		Seeds:         seeds,
 		SessionTTL:    cfg.Admin.SessionTTL,
 		IdleTTL:       cfg.Admin.IdleTTL,
 		SecureCookies: cfg.Admin.SecureCookies,

@@ -263,7 +263,7 @@ func TestInvalid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := e.m.Save(e.ctx, x.in, "", "alice")
 			wantInvalid(t, err, x.want)
-			_, terr := e.m.Test(e.ctx, x.in)
+			_, terr := e.m.Test(e.ctx, x.in, "alice")
 			wantInvalid(t, terr, x.want)
 			if strings.Contains(err.Error(), testKey) {
 				t.Fatalf("the error has the key: %v", err)
@@ -298,7 +298,7 @@ func TestStoredKey(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			const want = "enter the API key again: the address or the certificate changed"
-			_, err := e.m.Test(e.ctx, in)
+			_, err := e.m.Test(e.ctx, in, "alice")
 			wantInvalid(t, err, want)
 			_, err = e.m.Save(e.ctx, in, saved.GetEtag(), "alice")
 			wantInvalid(t, err, want)
@@ -312,7 +312,7 @@ func TestStoredKey(t *testing.T) {
 	same := withStored(api(c, ""))
 	same.Url += "/"
 	same.Fingerprint = strings.ToUpper(same.Fingerprint)
-	if _, err := e.m.Test(e.ctx, same); err != nil {
+	if _, err := e.m.Test(e.ctx, same, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	same.Site = "lab"
@@ -321,7 +321,7 @@ func TestStoredKey(t *testing.T) {
 		t.Fatalf("%v", saved)
 	}
 	same.Site = ""
-	if _, err := e.m.Test(e.ctx, same); err != nil || c.requests.Load() == 0 {
+	if _, err := e.m.Test(e.ctx, same, "alice"); err != nil || c.requests.Load() == 0 {
 		t.Fatalf("the kept key: %v", err)
 	}
 
@@ -354,15 +354,16 @@ func TestEnvKey(t *testing.T) {
 	if saved.GetApi().GetApiKey().GetEnv() != "UNIFI_KEY" || saved.GetApi().GetApiKey().GetStored() {
 		t.Fatalf("%v", saved)
 	}
-	if info, err := e.m.Test(e.ctx, in); err != nil || info.Version != "11.1.61" {
+	if info, err := e.m.Test(e.ctx, in, "alice"); err != nil || info.Version != "11.1.61" {
 		t.Fatalf("%+v %v", info, err)
 	}
 	// There is no stored key to keep.
-	_, err = e.m.Test(e.ctx, withStored(api(c, "")))
+	_, err = e.m.Test(e.ctx, withStored(api(c, "")), "alice")
 	wantInvalid(t, err, "there is no stored value")
 
 	// The next start masks the key.
 	e.masked = nil
+	e.log.Reset()
 	e.m.Load(e.ctx)
 	if !slices.Contains(e.masked, testKey) || e.log.Len() != 0 {
 		t.Fatalf("masked %d, log %s", len(e.masked), e.log.String())
@@ -404,16 +405,19 @@ func TestLoadMasksTheStoredKey(t *testing.T) {
 func TestTestChangesNothing(t *testing.T) {
 	e := newEnv(t)
 	c := newConsole(t, testKey)
-	info, err := e.m.Test(e.ctx, api(c, testKey))
+	info, err := e.m.Test(e.ctx, api(c, testKey), "alice")
 	if err != nil || info != (unifiapi.Info{Version: "11.1.61", SiteName: "Default"}) || !slices.Contains(e.masked, testKey) {
 		t.Fatalf("%+v %v", info, err)
 	}
-	_, err = e.m.Test(e.ctx, api(c, "Wrong0Key1abcdefgh"))
+	_, err = e.m.Test(e.ctx, api(c, "Wrong0Key1abcdefgh"), "alice")
 	if !errors.Is(err, unifiapi.ErrKeyRefused) || strings.Contains(err.Error(), "Wrong0Key") {
 		t.Fatalf("wrong key: %v", err)
 	}
 	if e.get() != nil || len(e.published) != 0 {
 		t.Fatal("Test changed something")
+	}
+	if l := e.log.String(); !strings.Contains(l, "by=alice url="+c.url) || strings.Contains(l, testKey) || strings.Contains(l, "Wrong0Key") {
+		t.Fatalf("log %s", l)
 	}
 }
 
@@ -431,27 +435,41 @@ func TestCertificate(t *testing.T) {
 	}
 }
 
-// A sealed value of another use does not open as the API key.
-// A row that somebody changed in the database must not send the key to another host.
+// A row that somebody changed in the database must not send the key to another host or through a weaker certificate check.
 func TestSealedKeyIsBoundToItsAddress(t *testing.T) {
-	e := newEnv(t)
-	c, other := newConsole(t, testKey), newConsole(t, testKey)
-	saved := e.save(api(c, testKey), "")
-	row, _, err := e.st.GetController(e.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	row.URL, row.Fingerprint = other.url, other.fingerprint
-	if _, err := e.st.SaveController(e.ctx, row, saved.GetEtag()); err != nil {
-		t.Fatal(err)
-	}
-	_, err = e.m.Test(e.ctx, withStored(api(other, "")))
-	wantInvalid(t, err, "cannot open")
-	if n := other.requests.Load(); n != 0 {
-		t.Fatalf("%d requests", n)
+	for name, change := range map[string]func(row *store.Controller, other *console){
+		"address and fingerprint": func(row *store.Controller, o *console) { row.URL, row.Fingerprint = o.url, o.fingerprint },
+		"address":                 func(row *store.Controller, o *console) { row.URL = o.url },
+		"fingerprint":             func(row *store.Controller, _ *console) { row.Fingerprint = strings.Repeat("ab", 32) },
+		"no fingerprint":          func(row *store.Controller, _ *console) { row.Fingerprint = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			c, other := newConsole(t, testKey), newConsole(t, testKey)
+			saved := e.save(api(c, testKey), "")
+			row, _, err := e.st.GetController(e.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			change(&row, other)
+			if _, err := e.st.SaveController(e.ctx, row, saved.GetEtag()); err != nil {
+				t.Fatal(err)
+			}
+			_, err = e.m.Test(e.ctx, &adminv1.ControllerApi{
+				Url: row.URL, Site: row.Site, Fingerprint: row.Fingerprint, ApiKey: &adminv1.Secret{Stored: true},
+			}, "alice")
+			wantInvalid(t, err, "cannot open")
+			if _, _, err := e.m.Client(e.ctx); !errors.Is(err, ErrNoConnection) {
+				t.Fatalf("Client: %v", err)
+			}
+			if n := c.requests.Load() + other.requests.Load(); n != 0 {
+				t.Fatalf("%d requests", n)
+			}
+		})
 	}
 }
 
+// A sealed value of another use does not open as the API key.
 func TestSealedKeyHasItsOwnUse(t *testing.T) {
 	e := newEnv(t)
 	sealed, err := e.m.o.Box.Seal("unibridge.target/sw", []byte(testKey))
@@ -466,5 +484,26 @@ func TestSealedKeyHasItsOwnUse(t *testing.T) {
 	}
 	if b, err := protojson.Marshal(e.get()); err != nil || strings.Contains(string(b), sealed) {
 		t.Fatalf("the response has the sealed value: %s %v", b, err)
+	}
+}
+
+// Client is for the calls of the seed: it gives the etag of the connection, or ErrNoConnection.
+func TestClient(t *testing.T) {
+	e := newEnv(t)
+	if _, _, err := e.m.Client(e.ctx); !errors.Is(err, ErrNoConnection) {
+		t.Fatal(err)
+	}
+	c := newConsole(t, testKey)
+	in := api(c, "")
+	in.ApiKey = &adminv1.Secret{Env: "UNIFI_KEY"}
+	e.vars["UNIFI_KEY"] = testKey
+	saved := e.save(in, "")
+	client, etag, err := e.m.Client(e.ctx)
+	if err != nil || etag != saved.GetEtag() || client.URL() != c.url || client.Site() != "default" || c.requests.Load() != 0 {
+		t.Fatal(client, etag, err)
+	}
+	delete(e.vars, "UNIFI_KEY")
+	if _, _, err := e.m.Client(e.ctx); !errors.Is(err, ErrNoConnection) || !strings.Contains(err.Error(), "UNIFI_KEY") {
+		t.Fatal(err)
 	}
 }

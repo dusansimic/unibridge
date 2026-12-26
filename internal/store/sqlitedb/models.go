@@ -44,6 +44,18 @@ type Plan struct {
 	CommitErrors    string
 }
 
+type Seed struct {
+	ID         int64
+	UnitID     string
+	Status     string
+	CreatedBy  string
+	CreatedAt  int64
+	FinishedAt sql.NullInt64
+	Error      string
+	Writes     string
+	Changes    string
+}
+
 type Session struct {
 	IDHash     string
 	UserID     int64

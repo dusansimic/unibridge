@@ -14,6 +14,9 @@
 //	mac        device MAC (default: derived from the target name)
 //	link_flap  probability per collect that one port changes link state (default 0.05)
 //	seed       random seed (default: derived from the target name)
+//	config     switch config at the start: a SwitchConfig in protojson. Its VLANs are added to VLAN 1, and each listed port
+//	           replaces the default port, for example
+//	           {"vlans":[{"id":20}],"ports":[{"index":3,"enabled":true,"pvid":20,"untagged":[20]}]}
 //	fail       "collect" makes every collect fail, "all" makes health and collect fail
 //	fail_file  path of a file: while it exists, health and collect fail
 package sim
@@ -32,6 +35,7 @@ import (
 	"strconv"
 	"sync"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -156,7 +160,38 @@ func New(cfg driver.TargetConfig) (*Sim, error) {
 	s.rnd = rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)) //nolint:gosec // simulation only
 
 	s.reset()
+	if err := s.setStart(o["config"]); err != nil {
+		return nil, err
+	}
 	return s, nil
+}
+
+// setStart changes the start config to the option config.
+func (s *Sim) setStart(text string) error {
+	if text == "" {
+		return nil
+	}
+	start := &modelv1.SwitchConfig{}
+	if err := protojson.Unmarshal([]byte(text), start); err != nil {
+		return errors.New("sim: option config is not a SwitchConfig in protojson")
+	}
+	for _, v := range start.GetVlans() {
+		if v.GetId() < 1 || v.GetId() > vlanIDMax {
+			return fmt.Errorf("sim: option config: vlan id %d out of range", v.GetId())
+		}
+		if v.GetId() != 1 {
+			s.current.Vlans = append(s.current.Vlans, v)
+		}
+	}
+	slices.SortFunc(s.current.Vlans, func(a, b *modelv1.Vlan) int { return int(a.GetId() - b.GetId()) })
+	for _, p := range start.GetPorts() {
+		if p.GetIndex() < 1 || int(p.GetIndex()) > s.ports {
+			return fmt.Errorf("sim: option config: port %d does not exist", p.GetIndex())
+		}
+		s.current.Ports[p.GetIndex()-1] = p
+	}
+	s.current.Mirror, s.current.Lags = start.GetMirror(), start.GetLags()
+	return nil
 }
 
 func (s *Sim) reset() {

@@ -429,3 +429,24 @@ func TestPlanDoesNotWrite(t *testing.T) {
 		t.Skip("needs stage2 logic: diff.Switch is still a stub")
 	}
 }
+
+func TestOptionConfig(t *testing.T) {
+	s := newSim(t, map[string]string{"config": `{"vlans":[{"id":20},{"id":1}],` +
+		`"ports":[{"index":3,"enabled":true,"pvid":20,"untagged":[20]}],"mirror":{"destination":5,"sources":[4]}}`})
+	cfg := s.Config()
+	var vlans []int32
+	for _, v := range cfg.GetVlans() {
+		vlans = append(vlans, v.GetId())
+	}
+	if !slices.Equal(vlans, []int32{1, 20}) || cfg.GetPorts()[2].GetPvid() != 20 || cfg.GetPorts()[1].GetPvid() != 1 ||
+		len(cfg.GetPorts()) != DefaultPorts || cfg.GetMirror().GetDestination() != 5 {
+		t.Fatalf("%v", cfg)
+	}
+	for name, v := range map[string]string{
+		"not JSON": "x", "VLAN": `{"vlans":[{"id":5000}]}`, "port": `{"ports":[{"index":9}]}`,
+	} {
+		if _, err := New(driver.TargetConfig{Name: "s", Options: map[string]string{"config": v}}); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

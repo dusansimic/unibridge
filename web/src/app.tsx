@@ -13,6 +13,7 @@ const lazyPage = <K extends string>(load: () => Promise<Record<K, React.Componen
 const LoginPage = lazyPage(() => import("@/pages/login-page"), "LoginPage");
 const UnitsPage = lazyPage(() => import("@/pages/units-page"), "UnitsPage");
 const UnitDetailPage = lazyPage(() => import("@/pages/unit-detail-page"), "UnitDetailPage");
+const SeedPage = lazyPage(() => import("@/pages/seed-page"), "SeedPage");
 const PlansPage = lazyPage(() => import("@/pages/plans-page"), "PlansPage");
 const PlanDetailPage = lazyPage(() => import("@/pages/plan-detail-page"), "PlanDetailPage");
 const EventsPage = lazyPage(() => import("@/pages/events-page"), "EventsPage");
@@ -43,6 +44,7 @@ export function AppRoutes() {
           <Route path="/" element={<Navigate to="/units" replace />} />
           <Route path="/units" element={page(<UnitsPage />)} />
           <Route path="/units/:id" element={page(<UnitDetailPage />)} />
+          <Route path="/units/:id/seed" element={page(<SeedPage />)} />
           <Route path="/plans" element={page(<PlansPage />)} />
           <Route path="/plans/:id" element={page(<PlanDetailPage />)} />
           <Route path="/events" element={page(<EventsPage />)} />

@@ -8,6 +8,7 @@ import { ErrorAlert } from "@/components/error-alert";
 import { PageHeader } from "@/components/page-header";
 import { PortLegend, PortStrip, portDescription } from "@/components/port-strip";
 import { RelativeTime } from "@/components/relative-time";
+import { SeedCard } from "@/components/seed/seed-card";
 import { StatCard } from "@/components/stat-card";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -311,6 +312,7 @@ export function UnitDetailPage() {
           </AlertDescription>
         </Alert>
       )}
+      <SeedCard unit={unit} className="mb-4" />
       {unit.lastError && (
         <Alert variant="destructive" className="mb-4">
           <AlertTitle>Last error</AlertTitle>

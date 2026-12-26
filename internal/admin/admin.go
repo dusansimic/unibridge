@@ -33,6 +33,8 @@ type Options struct {
 	Config ConfigManager
 	// Controller owns the connection to the controller API. Nil: ControllerService answers unimplemented.
 	Controller ControllerManager
+	// Seeds copies the port config of devices into the controller. Nil: SeedService answers unimplemented.
+	Seeds SeedManager
 	// SessionTTL is the absolute session lifetime. Default 7 days.
 	SessionTTL time.Duration
 	// IdleTTL is the maximum time between two requests of a session. Default 24 hours.
@@ -53,6 +55,7 @@ type Server struct {
 	runtime    core.Runtime
 	config     ConfigManager
 	controller ControllerManager
+	seeds      SeedManager
 	log        *slog.Logger
 	version    string
 	secure     bool
@@ -90,6 +93,7 @@ func New(opts Options) (*Server, error) {
 		runtime:    opts.Runtime,
 		config:     opts.Config,
 		controller: opts.Controller,
+		seeds:      opts.Seeds,
 		log:        opts.Logger,
 		version:    opts.Version,
 		secure:     opts.SecureCookies,
@@ -118,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle(adminv1connect.NewEventServiceHandler(&eventService{s: s}, icpt))
 	mux.Handle(adminv1connect.NewConfigServiceHandler(&configService{s: s}, icpt))
 	mux.Handle(adminv1connect.NewControllerServiceHandler(&controllerService{s: s}, icpt))
+	mux.Handle(adminv1connect.NewSeedServiceHandler(&seedService{s: s}, icpt))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")

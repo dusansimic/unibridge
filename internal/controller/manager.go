@@ -274,9 +274,10 @@ func (m *Manager) Delete(ctx context.Context, etag, user string) error {
 	return nil
 }
 
-// Test connects with the values of a request, also before they are saved. It only reads, and it changes nothing.
-func (m *Manager) Test(ctx context.Context, in *adminv1.ControllerApi) (unifiapi.Info, error) {
-	_, cfg, err := m.prepare(ctx, in)
+// Test connects with the values of a request, also before they are saved. It only reads, and it changes nothing. The log
+// says who sent a key to which address, because a test makes no event.
+func (m *Manager) Test(ctx context.Context, in *adminv1.ControllerApi, user string) (unifiapi.Info, error) {
+	row, cfg, err := m.prepare(ctx, in)
 	if err != nil {
 		return unifiapi.Info{}, err
 	}
@@ -284,7 +285,31 @@ func (m *Manager) Test(ctx context.Context, in *adminv1.ControllerApi) (unifiapi
 	if err != nil {
 		return unifiapi.Info{}, fmt.Errorf("controller: %w", err) // prepare checked all values
 	}
+	m.o.Logger.Info("testing the connection to the controller API", "by", user, "url", cfg.URL, "site", cfg.Site, "key_env", row.KeyEnv)
 	return client.Info(ctx)
+}
+
+// ErrNoConnection means that there is no connection to the controller API that can be used.
+var ErrNoConnection = errors.New("there is no connection to the controller API that can be used")
+
+// Client returns a client of the stored connection, and the etag of the connection.
+func (m *Manager) Client(ctx context.Context) (*unifiapi.Client, string, error) {
+	row, ok, err := m.o.Store.GetController(ctx)
+	switch {
+	case err != nil:
+		return nil, "", fmt.Errorf("controller: %w", err)
+	case !ok:
+		return nil, "", ErrNoConnection
+	}
+	key, err := m.rowKey(row)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %w", ErrNoConnection, err)
+	}
+	client, err := unifiapi.New(unifiapi.Config{URL: row.URL, Site: row.Site, Fingerprint: row.Fingerprint, APIKey: key})
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %w", ErrNoConnection, err)
+	}
+	return client, row.ETag, nil
 }
 
 // Certificate reads the certificate of the console at url. It does not use the API key.

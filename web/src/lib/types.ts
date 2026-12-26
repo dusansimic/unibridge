@@ -117,6 +117,8 @@ export interface UnitView {
   controllerUrl?: string;
   portMap?: { uplink: number; protected: number[]; profilePortCount: number };
   snapshotAt?: Date | null;
+  /** The first config push to the device is done. */
+  firstPushDone: boolean;
 }
 
 export interface PortStatsView {
@@ -220,4 +222,69 @@ export interface ControllerView {
   updatedAt: Date | null;
   /** Why the connection cannot be used; empty when it is fine. */
   problem: string;
+}
+
+/** A VLAN of the device without a usable UniFi network. */
+export interface SeedVlanView {
+  vlan: number;
+  /** Name of the network that unibridge would create. */
+  name: string;
+  ports: number[];
+  create: boolean;
+  /** Why no network can be created; empty when it is possible. */
+  problem: string;
+}
+
+export interface SeedFieldView {
+  name: string;
+  /** Empty: the field is not set. */
+  before: string;
+  after: string;
+}
+
+/** "planned" is a write of a plan, or one without a known result. */
+export type SeedWriteStatus = "planned" | "done" | "failed" | "unknown" | "skipped";
+
+/** One write to the controller: a new network (port 0) or the override of one port. */
+export interface SeedWriteView {
+  unifiPort: number;
+  port: number;
+  vlan: number;
+  fields: SeedFieldView[];
+  status: SeedWriteStatus;
+  error: string;
+}
+
+export interface SeedSkippedView {
+  port: number;
+  unifiPort: number;
+  reasons: string[];
+}
+
+export interface SeedPlanView {
+  unitId: string;
+  digest: string;
+  controllerUrl: string;
+  site: string;
+  deviceName: string;
+  missingVlans: SeedVlanView[];
+  changes: ChangeView[];
+  writes: SeedWriteView[];
+  skipped: SeedSkippedView[];
+  notes: string[];
+  /** The safety gate holds the first push. */
+  firstPushHeld: boolean;
+}
+
+export type SeedStatus = "running" | "applied" | "failed" | "interrupted" | "unknown";
+
+export interface SeedView {
+  id: number;
+  unitId: string;
+  status: SeedStatus;
+  writes: SeedWriteView[];
+  error: string;
+  createdBy: string;
+  createdAt: Date | null;
+  finishedAt: Date | null;
 }

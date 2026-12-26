@@ -810,6 +810,7 @@ func (u *unitRT) status() UnitStatus {
 	st.SwitchInfo = u.info
 	st.PortMap = u.portMap
 	st.HeldPlanID = u.heldPlanID
+	st.FirstPushDone = u.firstPush
 	if u.runner != nil {
 		st.Adopted = u.runner.Adopted()
 		st.ControllerURL = u.runner.InformURL()

@@ -55,6 +55,8 @@ const (
 	EventConfigDeleted     = "config.deleted"
 	EventControllerSaved   = "controller.saved"
 	EventControllerDeleted = "controller.deleted"
+	EventSeedApplied       = "seed.applied"
+	EventSeedFailed        = "seed.failed"
 )
 
 // UnitKind says what a unit presents to the controller.
@@ -88,6 +90,7 @@ type UnitStatus struct {
 	Kind                                                       UnitKind
 	WirelessInfo                                               *modelv1.WirelessInfo     // wireless units only
 	Wireless                                                   *modelv1.WirelessSnapshot // wireless units only; no passphrases
+	FirstPushDone                                              bool                      // a push of this adoption is on the device
 }
 
 // Event is a runtime event.

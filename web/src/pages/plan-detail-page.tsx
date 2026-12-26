@@ -3,13 +3,14 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { Check, Info, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { usePlan } from "@/api/hooks";
+import { usePlan, useUnit } from "@/api/hooks";
 import { ApprovePlanDialog } from "@/components/approve-plan-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
 import { PageHeader } from "@/components/page-header";
 import { gateReasonText, PlanDiff } from "@/components/plan-diff";
 import { RelativeTime } from "@/components/relative-time";
+import { SeedCard } from "@/components/seed/seed-card";
 import { StatusBadge } from "@/components/status-badge";
 import { TableSkeleton } from "@/components/table-skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -25,6 +26,8 @@ export function PlanDetailPage() {
   const q = usePlan(validId ? planId : 0);
   const plan = q.data;
   const [confirming, setConfirming] = useState(false);
+  // Only for the card of the seed.
+  const unit = useUnit(plan?.status === "held" ? plan.unitId : "").data;
   useDocumentTitle(validId ? `Plan #${planId}` : "Plan");
 
   const notFound =
@@ -87,7 +90,8 @@ export function PlanDetailPage() {
           </>
         }
       />
-      {plan.status === "held" && (
+      {/* An open dialog stays: the reload after an approval must not remove it before its message. */}
+      {(plan.status === "held" || confirming) && (
         <ApprovePlanDialog plan={plan} open={confirming} onOpenChange={setConfirming} />
       )}
       <div className="space-y-4">
@@ -109,6 +113,7 @@ export function PlanDetailPage() {
             </AlertDescription>
           </Alert>
         )}
+        {plan.status === "held" && unit && <SeedCard unit={unit} />}
         {plan.status === "held" && (
           <Alert className="border-primary/40 bg-primary/5" data-testid="approve-callout">
             <Info />

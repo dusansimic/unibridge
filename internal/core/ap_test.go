@@ -933,3 +933,18 @@ func TestAccessPointRestart(t *testing.T) {
 		t.Fatalf("WLANs %s", got)
 	}
 }
+
+// A seed copies ports, and an access point has none.
+func TestAPHasNoSeed(t *testing.T) {
+	h := newAPHarness(t)
+	h.launch()
+	h.waitAP()
+	err := h.e.BeforeFirstPush(t.Context(), h.unit().ID, func(context.Context, core.SeedUnit) error {
+		t.Error("the seed runs")
+		return nil
+	})
+	var not *core.NotSeedableError
+	if !errors.As(err, &not) || !strings.Contains(not.Reason, "no switch ports") {
+		t.Fatalf("%v", err)
+	}
+}

@@ -48,7 +48,7 @@ func (f *fakeController) Delete(_ context.Context, etag, user string) error {
 	return f.call("delete " + etag + " " + user)
 }
 
-func (f *fakeController) Test(context.Context, *adminv1.ControllerApi) (unifiapi.Info, error) {
+func (f *fakeController) Test(context.Context, *adminv1.ControllerApi, string) (unifiapi.Info, error) {
 	return unifiapi.Info{Version: "v", SiteName: "n"}, f.call("test")
 }
 

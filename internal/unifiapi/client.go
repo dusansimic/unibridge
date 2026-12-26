@@ -13,11 +13,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dusansimic/unibridge/internal/redact"
@@ -97,7 +99,7 @@ func (c *Client) Info(ctx context.Context) (Info, error) {
 	found := false
 	for _, s := range sites {
 		if s.Name == c.cfg.Site {
-			out.SiteName, found = c.scrub(s.Desc), true
+			out.SiteName, found = c.Text(s.Desc), true
 		}
 	}
 	if !found {
@@ -110,14 +112,26 @@ func (c *Client) Info(ctx context.Context) (Info, error) {
 	if len(sys) == 0 {
 		return Info{}, &Error{Kind: ErrNotConsole, detail: "no system information"}
 	}
-	out.Version = c.scrub(sys[0].Version)
+	out.Version = c.Text(sys[0].Version)
 	return out, nil
 }
 
 // do sends one request to the classic API and decodes the data of the answer into out. path is below /api/. in and out
 // can be nil. All calls go through it.
+//
+// A request other than GET changes the console. When it was sent and the console did not say what happened, the error
+// is ErrNoAnswer.
 func (c *Client) do(ctx context.Context, method, path string, in, out any) (err error) {
+	var sent atomic.Bool // a write got a connection, so the console can have it
+	if method != http.MethodGet {
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(httptrace.GotConnInfo) { sent.Store(true) },
+		})
+	}
 	defer func() {
+		if err != nil && sent.Load() && !errors.Is(err, ErrAPI) && !errors.Is(err, ErrKeyRefused) && !errors.Is(err, ErrSiteNotFound) {
+			err = &Error{Kind: ErrNoAnswer, detail: err.Error()}
+		}
 		var e *Error
 		if errors.As(err, &e) {
 			e.detail = c.scrub(e.detail)
@@ -165,18 +179,21 @@ func decode(status int, body []byte, out any) error {
 		Meta *struct{ RC, Msg string }
 		Data json.RawMessage
 	}
-	if json.Unmarshal(body, &answer) != nil {
-		return notConsole
-	}
+	readable := json.Unmarshal(body, &answer) == nil
 	var rc, msg string
-	if answer.Meta != nil {
+	if readable && answer.Meta != nil {
 		rc, msg = answer.Meta.RC, answer.Meta.Msg
 	}
 	switch {
+	case status == http.StatusTooManyRequests || status >= 500:
+		// The proxy of the console answers so, without JSON, while the Network application starts.
+		return &Error{Kind: ErrBusy, detail: fmt.Sprintf("HTTP status %d", status)}
 	case msg == noSiteContext:
 		return &Error{Kind: ErrSiteNotFound}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return &Error{Kind: ErrKeyRefused}
+	case !readable:
+		return notConsole
 	case rc == "error":
 		if !apiCodeRe.MatchString(msg) {
 			msg = ""

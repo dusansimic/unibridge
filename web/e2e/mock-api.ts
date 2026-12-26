@@ -5,6 +5,7 @@
 import type { Page, Route } from "@playwright/test";
 import { configCall, makeTargets, type ConfigState } from "./mock-config";
 import { controllerCall, type MockController } from "./mock-controller";
+import { makeSeedState, seedCall, type MockSeed } from "./mock-seed";
 
 type Json = Record<string, unknown>;
 
@@ -176,6 +177,7 @@ function makeUnits(): Json[] {
       lastCollect: iso(95),
       lastError: "collect: dial tcp 192.0.2.12:80: i/o timeout",
       switchInfo: switchInfo(5, { ...CAPS_FULL, byteCounters: false, igmpGlobal: false }),
+      firstPushDone: true,
       snapshot: snapshot(
         [1, 2, 3, 4, 5].map((i) => ({
           index: i,
@@ -346,6 +348,7 @@ export interface MockApi {
     config: ConfigState;
     /** The connection to the controller API; null: none, the default. */
     controller: MockController | null;
+    seed: MockSeed;
   };
   /** Block logins as after too many failures; `retryAfter` is the Retry-After header in seconds. */
   throttleLogin(retryAfter?: number): void;
@@ -427,6 +430,7 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
       events: makeEvents(),
       config: { targets: makeTargets(NOW), fileTargets: "FILE_TARGETS_NONE" },
       controller: null,
+      seed: makeSeedState(),
     },
     delayMethod(method, ms) {
       delays.set(method, ms);
@@ -498,13 +502,15 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
     const s = api.state;
     const ok = (json: unknown = {}) => route.fulfill({ json: json as object });
 
-    if (service === "ConfigService" || service === "ControllerService") {
+    if (["ConfigService", "ControllerService", "SeedService"].includes(service)) {
       if (!isAdmin) return connectError(route, 403, "permission_denied", "admin only");
       const user = String(me["username"]);
       const reply =
         service === "ConfigService"
           ? configCall(s.config, method, body, user)
-          : controllerCall(s, method, body, user);
+          : service === "ControllerService"
+            ? controllerCall(s, method, body, user)
+            : seedCall(s, method, body, user);
       if (!("ok" in reply)) {
         const { status, ...error } = reply;
         return route.fulfill({ status, json: error });

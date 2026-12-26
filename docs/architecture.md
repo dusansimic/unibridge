@@ -21,6 +21,7 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `internal/secretbox` | Encryption of the stored secrets with a key file |
 | `internal/controller` | The optional connection to the API of the UniFi Network application: storage, key rules |
 | `internal/unifiapi` | Client of that API: API key, certificate pin |
+| `internal/seed` | [Seed](#seed): copies the port config of a switch into the controller before the first push |
 | `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet`, `WirelessFacet` interfaces |
 | `internal/driver/{sim,tplinkess,linuxbridge,mikrotik,remote,serve}` | Drivers and the remote driver adapter and server |
 | `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
@@ -196,7 +197,7 @@ The database holds the targets. The config file holds only the settings that uni
 
 unibridge does not need the API of the UniFi Network application: it talks to the controller by the inform protocol.
 An admin can add one connection to that API, to prepare the config of a new switch. There is none by default, and
-nothing connects by itself. For now unibridge only reads from it (the connection test).
+nothing connects by itself. unibridge writes to it only for a [seed](#seed) that an admin applies.
 
 - **Admin API**: `ControllerService`, admins only. `SaveController` does not connect. `TestController` connects with the
   values of the request. `GetControllerCertificate` makes only a TLS handshake: no HTTP request and no key.
@@ -211,6 +212,58 @@ nothing connects by itself. For now unibridge only reads from it (the connection
 - **Errors**: an error never has the key, a header or a response body of the console.
 - **Events**: `controller.saved` and `controller.deleted` name only the user, because all users can read events. Each one
   is written in the transaction of its change.
+
+### Seed
+
+After adoption the controller has its default config for the switch, so its first push wants to change a switch that has
+VLANs. A seed copies the port config of the device into the UniFi config of that device before the first push. Then the
+push changes nothing or only little. It is optional: an admin makes a plan, reads it and applies it (`SeedService`,
+admins only; the package is `internal/seed`).
+
+**What it writes.** Only these two requests, in the configured site and for the device with the MAC of the unit:
+
+- `POST rest/networkconf`: a VLAN-only network for each missing VLAN that the admin selected.
+- `PUT rest/device/<id>`: `port_overrides`, one request for all ports.
+
+An existing network is never changed, nothing is deleted and nothing is rolled back. A protected port (also the uplink) is
+never written. Unknown fields of an override and the overrides of other ports stay as they are.
+
+**When.** Only for an adopted unit whose first push is not on the device. The whole call holds the lock of the unit
+(`core.Engine.BeforeFirstPush`), so no push is applied during a seed. The seed does not change the safety gate or a held
+plan: the controller sends a new push after the write, and the gate holds it as each first push. A gate that is off, or
+that has `first-push` in `auto_approve`, applies that push. The plan says so (`first_push_held`), and the UI shows a
+warning.
+
+**Plan.** unibridge reads the config of the device from the driver, and the networks and the overrides from UniFi. It
+shows the changes from the UniFi config to the device config, in device port numbers, and each write with its fields. A
+port that differs and cannot be copied is listed with the reason, for example a port profile, a voice network, a LAG, a
+mirror, half duplex, a VLAN without a network, or a UniFi config that unibridge cannot read. Port names, mirror, LAGs
+and system settings are never copied. The controller sends a port without a VLAN as a disabled port. Thus a UniFi port
+that blocks all VLANs counts as disabled, and an enabled device port without a VLAN cannot be copied. The port request
+sends the overrides of all ports, and UniFi replaces the id of a network that does not exist. So when a port that the
+seed does not change has such an id, no port is written, and the plan names that port.
+
+**New networks.** UniFi stores the networks that a port with a custom list does **not** carry. About 0.1 seconds after a
+new network, UniFi adds it to that list on all devices, so that these ports do not carry it (measured on 10.6.109 and
+11.1.61). This job replaces all overrides of a device, as the request of the seed does. Thus the plan does not count a
+new network on a port that has a custom list already, and unibridge waits 3 seconds between the last new network and the
+port request, and 3 seconds before it reads the ports back. UniFi sends a disabled network to a switch as an enabled
+one, so the plan makes no difference between them.
+
+**Apply.** The plan has a digest of all that the admin sees and all that is written, and the etag of the connection.
+unibridge makes the plan again and writes only when the digest is the same. Before the port request it reads the
+networks and the device again, and stops when a network (not only its name) or a port that it writes is not as in the
+plan. After the request it reads the device again and compares, because UniFi can change a value without an error.
+
+**Result.** The seed is stored before the first write. Before each request its writes are stored as `unknown`, so a stop
+of unibridge leaves a true record. Each write ends as `done`, `failed`, `unknown` (sent, without a usable answer: it can
+be written or not) or `skipped` (not sent). The first failure stops the seed. The end of the request of the admin stops
+it only before the first write. All of it has a time limit of 60 seconds, and no write starts after the start of a
+shutdown. A seed that ran when unibridge stopped is `interrupted` after the next start. The next plan of the unit does the same
+with a record whose last save failed.
+
+**Events**: `seed.applied` and `seed.failed` have the unit, the user and the counts of the writes, and no name of a
+network. The last one is written in the transaction of the result.
 
 ## Record mode and replay tests
 
@@ -298,7 +351,7 @@ Queries are sqlc files in `db/queries/sqlite`. Timestamps are Unix milliseconds.
 A secret of a target is a reference to an environment variable, or a value that is stored encrypted (AES-256-GCM) with
 the key in `<database path>.key`. The same is true for the API key of the [controller API](#controller-api). The API
 never returns a secret value. The inform auth key is a secret and is redacted in
-the API.
+the API. The table `seeds` keeps each [seed](#seed) with its writes and changes.
 
 ## Admin
 
