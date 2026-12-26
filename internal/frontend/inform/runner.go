@@ -124,6 +124,8 @@ type Runner struct {
 	failStreak int
 	lastReply  string // the last error reply that has an event in this fail streak
 
+	pushMu sync.Mutex // held while a reply or MarkApplied changes the session, so that the pending push stays the same
+
 	rejects int // HTTP 400 replies in a row that can mean a forget; only InformOnce uses it
 }
 
@@ -257,8 +259,22 @@ func (r *Runner) SessionState() inform.SessionState { return r.sess.State() }
 // Pending returns the config push that waits for MarkApplied.
 func (r *Runner) Pending() (cfgversion, systemCfg string, ok bool) { return r.sess.Pending() }
 
-// MarkApplied reports the pending push as live; the next inform carries its cfgversion.
-func (r *Runner) MarkApplied(cfgversion string) error {
+// apply gives a reply to the session.
+func (r *Runner) apply(reply []byte) []inform.Effect {
+	r.pushMu.Lock()
+	defer r.pushMu.Unlock()
+	return r.sess.Apply(r.o.Now(), reply)
+}
+
+// MarkApplied reports the push with this cfgversion and content as live; the next inform carries its cfgversion.
+// It does nothing when another push has replaced it. The session compares only the cfgversion, but the
+// controller can send other content with the same one.
+func (r *Runner) MarkApplied(cfgversion, systemCfg string) error {
+	r.pushMu.Lock()
+	defer r.pushMu.Unlock()
+	if _, cfg, ok := r.sess.Pending(); !ok || cfg != systemCfg {
+		return nil
+	}
 	if err := r.sess.MarkApplied(cfgversion); err != nil {
 		return fmt.Errorf("inform: save session state: %w", err)
 	}
@@ -387,7 +403,7 @@ func (r *Runner) InformOnce(ctx context.Context) {
 		return
 	}
 	r.record(resp, body, pkt.Payload)
-	r.handle(r.sess.Apply(r.o.Now(), pkt.Payload), ForgetSetDefault)
+	r.handle(r.apply(pkt.Payload), ForgetSetDefault)
 }
 
 // record passes a round trip to the recorder. resp is nil when there was no complete answer.
@@ -407,7 +423,7 @@ func (r *Runner) record(resp *http.Response, body, reply []byte) {
 // that only once, then it answers 400 to every inform with the forgotten key.
 func (r *Runner) forget() {
 	r.log.Warn("the controller refuses the inform key, going back to pending adoption", "replies", r.o.ForgetAfter)
-	r.handle(r.sess.Apply(r.o.Now(), []byte(`{"_type":"setdefault"}`)), ForgetHTTP400)
+	r.handle(r.apply([]byte(`{"_type":"setdefault"}`)), ForgetHTTP400)
 }
 
 // ipHost reports whether the host of an inform URL is an IP literal.

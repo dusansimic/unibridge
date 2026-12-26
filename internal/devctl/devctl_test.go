@@ -89,7 +89,7 @@ func TestDemoScenarioAdoptAndPush(t *testing.T) {
 	if len(cfgs) != 0 {
 		t.Fatal("re-sent push must not trigger twice")
 	}
-	if err := r.MarkApplied(v); err != nil {
+	if err := r.MarkApplied(v, cfg); err != nil {
 		t.Fatal(err)
 	}
 	r.Kick()

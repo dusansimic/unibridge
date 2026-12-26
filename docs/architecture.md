@@ -69,6 +69,18 @@ A change to a protected port is refused and reported in `commit_errors`. When a 
 there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
 Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
 
+A push is its `cfgversion` and the SHA-256 of its `system_cfg`. The controller can send other content with the same
+`cfgversion` (measured with Network 11.1.61: a change was undone while the push was held, and the controller restarted),
+so unibridge compares both:
+
+- Other content is always planned again, also when the version or the changes are the same. The new plan supersedes the
+  held plan, and the safety gate checks it. Only when the controller goes back to the push that is
+  already applied, nothing is pending: there is no new plan, and an approval of the held plan is refused.
+- An approval is for the content of the plan. When the pending push has other content, unibridge refuses the approval
+  (`ErrStalePlan`), writes nothing and plans the new content.
+- When the content changes while unibridge applies a plan, only the old content is on the device. unibridge does not
+  report the push as applied, and plans the push that is pending then.
+
 ## Record mode and replay tests
 
 With `debug.record_dir`, unibridge writes one file for each inform and its answer to `<record_dir>/<target>-<index>/`,
