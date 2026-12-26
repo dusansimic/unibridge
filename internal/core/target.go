@@ -54,6 +54,35 @@ func (t *targetRT) start(parent context.Context) {
 // target still stops, and nothing can take its place: a second driver target for the same device must not open before the
 // first one is closed. A later stop waits again.
 func (t *targetRT) stop() bool {
+	t.beginStop()
+	limit := time.NewTimer(t.e.tun.stopTimeout())
+	defer limit.Stop()
+	for closing := t.e.closing; ; {
+		select {
+		case <-t.ended:
+			return true
+		case <-closing: // the shutdown does not wait so long
+			closing = nil
+			limit.Reset(time.Until(t.e.closeBy))
+		case <-limit.C:
+			select {
+			case <-t.ended:
+				return true
+			default:
+			}
+			t.mu.Lock()
+			t.stuck = true
+			t.mu.Unlock()
+			for _, u := range t.units {
+				u.setOpenError(ErrDriverStuck)
+			}
+			return false
+		}
+	}
+}
+
+// beginStop starts the stop and does not wait for it.
+func (t *targetRT) beginStop() {
 	t.stopOnce.Do(func() {
 		go func() {
 			defer close(t.ended)
@@ -69,25 +98,6 @@ func (t *targetRT) stop() bool {
 			t.close()
 		}()
 	})
-	limit := time.NewTimer(t.e.tun.stopTimeout())
-	defer limit.Stop()
-	for closing := t.e.closing; ; {
-		select {
-		case <-t.ended:
-			return true
-		case <-closing: // the shutdown does not wait so long
-			closing = nil
-			limit.Reset(time.Until(t.e.closeBy))
-		case <-limit.C:
-			t.mu.Lock()
-			t.stuck = true
-			t.mu.Unlock()
-			for _, u := range t.units {
-				u.setOpenError(ErrDriverStuck)
-			}
-			return false
-		}
-	}
 }
 
 // failure returns why the target does not run, nil when it runs.

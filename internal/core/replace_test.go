@@ -612,6 +612,59 @@ func TestHeldPlanGetsNewReasons(t *testing.T) {
 	})
 }
 
+// The MAC of a deleted unit went to another unit. When the old unit comes back, it must not take it again.
+func TestMissingDeviceMACOfAnotherUnit(t *testing.T) {
+	const mac = "02:11:22:33:44:55"
+	first := probeTargetCfg("lab", 1)
+	first.Units[0].MAC = mac
+	ctl := newInformCounter(t)
+	h, _ := startProbe(t, func(h *harness) {
+		h.cfg.Controller.InformURL = ctl.url
+		probeNow.Load().set(func() { probeNow.Load().noMAC = true })
+	}, first)
+	waitFor(t, "informs", func() bool { return ctl.count(mac) > 0 })
+	if err := h.e.ReplaceTarget("lab", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	renamed := probeTargetCfg("office", 1)
+	renamed.Units[0].MAC = mac
+	h.replace(renamed, nil)
+	h.replace(probeTargetCfg("lab", 1), nil)
+	waitFor(t, "informs with another MAC", func() bool { u := h.unit(); return u.MAC != mac && ctl.count(u.MAC) > 0 })
+	if u, _ := h.e.Unit("office/1"); u.MAC != mac || h.row().MAC == mac {
+		t.Fatalf("office %s, lab %s", u.MAC, h.row().MAC)
+	}
+}
+
+// After an edit of the device, the old plan must not be approved before it is made again.
+func TestApproveOfAnOldView(t *testing.T) {
+	h, p := startAdopted(t)
+	h.firstPush()
+	h.replace(probeTargetCfg("lab", 1), nil)
+	h.waitConnected()
+	id := h.holdPush("v2", demoCfg(t)+"# again\n")
+	applies := p.dev("lab").Applies()
+	p.set(func() { p.planErr = errors.New("busy") })
+	h.replace(probeTargetCfg("lab", 1), func() error {
+		_, err := h.st.SaveTarget(t.Context(), store.Target{Name: "lab", Spec: "{}"}, "", store.UnitReset{FirstPush: []string{"lab/1"}})
+		return err
+	})
+	h.waitConnected()
+	n := h.count(core.EventError)
+	waitFor(t, "the planning fails", func() bool { return h.count(core.EventError) >= max(n, 1) })
+	p.set(func() { p.planErr = nil })
+	if err := h.e.ApprovePlan(t.Context(), id, "alice"); !errors.Is(err, core.ErrStalePlan) && !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("approve: %v", err)
+	}
+	waitFor(t, "the new plan", func() bool {
+		held := h.plans(store.PlanHeld)
+		return len(held) == 1 && held[0].ID != id && slices.Contains(held[0].GateReasons, "first-push")
+	})
+	if got := p.dev("lab").Applies(); got > applies {
+		t.Fatalf("applied %d times", got)
+	}
+}
+
 func TestBrokenManagedTargetDoesNotStopNew(t *testing.T) {
 	ctl := newInformCounter(t)
 	drv, model, stored, env := probeTargetCfg("drv", 1), probeTargetCfg("model", 1), probeTargetCfg("stored", 1), probeTargetCfg("env", 1)
@@ -761,12 +814,16 @@ func TestReplaceWithAStuckDriver(t *testing.T) {
 
 // The shutdown does not wait for a stuck driver, also not when an edit waits for it.
 func TestCloseWithAStuckDriver(t *testing.T) {
-	g := newGate()
+	g, log := newGate(), &lockedBuffer{}
+	healthy := probeTargetCfg("other", 1)
+	healthy.Options["ports"] = "no number" // it never opens, so it can stop at once
 	h, _ := startProbe(t, func(h *harness) {
 		h.opts = append(h.opts, core.WithTimeouts(150*time.Millisecond, 150*time.Millisecond))
+		h.log = slog.NewTextHandler(log, nil)
 		probeNow.Load().set(func() { probeNow.Load().openGate = g })
 	}, probeTargetCfg("lab", 1))
 	g.awaitEntry(t)
+	h.replace(healthy, nil)
 	next := probeTargetCfg("lab", 1)
 	edit := async(func() error { return h.e.ReplaceTarget("lab", &next, nil) })
 	if err := result(t, async(h.e.Close)); err != nil {
@@ -774,6 +831,11 @@ func TestCloseWithAStuckDriver(t *testing.T) {
 	}
 	if err := result(t, edit); err == nil {
 		t.Fatal("the edit must fail")
+	}
+	for line := range strings.Lines(log.String()) {
+		if strings.Contains(line, "does not stop") && strings.Contains(line, "target=other") {
+			t.Fatalf("a healthy target is reported: %s", line)
+		}
 	}
 	g.Release()
 }

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -194,6 +195,10 @@ func (e *Engine) shutdown() {
 		}
 		e.closeBy = time.Now().Add(min(shutdownTimeout, e.tun.stopTimeout()))
 		close(e.closing)
+		// All targets stop now: a ReplaceTarget that waits for a stuck driver must not use up the time of the others.
+		for _, t := range e.targetList() {
+			t.beginStop()
+		}
 		// Waits for a running ReplaceTarget. It does not start a target any more, because closed is set.
 		e.replaceMu.Lock()
 		defer e.replaceMu.Unlock()
@@ -217,6 +222,21 @@ func (e *Engine) targetList() []*targetRT {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return slices.Clone(e.targets)
+}
+
+// macInUse reports whether another unit has this MAC now.
+func (e *Engine) macInUse(mac, except string) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for id, u := range e.units {
+		u.mu.RLock()
+		used := strings.EqualFold(u.mac, mac)
+		u.mu.RUnlock()
+		if used && id != except {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) unit(id string) (*unitRT, bool) {

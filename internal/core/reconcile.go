@@ -269,16 +269,8 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		return false
 	}
 
-	uc := *u.uc.Load()
-	u.mu.RLock()
-	first := !u.firstPush
-	u.mu.RUnlock()
-	dec := gate.Evaluate(u.gateCfg, gate.Input{Switch: ps.sw, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN})
-	reasons := make([]string, 0, len(dec.Reasons))
-	for _, r := range dec.Reasons {
-		reasons = append(reasons, string(r))
-	}
-	if !dec.Hold {
+	hold, reasons := u.checkGate(ps)
+	if !hold {
 		// A plan that waits for approval stays held, also when an edit or a restart changed the gate.
 		waiting, ok, err := u.waitingPlan(ctx, ver, cfgSHA(raw))
 		if err != nil {
@@ -286,10 +278,10 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 			return true
 		}
 		if ok {
-			dec.Hold, reasons = true, waiting.GateReasons
+			hold, reasons = true, waiting.GateReasons
 		}
 	}
-	if dec.Hold {
+	if hold {
 		u.holdPlan(ctx, ver, cfgSHA(raw), ps, pl.rejected, reasons)
 		return false
 	}
@@ -299,6 +291,20 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		u.log.Warn("recording the applied plan failed", "error", err)
 	}
 	return false
+}
+
+// checkGate returns whether the gate holds a plan now, and why.
+func (u *unitRT) checkGate(ps *planSet) (hold bool, reasons []string) {
+	uc := *u.uc.Load()
+	u.mu.RLock()
+	first := !u.firstPush
+	u.mu.RUnlock()
+	dec := gate.Evaluate(u.gateCfg, gate.Input{Switch: ps.sw, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN})
+	reasons = make([]string, 0, len(dec.Reasons))
+	for _, r := range dec.Reasons {
+		reasons = append(reasons, string(r))
+	}
+	return dec.Hold, reasons
 }
 
 // holdPlan stores a held plan. A held plan for the same push is kept as it is when it shows the same to an admin: the
@@ -334,7 +340,11 @@ func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rej
 		u.emit(EventError, "storing the held plan failed: "+err.Error(), nil)
 		return
 	}
-	u.supersedePlans(ctx, old, "a newer push replaced it")
+	why := "a newer push replaced it"
+	if len(old) > 0 && old[0].CfgVersion == ver && old[0].SystemCfgSHA256 == sha {
+		why = "the same push has a new plan, because the config or the device changed"
+	}
+	u.supersedePlans(ctx, old, why)
 	u.held = &heldPlan{id: p.ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected, reasons: reasons}
 	u.setHeldID(p.ID)
 	u.emit(EventPlanHeld, fmt.Sprintf("config push held for approval (%d changes): %v", len(ps.changes), reasons),
@@ -389,13 +399,17 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 	}
 	h := u.held
 	if h == nil || h.id != cur.ID {
-		// The plan was loaded from the database after a restart: plan again and compare.
+		// The plan was loaded from the database after a restart or an edit: plan again and compare. The admin must have seen
+		// the state of the device and all reasons of the gate. A looser gate can have fewer reasons now.
 		pl, err := u.plan(ctx, raw)
 		if err != nil {
 			return fmt.Errorf("core: plan again: %w", err)
 		}
-		if !sameChanges(pl.ps.changes, cur.Changes) {
-			return fmt.Errorf("%w: the device changed since the plan was made", ErrStalePlan)
+		_, reasons := u.checkGate(pl.ps)
+		unseen := func(r string) bool { return !slices.Contains(cur.GateReasons, r) }
+		if !sameView(pl.ps.changes, cur.Changes) || slices.ContainsFunc(reasons, unseen) {
+			u.wakeUp() // makes the new plan
+			return fmt.Errorf("%w: the config or the device changed since the plan was made", ErrStalePlan)
 		}
 		h = &heldPlan{id: cur.ID, cfgver: ver, sha: cur.SystemCfgSHA256, ps: pl.ps, rejected: pl.rejected}
 	}

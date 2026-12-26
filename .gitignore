@@ -5,6 +5,8 @@ coverage/
 *.db
 *.db-wal
 *.db-shm
+*.db.key
+*.db.key.tmp-*
 .env.local
 # The recording of docs/upgrade-unifi.md. The salt is private.
 /record/
