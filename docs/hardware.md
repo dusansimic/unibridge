@@ -1,6 +1,9 @@
 # Hardware and environment
 
-Test hardware of the project owner. unibridge is not affiliated with Ubiquiti or TP-Link.
+Test hardware of the project owner. unibridge is not affiliated with Ubiquiti, TP-Link or MikroTik.
+
+The `mikrotik` driver is **not tested on real hardware**, only on RouterOS CHR in a virtual machine
+(see [drivers/mikrotik.md](drivers/mikrotik.md)). The hardware below is for the other parts.
 
 | Item | Value |
 | --- | --- |
