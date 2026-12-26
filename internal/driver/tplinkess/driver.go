@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -95,6 +96,9 @@ func New(cfg driver.TargetConfig) (*Target, error) {
 	return t, nil
 }
 
+// hostRe has the characters of an IPv4 address or a host name. The Go resolver refuses a name with another one.
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9._-]*$`)
+
 func clientConfig(cfg driver.TargetConfig) (escp.Config, model.PortSet, error) {
 	var ec escp.Config
 	var protected model.PortSet
@@ -123,6 +127,9 @@ func clientConfig(cfg driver.TargetConfig) (escp.Config, model.PortSet, error) {
 	}
 	if cfg.Address == "" && ec.MAC.IsZero() {
 		return ec, 0, errors.New("tplink-ess: address (switch IP) or option mac is required")
+	}
+	if !hostRe.MatchString(cfg.Address) { // escp shows the host in its errors, and a wrong address can have a password
+		return ec, 0, errors.New("tplink-ess: the address must be an IPv4 address or a host name, without a scheme or a port")
 	}
 	if v := o["timeout"]; v != "" {
 		d, err := time.ParseDuration(v)
