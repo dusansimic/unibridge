@@ -696,14 +696,32 @@ func TestRefusals(t *testing.T) {
 
 	for name, des := range map[string]*modelv1.SwitchConfig{
 		"range":    desired(ids(1, 4095)),
-		"port":     desired(ids(1), port(9, 1, ids(1), nil)),
 		"both":     desired(ids(1), port(2, 1, ids(1), ids(1))),
 		"tag vlan": desired(ids(1), port(2, 1, ids(1), ids(0))),
 	} {
-		if _, err := tg.PlanPorts(t.Context(), 1, des); err == nil {
-			t.Errorf("%s: no error", name)
+		if _, err := tg.PlanPorts(t.Context(), 1, des); !refused(err) {
+			t.Errorf("%s: want a refusal, got %v", name, err)
 		}
 	}
+
+	// Core tries these again: the port number comes from the config of unibridge, and the owner can repair the layout.
+	temporary := func(what string, n int32) {
+		t.Helper()
+		if _, err := tg.PlanPorts(t.Context(), 1, desired(ids(1), port(n, 1, ids(1), nil))); err == nil || refused(err) {
+			t.Errorf("%s: want a temporary error, got %v", what, err)
+		}
+	}
+	temporary("port that does not exist", 9)
+	d.Patch(menuBridge, "name", "bridge", map[string]string{"vlan-filtering": "false"})
+	temporary("layout", 2)
+	d.OnRequest(func(mikrotiktest.Request) *mikrotiktest.Fault { return &mikrotiktest.Fault{Drop: true} })
+	temporary("no answer", 2)
+}
+
+// refused reports whether core takes err as permanent.
+func refused(err error) bool {
+	_, ok := driver.Refused(err)
+	return ok
 }
 
 func TestFailedWrite(t *testing.T) {

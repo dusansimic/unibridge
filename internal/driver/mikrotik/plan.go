@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/dusansimic/unibridge/internal/driver"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 	"github.com/dusansimic/unibridge/internal/model/diff"
 )
@@ -35,8 +36,19 @@ type opaque struct {
 	Desired json.RawMessage `json:"desired"`
 }
 
+// checkPorts returns an error for a port that does not exist. That is not a refusal: the port numbers come from the
+// config of unibridge, and the push must wait until they are correct.
+func checkPorts(des *modelv1.SwitchConfig, ports int) error {
+	for _, pc := range des.GetPorts() {
+		if n := pc.GetIndex(); n < 1 || int(n) > ports {
+			return fmt.Errorf("port %d does not exist on this switch", n)
+		}
+	}
+	return nil
+}
+
 // checkDesired returns an error for a request that no switch can do.
-func checkDesired(des *modelv1.SwitchConfig, ports int) error {
+func checkDesired(des *modelv1.SwitchConfig) error {
 	checkVLAN := func(ids ...int32) error {
 		for _, id := range ids {
 			if id < 1 || id > maxVLAN {
@@ -52,9 +64,6 @@ func checkDesired(des *modelv1.SwitchConfig, ports int) error {
 	}
 	for _, pc := range des.GetPorts() {
 		n := pc.GetIndex()
-		if n < 1 || int(n) > ports {
-			return fmt.Errorf("port %d does not exist on this switch", n)
-		}
 		ids := slices.Concat(pc.GetUntagged(), pc.GetTagged())
 		if pc.Pvid != nil {
 			ids = append(ids, pc.GetPvid())
@@ -213,8 +222,11 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 	if desired == nil {
 		desired = &modelv1.SwitchConfig{}
 	}
-	if err := checkDesired(desired, len(t.keys)); err != nil {
+	if err := checkPorts(desired, len(t.keys)); err != nil {
 		return nil, t.wrap("plan", err)
+	}
+	if err := checkDesired(desired); err != nil {
+		return nil, fmt.Errorf("mikrotik: plan: %w", &driver.RefusedError{Reason: err.Error()})
 	}
 	st, err := t.read(ctx)
 	if err != nil {
@@ -267,7 +279,7 @@ func (t *Target) checkPlan(ctx context.Context, plan *modelv1.SwitchPlan) (*mode
 	if err := protojson.Unmarshal(op.Desired, desired); err != nil {
 		return nil, fmt.Errorf("the plan state is not readable: %w", err)
 	}
-	if err := checkDesired(desired, len(t.keys)); err != nil {
+	if err := cmp.Or(checkPorts(desired, len(t.keys)), checkDesired(desired)); err != nil {
 		return nil, fmt.Errorf("the plan state: %w", err)
 	}
 	return desired, nil

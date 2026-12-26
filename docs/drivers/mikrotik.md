@@ -319,6 +319,13 @@ only if every other address of the device is outside the bridge or on the same V
 When the VLAN is unknown, unibridge holds **each** PVID and membership change for approval. To avoid that, connect
 unibridge to the management subnet of the device.
 
+## Errors while planning
+
+- **Permanent:** port settings that can never work (a VLAN ID out of the range 1 to 4094, or a port that is tagged and
+  untagged in one VLAN). unibridge reports them to UniFi as a commit error and does not try again.
+- **Temporary:** the device does not answer, the layout is refused, or a port number does not exist. unibridge tries the
+  push again until you solve the problem.
+
 ## Limits
 
 - **No test on hardware.** See the top of this page.
