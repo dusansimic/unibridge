@@ -65,6 +65,16 @@ message ApplyPortsResponse {
   unibridge.model.v1.ApplyResult result = 1;
 }
 
+// SettingRefused is an error detail of PlanPorts and PlanSystem. It says that the device or the driver can never take
+// the setting. The client then reports it and does not try again. Each error without this detail is temporary, also
+// CodeUnimplemented, because a proxy can cause that code too. Use CodeFailedPrecondition for the error.
+message SettingRefused {
+  // PlanSystem: the field of SystemConfig, for example "ntp_servers". Empty: all settings of the request.
+  string setting = 1;
+  // Text for the admin, without credentials.
+  string reason = 2;
+}
+
 service SystemService {
   // CurrentSystem reads the system settings from the device. It never writes.
   rpc CurrentSystem(CurrentSystemRequest) returns (CurrentSystemResponse);

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/dusansimic/unibridge/internal/driver"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 	"github.com/dusansimic/unibridge/internal/model/diff"
 )
@@ -207,8 +208,14 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 	}
 	current := t.config(st)
 	dn := expandTagAll(desired, current)
+	for _, pc := range dn.GetPorts() {
+		if n := pc.GetIndex(); n < 1 || int(n) > len(t.ports) {
+			// Not a refusal: the port map of unibridge does not agree with the option ports. The push must wait for the fix.
+			return nil, fmt.Errorf("linux-bridge plan: port %d does not exist on this bridge", n)
+		}
+	}
 	if err := t.validate(dn); err != nil {
-		return nil, fmt.Errorf("linux-bridge plan: %w", err)
+		return nil, fmt.Errorf("linux-bridge plan: %w", &driver.RefusedError{Reason: err.Error()})
 	}
 	changes := diff.Switch(current, dn)
 	ports := desiredPorts(dn)
@@ -236,7 +243,7 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 			}
 		}
 		if err != nil {
-			return nil, fmt.Errorf("linux-bridge plan: port %d: %w", n, err)
+			return nil, fmt.Errorf("linux-bridge plan: %w", &driver.RefusedError{Reason: fmt.Sprintf("port %d: %v", n, err)})
 		}
 		if !t.protected[n] {
 			for id := range want {

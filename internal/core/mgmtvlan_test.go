@@ -23,6 +23,7 @@ import (
 type device struct {
 	*sim.Sim
 	readErr   atomic.Pointer[error] // what CurrentSystem returns instead of the settings
+	failed    atomic.Int32          // CurrentSystem calls that returned readErr
 	noMgmtCap atomic.Bool           // report no mgmt_vlan capability
 }
 
@@ -36,6 +37,7 @@ func (d *device) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInf
 
 func (d *device) CurrentSystem(ctx context.Context, unit int32) (*modelv1.SystemConfig, error) {
 	if err := d.readErr.Load(); err != nil {
+		d.failed.Add(1)
 		return nil, *err
 	}
 	return d.Sim.CurrentSystem(ctx, unit)
@@ -211,7 +213,9 @@ func TestFailedMgmtVLANReadRetriesThePush(t *testing.T) {
 	d.failRead(errors.New("device is busy"))
 	h = h.restart()
 	h.ctl.push("v2", mgmtCfg(t, "20", addVLAN20...))
-	waitFor(t, "two failed attempts", func() bool { return h.count(core.EventError) >= 2 })
+	n := d.failed.Load()
+	waitFor(t, "more failed attempts", func() bool { return h.count(core.EventError) >= 1 && d.failed.Load() >= n+3 })
+	h.waitCount(core.EventError, 1)
 	if h.ctl.reported() != "v1" || h.unit().HeldPlanID != 0 || d.Applies() != applies {
 		t.Fatalf("the push must wait: reported %v, applies %d", h.ctl.reported(), d.Applies())
 	}

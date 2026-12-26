@@ -120,6 +120,7 @@ var (
 			`protected port: configuration is not applied`,
 			`this target has no switch support`,
 			`this target cannot change the management VLAN \(requested \d{1,6}\)`,
+			`not changed, because the port settings of the same push were refused`,
 		}, "|")),
 		textKey(`switch\.vlan\.\d+\.(port\.\d+\.)?mode`, `tagged|untagged|exclude`),
 		textKey(`switch\.port\.\d+\.duplex`, `full|half`),

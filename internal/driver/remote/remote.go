@@ -215,6 +215,27 @@ func (t *Target) mapErr(op string, err error) error {
 	}
 }
 
+// mapPlanErr is mapErr for the Plan calls. Core does not try again after a refusal, so only a SettingRefused detail
+// counts as one. CodeUnimplemented alone does not match errors.ErrUnsupported here: connect also makes this code from an
+// HTTP 404, for example of a proxy while the server is away, and the two cannot be told apart.
+func (t *Target) mapPlanErr(op string, err error) error {
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		return t.mapErr(op, err)
+	}
+	for _, d := range ce.Details() {
+		if v, derr := d.Value(); derr == nil {
+			if r, ok := v.(*driverv1.SettingRefused); ok {
+				return fmt.Errorf("remote %s: %w: %w", op, &driver.RefusedError{Setting: r.GetSetting(), Reason: r.GetReason()}, err)
+			}
+		}
+	}
+	if ce.Code() == connect.CodeUnimplemented {
+		return fmt.Errorf("remote %s: %w", op, err)
+	}
+	return t.mapErr(op, err)
+}
+
 // Describe returns the server's description. The facets are those of the server.
 func (t *Target) Describe(ctx context.Context) (*modelv1.TargetInfo, error) {
 	r, err := t.target.Describe(ctx, connect.NewRequest(&driverv1.DescribeRequest{}))
@@ -262,7 +283,7 @@ func (t *Target) CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchS
 func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
 	r, err := t.sw.PlanPorts(ctx, connect.NewRequest(&driverv1.PlanPortsRequest{Unit: unit, Desired: desired}))
 	if err != nil {
-		return nil, t.mapErr("plan ports", err)
+		return nil, t.mapPlanErr("plan ports", err)
 	}
 	return r.Msg.GetPlan(), nil
 }
@@ -290,7 +311,7 @@ func (t *Target) CurrentSystem(ctx context.Context, unit int32) (*modelv1.System
 func (t *Target) PlanSystem(ctx context.Context, unit int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
 	r, err := t.sys.PlanSystem(ctx, connect.NewRequest(&driverv1.PlanSystemRequest{Unit: unit, Desired: desired}))
 	if err != nil {
-		return nil, t.mapErr("plan system", err)
+		return nil, t.mapPlanErr("plan system", err)
 	}
 	return r.Msg.GetPlan(), nil
 }

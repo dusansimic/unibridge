@@ -544,6 +544,63 @@ func (x *ApplyPortsResponse) GetResult() *v1.ApplyResult {
 	return nil
 }
 
+// SettingRefused is an error detail of PlanPorts and PlanSystem. It says that the device or the driver can never take
+// the setting. The client then reports it and does not try again. Each error without this detail is temporary, also
+// CodeUnimplemented, because a proxy can cause that code too. Use CodeFailedPrecondition for the error.
+type SettingRefused struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// PlanSystem: the field of SystemConfig, for example "ntp_servers". Empty: all settings of the request.
+	Setting string `protobuf:"bytes,1,opt,name=setting,proto3" json:"setting,omitempty"`
+	// Text for the admin, without credentials.
+	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SettingRefused) Reset() {
+	*x = SettingRefused{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SettingRefused) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SettingRefused) ProtoMessage() {}
+
+func (x *SettingRefused) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SettingRefused.ProtoReflect.Descriptor instead.
+func (*SettingRefused) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SettingRefused) GetSetting() string {
+	if x != nil {
+		return x.Setting
+	}
+	return ""
+}
+
+func (x *SettingRefused) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 type CurrentSystemRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Unit          int32                  `protobuf:"varint,1,opt,name=unit,proto3" json:"unit,omitempty"`
@@ -553,7 +610,7 @@ type CurrentSystemRequest struct {
 
 func (x *CurrentSystemRequest) Reset() {
 	*x = CurrentSystemRequest{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[12]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -565,7 +622,7 @@ func (x *CurrentSystemRequest) String() string {
 func (*CurrentSystemRequest) ProtoMessage() {}
 
 func (x *CurrentSystemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[12]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -578,7 +635,7 @@ func (x *CurrentSystemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentSystemRequest.ProtoReflect.Descriptor instead.
 func (*CurrentSystemRequest) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{12}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CurrentSystemRequest) GetUnit() int32 {
@@ -598,7 +655,7 @@ type CurrentSystemResponse struct {
 
 func (x *CurrentSystemResponse) Reset() {
 	*x = CurrentSystemResponse{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[13]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -610,7 +667,7 @@ func (x *CurrentSystemResponse) String() string {
 func (*CurrentSystemResponse) ProtoMessage() {}
 
 func (x *CurrentSystemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[13]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -623,7 +680,7 @@ func (x *CurrentSystemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentSystemResponse.ProtoReflect.Descriptor instead.
 func (*CurrentSystemResponse) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{13}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CurrentSystemResponse) GetConfig() *v1.SystemConfig {
@@ -643,7 +700,7 @@ type PlanSystemRequest struct {
 
 func (x *PlanSystemRequest) Reset() {
 	*x = PlanSystemRequest{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[14]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -655,7 +712,7 @@ func (x *PlanSystemRequest) String() string {
 func (*PlanSystemRequest) ProtoMessage() {}
 
 func (x *PlanSystemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[14]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -668,7 +725,7 @@ func (x *PlanSystemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanSystemRequest.ProtoReflect.Descriptor instead.
 func (*PlanSystemRequest) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{14}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PlanSystemRequest) GetUnit() int32 {
@@ -694,7 +751,7 @@ type PlanSystemResponse struct {
 
 func (x *PlanSystemResponse) Reset() {
 	*x = PlanSystemResponse{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[15]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -706,7 +763,7 @@ func (x *PlanSystemResponse) String() string {
 func (*PlanSystemResponse) ProtoMessage() {}
 
 func (x *PlanSystemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[15]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -719,7 +776,7 @@ func (x *PlanSystemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanSystemResponse.ProtoReflect.Descriptor instead.
 func (*PlanSystemResponse) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{15}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PlanSystemResponse) GetPlan() *v1.SystemPlan {
@@ -739,7 +796,7 @@ type ApplySystemRequest struct {
 
 func (x *ApplySystemRequest) Reset() {
 	*x = ApplySystemRequest{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[16]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -751,7 +808,7 @@ func (x *ApplySystemRequest) String() string {
 func (*ApplySystemRequest) ProtoMessage() {}
 
 func (x *ApplySystemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[16]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -764,7 +821,7 @@ func (x *ApplySystemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplySystemRequest.ProtoReflect.Descriptor instead.
 func (*ApplySystemRequest) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{16}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ApplySystemRequest) GetUnit() int32 {
@@ -790,7 +847,7 @@ type ApplySystemResponse struct {
 
 func (x *ApplySystemResponse) Reset() {
 	*x = ApplySystemResponse{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[17]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -802,7 +859,7 @@ func (x *ApplySystemResponse) String() string {
 func (*ApplySystemResponse) ProtoMessage() {}
 
 func (x *ApplySystemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[17]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -815,7 +872,7 @@ func (x *ApplySystemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplySystemResponse.ProtoReflect.Descriptor instead.
 func (*ApplySystemResponse) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{17}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ApplySystemResponse) GetResult() *v1.ApplyResult {
@@ -852,7 +909,10 @@ const file_unibridge_driver_v1_driver_proto_rawDesc = "" +
 	"\x04unit\x18\x01 \x01(\x05R\x04unit\x122\n" +
 	"\x04plan\x18\x02 \x01(\v2\x1e.unibridge.model.v1.SwitchPlanR\x04plan\"M\n" +
 	"\x12ApplyPortsResponse\x127\n" +
-	"\x06result\x18\x01 \x01(\v2\x1f.unibridge.model.v1.ApplyResultR\x06result\"*\n" +
+	"\x06result\x18\x01 \x01(\v2\x1f.unibridge.model.v1.ApplyResultR\x06result\"B\n" +
+	"\x0eSettingRefused\x12\x18\n" +
+	"\asetting\x18\x01 \x01(\tR\asetting\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"*\n" +
 	"\x14CurrentSystemRequest\x12\x12\n" +
 	"\x04unit\x18\x01 \x01(\x05R\x04unit\"Q\n" +
 	"\x15CurrentSystemResponse\x128\n" +
@@ -894,7 +954,7 @@ func file_unibridge_driver_v1_driver_proto_rawDescGZIP() []byte {
 	return file_unibridge_driver_v1_driver_proto_rawDescData
 }
 
-var file_unibridge_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_unibridge_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_unibridge_driver_v1_driver_proto_goTypes = []any{
 	(*DescribeRequest)(nil),       // 0: unibridge.driver.v1.DescribeRequest
 	(*DescribeResponse)(nil),      // 1: unibridge.driver.v1.DescribeResponse
@@ -908,52 +968,53 @@ var file_unibridge_driver_v1_driver_proto_goTypes = []any{
 	(*PlanPortsResponse)(nil),     // 9: unibridge.driver.v1.PlanPortsResponse
 	(*ApplyPortsRequest)(nil),     // 10: unibridge.driver.v1.ApplyPortsRequest
 	(*ApplyPortsResponse)(nil),    // 11: unibridge.driver.v1.ApplyPortsResponse
-	(*CurrentSystemRequest)(nil),  // 12: unibridge.driver.v1.CurrentSystemRequest
-	(*CurrentSystemResponse)(nil), // 13: unibridge.driver.v1.CurrentSystemResponse
-	(*PlanSystemRequest)(nil),     // 14: unibridge.driver.v1.PlanSystemRequest
-	(*PlanSystemResponse)(nil),    // 15: unibridge.driver.v1.PlanSystemResponse
-	(*ApplySystemRequest)(nil),    // 16: unibridge.driver.v1.ApplySystemRequest
-	(*ApplySystemResponse)(nil),   // 17: unibridge.driver.v1.ApplySystemResponse
-	(*v1.TargetInfo)(nil),         // 18: unibridge.model.v1.TargetInfo
-	(*v1.SwitchInfo)(nil),         // 19: unibridge.model.v1.SwitchInfo
-	(*v1.SwitchSnapshot)(nil),     // 20: unibridge.model.v1.SwitchSnapshot
-	(*v1.SwitchConfig)(nil),       // 21: unibridge.model.v1.SwitchConfig
-	(*v1.SwitchPlan)(nil),         // 22: unibridge.model.v1.SwitchPlan
-	(*v1.ApplyResult)(nil),        // 23: unibridge.model.v1.ApplyResult
-	(*v1.SystemConfig)(nil),       // 24: unibridge.model.v1.SystemConfig
-	(*v1.SystemPlan)(nil),         // 25: unibridge.model.v1.SystemPlan
+	(*SettingRefused)(nil),        // 12: unibridge.driver.v1.SettingRefused
+	(*CurrentSystemRequest)(nil),  // 13: unibridge.driver.v1.CurrentSystemRequest
+	(*CurrentSystemResponse)(nil), // 14: unibridge.driver.v1.CurrentSystemResponse
+	(*PlanSystemRequest)(nil),     // 15: unibridge.driver.v1.PlanSystemRequest
+	(*PlanSystemResponse)(nil),    // 16: unibridge.driver.v1.PlanSystemResponse
+	(*ApplySystemRequest)(nil),    // 17: unibridge.driver.v1.ApplySystemRequest
+	(*ApplySystemResponse)(nil),   // 18: unibridge.driver.v1.ApplySystemResponse
+	(*v1.TargetInfo)(nil),         // 19: unibridge.model.v1.TargetInfo
+	(*v1.SwitchInfo)(nil),         // 20: unibridge.model.v1.SwitchInfo
+	(*v1.SwitchSnapshot)(nil),     // 21: unibridge.model.v1.SwitchSnapshot
+	(*v1.SwitchConfig)(nil),       // 22: unibridge.model.v1.SwitchConfig
+	(*v1.SwitchPlan)(nil),         // 23: unibridge.model.v1.SwitchPlan
+	(*v1.ApplyResult)(nil),        // 24: unibridge.model.v1.ApplyResult
+	(*v1.SystemConfig)(nil),       // 25: unibridge.model.v1.SystemConfig
+	(*v1.SystemPlan)(nil),         // 26: unibridge.model.v1.SystemPlan
 }
 var file_unibridge_driver_v1_driver_proto_depIdxs = []int32{
-	18, // 0: unibridge.driver.v1.DescribeResponse.info:type_name -> unibridge.model.v1.TargetInfo
-	19, // 1: unibridge.driver.v1.GetSwitchInfoResponse.info:type_name -> unibridge.model.v1.SwitchInfo
-	20, // 2: unibridge.driver.v1.CollectPortsResponse.snapshot:type_name -> unibridge.model.v1.SwitchSnapshot
-	21, // 3: unibridge.driver.v1.PlanPortsRequest.desired:type_name -> unibridge.model.v1.SwitchConfig
-	22, // 4: unibridge.driver.v1.PlanPortsResponse.plan:type_name -> unibridge.model.v1.SwitchPlan
-	22, // 5: unibridge.driver.v1.ApplyPortsRequest.plan:type_name -> unibridge.model.v1.SwitchPlan
-	23, // 6: unibridge.driver.v1.ApplyPortsResponse.result:type_name -> unibridge.model.v1.ApplyResult
-	24, // 7: unibridge.driver.v1.CurrentSystemResponse.config:type_name -> unibridge.model.v1.SystemConfig
-	24, // 8: unibridge.driver.v1.PlanSystemRequest.desired:type_name -> unibridge.model.v1.SystemConfig
-	25, // 9: unibridge.driver.v1.PlanSystemResponse.plan:type_name -> unibridge.model.v1.SystemPlan
-	25, // 10: unibridge.driver.v1.ApplySystemRequest.plan:type_name -> unibridge.model.v1.SystemPlan
-	23, // 11: unibridge.driver.v1.ApplySystemResponse.result:type_name -> unibridge.model.v1.ApplyResult
+	19, // 0: unibridge.driver.v1.DescribeResponse.info:type_name -> unibridge.model.v1.TargetInfo
+	20, // 1: unibridge.driver.v1.GetSwitchInfoResponse.info:type_name -> unibridge.model.v1.SwitchInfo
+	21, // 2: unibridge.driver.v1.CollectPortsResponse.snapshot:type_name -> unibridge.model.v1.SwitchSnapshot
+	22, // 3: unibridge.driver.v1.PlanPortsRequest.desired:type_name -> unibridge.model.v1.SwitchConfig
+	23, // 4: unibridge.driver.v1.PlanPortsResponse.plan:type_name -> unibridge.model.v1.SwitchPlan
+	23, // 5: unibridge.driver.v1.ApplyPortsRequest.plan:type_name -> unibridge.model.v1.SwitchPlan
+	24, // 6: unibridge.driver.v1.ApplyPortsResponse.result:type_name -> unibridge.model.v1.ApplyResult
+	25, // 7: unibridge.driver.v1.CurrentSystemResponse.config:type_name -> unibridge.model.v1.SystemConfig
+	25, // 8: unibridge.driver.v1.PlanSystemRequest.desired:type_name -> unibridge.model.v1.SystemConfig
+	26, // 9: unibridge.driver.v1.PlanSystemResponse.plan:type_name -> unibridge.model.v1.SystemPlan
+	26, // 10: unibridge.driver.v1.ApplySystemRequest.plan:type_name -> unibridge.model.v1.SystemPlan
+	24, // 11: unibridge.driver.v1.ApplySystemResponse.result:type_name -> unibridge.model.v1.ApplyResult
 	0,  // 12: unibridge.driver.v1.TargetService.Describe:input_type -> unibridge.driver.v1.DescribeRequest
 	2,  // 13: unibridge.driver.v1.TargetService.Health:input_type -> unibridge.driver.v1.HealthRequest
 	4,  // 14: unibridge.driver.v1.SwitchService.GetSwitchInfo:input_type -> unibridge.driver.v1.GetSwitchInfoRequest
 	6,  // 15: unibridge.driver.v1.SwitchService.CollectPorts:input_type -> unibridge.driver.v1.CollectPortsRequest
 	8,  // 16: unibridge.driver.v1.SwitchService.PlanPorts:input_type -> unibridge.driver.v1.PlanPortsRequest
 	10, // 17: unibridge.driver.v1.SwitchService.ApplyPorts:input_type -> unibridge.driver.v1.ApplyPortsRequest
-	12, // 18: unibridge.driver.v1.SystemService.CurrentSystem:input_type -> unibridge.driver.v1.CurrentSystemRequest
-	14, // 19: unibridge.driver.v1.SystemService.PlanSystem:input_type -> unibridge.driver.v1.PlanSystemRequest
-	16, // 20: unibridge.driver.v1.SystemService.ApplySystem:input_type -> unibridge.driver.v1.ApplySystemRequest
+	13, // 18: unibridge.driver.v1.SystemService.CurrentSystem:input_type -> unibridge.driver.v1.CurrentSystemRequest
+	15, // 19: unibridge.driver.v1.SystemService.PlanSystem:input_type -> unibridge.driver.v1.PlanSystemRequest
+	17, // 20: unibridge.driver.v1.SystemService.ApplySystem:input_type -> unibridge.driver.v1.ApplySystemRequest
 	1,  // 21: unibridge.driver.v1.TargetService.Describe:output_type -> unibridge.driver.v1.DescribeResponse
 	3,  // 22: unibridge.driver.v1.TargetService.Health:output_type -> unibridge.driver.v1.HealthResponse
 	5,  // 23: unibridge.driver.v1.SwitchService.GetSwitchInfo:output_type -> unibridge.driver.v1.GetSwitchInfoResponse
 	7,  // 24: unibridge.driver.v1.SwitchService.CollectPorts:output_type -> unibridge.driver.v1.CollectPortsResponse
 	9,  // 25: unibridge.driver.v1.SwitchService.PlanPorts:output_type -> unibridge.driver.v1.PlanPortsResponse
 	11, // 26: unibridge.driver.v1.SwitchService.ApplyPorts:output_type -> unibridge.driver.v1.ApplyPortsResponse
-	13, // 27: unibridge.driver.v1.SystemService.CurrentSystem:output_type -> unibridge.driver.v1.CurrentSystemResponse
-	15, // 28: unibridge.driver.v1.SystemService.PlanSystem:output_type -> unibridge.driver.v1.PlanSystemResponse
-	17, // 29: unibridge.driver.v1.SystemService.ApplySystem:output_type -> unibridge.driver.v1.ApplySystemResponse
+	14, // 27: unibridge.driver.v1.SystemService.CurrentSystem:output_type -> unibridge.driver.v1.CurrentSystemResponse
+	16, // 28: unibridge.driver.v1.SystemService.PlanSystem:output_type -> unibridge.driver.v1.PlanSystemResponse
+	18, // 29: unibridge.driver.v1.SystemService.ApplySystem:output_type -> unibridge.driver.v1.ApplySystemResponse
 	21, // [21:30] is the sub-list for method output_type
 	12, // [12:21] is the sub-list for method input_type
 	12, // [12:12] is the sub-list for extension type_name
@@ -972,7 +1033,7 @@ func file_unibridge_driver_v1_driver_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_unibridge_driver_v1_driver_proto_rawDesc), len(file_unibridge_driver_v1_driver_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

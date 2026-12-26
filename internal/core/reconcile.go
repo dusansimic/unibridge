@@ -12,7 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/reflect/protoreflect"
+
 	"github.com/dusansimic/unibridge/internal/class"
+	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/gate"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 	"github.com/dusansimic/unibridge/internal/store"
@@ -24,6 +27,9 @@ type planSet struct {
 	sw      *modelv1.SwitchPlan
 	sys     *modelv1.SystemPlan
 	changes []*modelv1.Change
+	// swRefused: the driver refused the port settings of the push. The push does not count as the first push then,
+	// because the next one can bring all port changes.
+	swRefused bool
 }
 
 // heldPlan is a plan that waits for approval. It lives in memory next to its database row.
@@ -41,6 +47,12 @@ type planned struct {
 	ps        *planSet
 	rejected  []class.CommitError
 	unhandled []string
+}
+
+// planRetry is a push that could not be planned because of a temporary error. Only the reconcile loop uses it.
+type planRetry struct {
+	push  string        // cfgversion and cfgSHA; empty: no push failed
+	delay time.Duration // before the next try
 }
 
 // parseError means the whole push could not be parsed.
@@ -71,16 +83,21 @@ func (u *unitRT) reconcileLoop(ctx context.Context) {
 			return
 		case <-u.wake:
 		case <-retry:
+		case <-u.recovered:
+			if retry == nil {
+				continue
+			}
 		}
 		if u.reconcile(ctx) {
-			retry = time.After(u.e.tun.retryDelay)
+			retry = time.After(u.retry.delay)
 		} else {
 			retry = nil
 		}
 	}
 }
 
-// plan parses raw and asks the drivers for plans. It does not write.
+// plan parses raw and asks the driver for plans. It does not write. Settings that the driver refuses go to rejected.
+// An error other than a parseError is temporary.
 func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 	// The gate decides with this value, so it must be what the device uses now.
 	if err := u.loadMgmtVLAN(ctx, u.sys); err != nil {
@@ -92,17 +109,21 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 		return nil, &parseError{err}
 	}
 	out := &planned{ps: &planSet{}, rejected: slices.Clone(parsed.Rejected), unhandled: parsed.Unhandled}
-	pctx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
-	defer cancel()
 	if parsed.Switch != nil {
 		if u.sw == nil {
 			out.rejected = append(out.rejected, class.CommitError{Key: "switch", Message: "this target has no switch support"})
 		} else {
+			pctx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
 			p, err := u.sw.PlanPorts(pctx, u.index, parsed.Switch)
-			if err != nil {
+			cancel()
+			if refused, ok := driver.Refused(err); ok {
+				out.ps.swRefused = true
+				out.rejected = append(out.rejected, class.CommitError{Key: "switch", Message: u.t.mask(refused.Reason)})
+			} else if err != nil {
 				return nil, fmt.Errorf("plan ports: %w", u.t.maskErr(err))
+			} else {
+				out.ps.sw = p
 			}
-			out.ps.sw = p
 		}
 	}
 	if parsed.System != nil {
@@ -117,21 +138,88 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 				})
 			}
 		} else {
-			p, err := u.sys.PlanSystem(pctx, u.index, parsed.System)
-			if err != nil {
+			desired := parsed.System
+			if mv := desired.GetMgmtVlan(); out.ps.swRefused && mv != 0 && mv != uc.MgmtVLAN {
+				// The ports do not carry the new VLAN, so this change alone would cut the management path.
+				desired.MgmtVlan = 0
+				out.rejected = append(out.rejected, class.CommitError{
+					Key: systemKey("mgmt_vlan"), Message: "not changed, because the port settings of the same push were refused",
+				})
+			}
+			var refused []class.CommitError
+			if out.ps.sys, refused, err = u.planSystem(ctx, desired, uc.MgmtVLAN); err != nil {
 				return nil, fmt.Errorf("plan system: %w", u.t.maskErr(err))
 			}
-			out.ps.sys = p
+			out.rejected = append(out.rejected, refused...)
 		}
 	}
 	out.ps.changes = append(slices.Clone(out.ps.sw.GetChanges()), out.ps.sys.GetChanges()...)
 	return out, nil
 }
 
-// reconcile handles the pending config push, if any. It returns true when it should be tried again later.
+// planSystem asks the driver for a plan of the settings in desired. It leaves out the ones that the driver refuses and
+// asks again, until the driver accepts the rest or nothing is left. Each round has fewer settings. mgmtVLAN is the
+// current management VLAN. It changes desired.
+func (u *unitRT) planSystem(ctx context.Context, desired *modelv1.SystemConfig, mgmtVLAN int32) (*modelv1.SystemPlan, []class.CommitError, error) {
+	// All rounds share one timeout, so that tuning.stopTimeout stays a limit. The ports have their own one.
+	ctx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
+	defer cancel()
+	var rejected []class.CommitError
+	m := desired.ProtoReflect()
+	fields := m.Descriptor().Fields()
+	for {
+		var set []protoreflect.FieldDescriptor
+		for i := range fields.Len() {
+			if fd := fields.Get(i); m.Has(fd) {
+				set = append(set, fd)
+			}
+		}
+		if len(set) == 0 {
+			return nil, rejected, nil // a setting without a value is not managed
+		}
+		p, err := u.sys.PlanSystem(ctx, u.index, desired)
+		if err == nil {
+			return p, rejected, nil
+		}
+		r, ok := driver.Refused(err)
+		if !ok {
+			return nil, nil, err
+		}
+		if fd := fields.ByName(protoreflect.Name(r.Setting)); fd != nil && m.Has(fd) {
+			set = []protoreflect.FieldDescriptor{fd}
+		}
+		for _, fd := range set {
+			// The controller sends the management VLAN in each push. The current one is not a request.
+			if fd.Name() != "mgmt_vlan" || desired.GetMgmtVlan() != mgmtVLAN {
+				rejected = append(rejected, class.CommitError{Key: systemKey(string(fd.Name())), Message: u.t.mask(r.Reason)})
+			}
+			m.Clear(fd)
+		}
+	}
+}
+
+// planFailed notes a temporary error for a push and sets the delay before the next try. Only the first failure of a
+// push makes an event.
+func (u *unitRT) planFailed(ver, raw string, err error) {
+	push := ver + "/" + cfgSHA(raw)
+	if u.retry.push == push {
+		u.retry.delay = min(2*u.retry.delay, u.e.tun.retryDelayMax)
+	} else {
+		u.retry = planRetry{push: push, delay: min(u.e.tun.retryDelay, u.e.tun.retryDelayMax)}
+		u.emit(EventError, "planning the config push failed, trying again until it works: "+err.Error(), map[string]any{"cfgversion": ver})
+	}
+	u.log.Warn("planning failed, will retry", "error", err, "retry_in", u.retry.delay.String())
+}
+
+// reconcile handles the pending config push, if any. It returns true when it should be tried again after u.retry.delay.
 func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	u.applyMu.Lock()
 	defer u.applyMu.Unlock()
+	defer func() {
+		if !retry {
+			u.retry = planRetry{}
+		}
+	}()
 	if u.stopped {
 		return false
 	}
@@ -149,8 +237,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		if ctx.Err() != nil {
 			return false
 		}
-		u.log.Warn("planning failed, will retry", "error", err)
-		u.emit(EventError, "planning the config push failed: "+err.Error(), map[string]any{"cfgversion": ver})
+		u.planFailed(ver, raw, err)
 		return true
 	}
 	u.noteUnhandled(ctx, pl.unhandled)
@@ -159,7 +246,9 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	if len(ps.changes) == 0 {
 		u.supersedeHeld(ctx, "the newest push needs no changes")
 		u.setCommitErrors(pl.rejected)
-		u.markFirstPush()
+		if !ps.swRefused {
+			u.markFirstPush()
+		}
 		if err := u.runner.MarkApplied(ver, raw); err != nil {
 			u.log.Warn("mark applied failed", "error", err)
 		}
@@ -193,7 +282,7 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		// A plan that waits for approval stays held, also when an edit or a restart changed the gate.
 		waiting, ok, err := u.waitingPlan(ctx, ver, cfgSHA(raw))
 		if err != nil {
-			u.log.Warn("reading the held plan failed, will retry", "error", err)
+			u.planFailed(ver, raw, fmt.Errorf("read the held plan: %w", err))
 			return true
 		}
 		if ok {
@@ -390,7 +479,7 @@ func (u *unitRT) conclude(ctx context.Context, ver, raw string, ps *planSet, res
 	u.held = nil
 	u.setHeldID(0)
 	u.setCommitErrors(errs)
-	if failed == 0 {
+	if failed == 0 && !ps.swRefused {
 		u.markFirstPush()
 	}
 	if err := u.runner.MarkApplied(ver, raw); err != nil {
@@ -486,10 +575,25 @@ func (u *unitRT) changeKey(c *modelv1.Change) string {
 	case modelv1.ChangeKind_CHANGE_KIND_LAG:
 		return "switch.lag"
 	case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN:
-		return "switch.managementvlan"
+		return systemKey("mgmt_vlan")
 	}
 	if c.GetPort() > 0 {
 		return fmt.Sprintf("switch.port.%d", port)
+	}
+	return systemKey(c.GetField())
+}
+
+// systemKey names the UniFi system_cfg key of a SystemConfig field.
+func systemKey(field string) string {
+	switch field {
+	case "mgmt_vlan":
+		return "switch.managementvlan"
+	case "ntp_servers":
+		return "ntpclient"
+	case "timezone":
+		return "system.timezone"
+	case "syslog_hosts":
+		return "syslog.remote"
 	}
 	return "system"
 }

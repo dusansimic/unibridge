@@ -45,6 +45,17 @@ Each unit has three loops.
 - **reconciler**: on a pending config push it parses `system_cfg`, removes protected ports, asks the driver for a plan,
   runs the safety gate, then applies the plan or holds it. It saves every plan and its result.
 
+### Errors from the driver while planning
+
+- **Refused** (`driver.RefusedError`, permanent): the setting goes to `commit_errors` and to the plan, and the rest of the
+  push is planned. A refused system setting does not stop the port changes. Refused port settings are refused together,
+  because they depend on each other. Then the management VLAN is not changed either, and the push does not count as the
+  first push for the safety gate.
+- **Every other error** (temporary): nothing of the push is planned. unibridge tries again after 30 seconds and doubles
+  the delay with each failure, up to 5 minutes. A new push starts again at 30 seconds. When an
+  unhealthy unit becomes healthy, unibridge tries again at once. Only the first failure of a push
+  makes an `error` event. The log has each failure.
+
 ## Safety gate
 
 | Rule | Hold when |
@@ -62,7 +73,7 @@ timezone and syslog keys as no-ops. It refuses only a management VLAN other than
 The device is the source of truth for the management VLAN of the `mgmt-path` rule. unibridge reads it with
 `CurrentSystem` when the unit starts, before each plan and after each apply:
 
-- When the read fails, unibridge does not plan the push. It tries again later.
+- When the read fails, unibridge does not plan the push. It tries again later (a temporary error, see above).
 - When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change.
 - A target without a system facet and without the `mgmt_vlan` capability (for example `tplink-ess`) has no management
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.

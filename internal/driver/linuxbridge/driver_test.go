@@ -545,19 +545,30 @@ func TestVLANTable(t *testing.T) {
 }
 
 func TestPlanErrors(t *testing.T) {
-	tg := newTarget(t, newFake())
+	f := newFake()
+	tg := newTarget(t, f)
 	for name, des := range map[string]*modelv1.SwitchConfig{
 		"VLAN id in the table":    desired(ids{4095}),
 		"VLAN id on a port":       desired(nil, port(2, 0, ids{5000}, nil)),
-		"port":                    desired(nil, port(4, 0, ids{1}, nil)),
 		"tagged and untagged":     desired(nil, port(2, 0, ids{10}, ids{10})),
 		"PVID not in membership":  desired(nil, port(2, 10, ids{1}, nil)),
 		"PVID removed":            desired(nil, port(2, 1, ids{10}, nil)),
 		"PVID without membership": desired(nil, port(2, 10, nil, nil)),
 	} {
-		if _, err := tg.PlanPorts(t.Context(), 1, des); err == nil {
-			t.Errorf("%s: no error", name)
+		_, err := tg.PlanPorts(t.Context(), 1, des)
+		if _, ok := driver.Refused(err); !ok {
+			t.Errorf("%s: want a refusal, got %v", name, err)
 		}
+	}
+	// The port numbers come from the config of unibridge, not from the push.
+	_, err := tg.PlanPorts(t.Context(), 1, desired(nil, port(4, 0, ids{1}, nil)))
+	if _, ok := driver.Refused(err); ok || err == nil {
+		t.Errorf("a port that does not exist is temporary, got %v", err)
+	}
+	f.gone = errors.New("busy")
+	_, err = tg.PlanPorts(t.Context(), 1, desired(nil, port(2, 1, ids{1}, nil)))
+	if _, ok := driver.Refused(err); ok || err == nil {
+		t.Errorf("a failed read is temporary, got %v", err)
 	}
 }
 
