@@ -123,7 +123,7 @@ Rules:
 4. Apply returns one `ChangeResult` per change, in order: `ok`, or `error` with a reason. A failed change must not
    stop the other changes unless they depend on it. For a wireless plan, a change without a result counts as failed.
 5. Use a safe order. Each write can fail, and an apply can be interrupted after each write. For a VLAN switch: create
-   VLANs, add ports to VLANs, set PVIDs, and only then take old VLANs from ports and delete VLANs. When a write for a
+   VLANs, add ports to VLANs, set PVIDs, and only then take old VLANs from ports and delete VLANs. Port settings, mirror and LAG come after that. When a write for a
    port failed, the port keeps its old VLANs, and the skipped change gets an error. Do not remove something that is in use.
 6. **Read back at the end** and mark a change as failed when it is not in effect.
 7. Check that a plan belongs to this device (for example, store the MAC in `Opaque`).

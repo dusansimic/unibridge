@@ -139,15 +139,17 @@ safe after each write:
 
 - The driver reads the VLAN table again before and after each write that takes a VLAN from a port, before it moves PVIDs,
   and after each write that fails. A write without an answer can be done or not, and only a reading shows it.
-- A port loses an old VLAN only when it has all its new VLANs and its new PVID, and is in another VLAN. If not, it keeps
-  the old VLAN. So after a failure, a port can be in its old and its new VLANs at the same time.
+- A port loses an old VLAN only when it is in another VLAN, and has all its new VLANs and its new PVID. If not, it keeps
+  the old VLAN. So after a failure, a port can be in its old and its new VLANs at the same time. There is one exception:
+  a new VLAN that waits for a free place in a full table does not count (see below).
 - A change that is skipped gets an error with the write that failed. The next plan does what is left.
 - A disabled port is not enabled when its VLANs are not set. It could still have an old VLAN.
 
 **Full table.** When the table does not have room for all new VLANs, the driver first deletes old VLANs whose ports are
-all in another VLAN too. Sometimes there is no safe order: for example, the table is full, and a port has only VLAN 20
-and must move to the new VLAN 30. When very many VLANs change at once in a full table, the driver can also miss a safe
-order. Then the changes get an error. Take one VLAN away in UniFi first, and add the new one after that.
+all in another VLAN too. Sometimes there is no safe order: the table is full, and each old VLAN is the only VLAN of a
+port, or the VLAN of its PVID. For example, a port has only VLAN 20 and must move to the new VLAN 30. The driver also
+stops its search for an order after a limit, so it can miss one when many VLANs change at once in a full table. Then the
+changes get an error. Take one VLAN away in UniFi first, and add the new one after that.
 
 What is not measured on a real TL-SG108E (issue #13):
 

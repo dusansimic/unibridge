@@ -200,3 +200,23 @@ func TestLastVLANOfAPortStaysInAFullTable(t *testing.T) {
 		t.Fatalf("%s: port 2 would be in no VLAN", w.desc)
 	}
 }
+
+// The table has one free place, and the switch always refuses VLAN 7. VLAN 9 can still replace VLANs 2 and 3.
+func TestRefusedVLANDoesNotBlockAnotherOne(t *testing.T) {
+	ports := map[model.PortID]model.VLANID{1: 1, 2: 1, 3: 2, 4: 1, 5: 1, 6: 1}
+	from := untagged(ports)
+	from.rows[3] = model.Dot1QVLAN{ID: 3, Tagged: model.PortID(3).AsSet()}
+	ports[3] = 9
+	to := untagged(ports)
+	to.rows[7] = model.Dot1QVLAN{ID: 7, Tagged: model.PortID(4).AsSet()}
+	g := goalFor(from, stateFor(to, 0).config(), 4)
+	now, tried := from.clone(), map[string]bool{}
+	for w := g.next(now, tried); w != nil; w = g.next(now, tried) {
+		if tried[w.desc] = true; w.desc != createDesc(7) {
+			w.effect(now)
+		}
+	}
+	if !tried[createDesc(7)] || !now.has(9) || now.has(2) || now.has(3) {
+		t.Fatalf("writes: %v, table: %v", tried, now)
+	}
+}

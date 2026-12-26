@@ -413,6 +413,9 @@ func (r *orderRig) eachFault(from model.Dot1Q, to *modelv1.SwitchConfig, faults 
 			plan, res := r.run(from, to, f, at)
 			failed := failedChanges(plan, res)
 			where := fmt.Sprintf("%s at write %d of %q", faultNames[f], at, order)
+			if f == answerLost && len(failed) != len(clean) {
+				r.t.Errorf("%s: the driver did not see that the write is done: %v", where, failed)
+			}
 			again, err := r.tg.PlanPorts(ctx(r.t), 1, to)
 			if err != nil {
 				r.t.Fatalf("%s: plan again: %v", where, err)
@@ -503,6 +506,8 @@ func TestWriteWithoutAnswer(t *testing.T) {
 	from := config(vlanList(1, 20, 30), access(3, 20, 30), access(4, 20))
 	to := config(vlanList(1, 30, 40), access(3, 40, 1), access(4, 30))
 	r.eachFault(tableFor(from), to, requestLost, answerLost)
+	// Here only the reading after the lost answer shows that the driver can go on with the PVID.
+	r.eachFault(tableFor(config(vlanList(1), access(3, 1))), config(vlanList(1, 30), access(3, 30)), answerLost)
 }
 
 // The error of a skipped change names the write that failed.
@@ -547,6 +552,18 @@ func TestFullTable(t *testing.T) {
 		if !strings.Contains(err, "VLAN 50 cannot be created: the table is full") {
 			t.Errorf("%s: %s", name, err)
 		}
+	}
+}
+
+// The switch accepts the change to 802.1Q mode, but stays in its mode. Then it does not keep VLAN writes.
+func TestVLANModeThatIsNotKept(t *testing.T) {
+	r := newOrderRig(t, nil, "2s")
+	const tlvMode = escptest.TLVType(8704)
+	r.sw.EnableRows(tlvMode, []byte{1}, []byte{0}) // a write changes the first row, and the last one counts
+	before := r.sw.WriteCount()
+	plan, res := apply(t, r.tg, config(vlanList(1, 20), access(3, 20)))
+	if n := r.sw.WriteCount() - before; n != 1 || len(failedChanges(plan, res)) != len(plan.GetChanges()) {
+		t.Errorf("%d writes, results: %v", n, res)
 	}
 }
 

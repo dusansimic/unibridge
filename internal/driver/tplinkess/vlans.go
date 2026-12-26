@@ -20,7 +20,8 @@ import (
 // The order of the VLAN writes. A write can fail and an apply can be interrupted after each write, so the
 // table must be safe after each one: a port first gets its new VLANs and its new PVID, and only then loses
 // its old VLANs. Before a write that takes a VLAN from a port, the driver reads the table again. It does not
-// take a VLAN from a port that would be in no VLAN after that, or that did not get all its new settings.
+// take a VLAN from a port that would be in no VLAN after that, or that did not get all its new settings. Only a
+// new VLAN that waits for a free place in the table does not count: an old VLAN must go first then.
 
 // vlanTable is the 802.1Q table of the switch: the VLAN rows and the PVIDs.
 type vlanTable struct {
@@ -188,7 +189,7 @@ func filter(s model.PortSet, keep func(model.PortID) bool) model.PortSet {
 // tried has the writes that were sent: a write that did not work is not sent again.
 func (g *vlanGoal) next(t vlanTable, tried map[string]bool) *vlanWrite {
 	for ws := range g.writes(t) {
-		if w := g.choose(t, ws); !tried[w.desc] {
+		if w := g.choose(t, ws, tried); w != nil {
 			return w
 		}
 	}
@@ -269,28 +270,39 @@ func (g *vlanGoal) writes(t vlanTable) iter.Seq[[]*vlanWrite] {
 	}
 }
 
-// maxSimulated limits how many writes choose simulates, so that a large plan does not take long.
+// maxSimulated limits how many tables choose looks at, so that a large plan does not take long.
 const maxSimulated = 300
 
-// choose returns the first of the writes after which all other ones have a safe way, or the first one.
-func (g *vlanGoal) choose(t vlanTable, ws []*vlanWrite) *vlanWrite {
-	budget := maxSimulated
+// choose returns the first of the writes after which all other ones have a safe way. If there is none, it
+// returns the first write, but not after a write of ws failed: another one could take the last free place of
+// the table, and then no later plan works. It returns nil when there is nothing to send.
+func (g *vlanGoal) choose(t vlanTable, ws []*vlanWrite, tried map[string]bool) *vlanWrite {
+	failed := slices.ContainsFunc(ws, func(w *vlanWrite) bool { return tried[w.desc] })
 	if len(ws) > 1 {
+		seen := map[string]bool{}
 		for _, w := range ws {
-			if g.completes(t, w, &budget) {
+			if !tried[w.desc] && g.completes(t, w, seen) {
 				return w
 			}
 		}
 	}
+	if failed {
+		return nil
+	}
 	return ws[0]
 }
 
-// completes reports whether the plan can be completed after w. It gives up when budget is used.
-func (g *vlanGoal) completes(t vlanTable, w *vlanWrite, budget *int) bool {
+// completes reports whether the plan can be completed after w. seen has the tables that were looked at
+// before, without success. It gives up when there are too many.
+func (g *vlanGoal) completes(t vlanTable, w *vlanWrite, seen map[string]bool) bool {
 	t = t.clone()
-	for *budget > 0 {
-		*budget--
+	for {
 		w.effect(t)
+		id := fmt.Sprint(t.rows, t.pvid)
+		if seen[id] || len(seen) >= maxSimulated {
+			return false
+		}
+		seen[id] = true
 		var ws []*vlanWrite
 		for ws = range g.writes(t) {
 			break
@@ -301,10 +313,9 @@ func (g *vlanGoal) completes(t vlanTable, w *vlanWrite, budget *int) bool {
 		case 1:
 			w = ws[0]
 		default:
-			return slices.ContainsFunc(ws, func(w *vlanWrite) bool { return g.completes(t, w, budget) })
+			return slices.ContainsFunc(ws, func(w *vlanWrite) bool { return g.completes(t, w, seen) })
 		}
 	}
-	return false
 }
 
 // take returns the write that takes VLAN v from the ports that can lose it now, or nil. A VLAN without members
@@ -463,7 +474,7 @@ func (g *vlanGoal) explain(k key, t vlanTable, res *vlanResult) string {
 		if t.has(v) || res.tried[createDesc(v)] || len(t.rows) < g.max {
 			return ""
 		}
-		return fmt.Sprintf("VLAN %d cannot be created: the table is full (%d VLANs), and no VLAN can be replaced without a port in no VLAN. Take one VLAN away first, then add the new one", v, len(t.rows))
+		return fmt.Sprintf("VLAN %d cannot be created: the table is full (%d VLANs), and no old VLAN can be deleted first: a port would be in no VLAN or lose the VLAN of its PVID. Take one VLAN away first, then add the new one", v, len(t.rows))
 	}
 	// why says what port p waits for.
 	why := func(p model.PortID) string {
