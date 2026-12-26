@@ -66,26 +66,17 @@ func (sc scope) ids(kind modelv1.ChangeKind) []int32 {
 	return out
 }
 
-// Write phases, in order: create VLANs, memberships, PVIDs, port settings, mirror, LAG, delete VLANs.
-const (
-	phaseCreate = iota + 1
-	phaseMembership
-	phasePVID
-	phasePort
-	phaseMirror
-	phaseLAG
-	phaseDelete
-)
-
+// step is a write that is not for the 802.1Q table.
 type step struct {
-	phase int
-	keys  []key
-	desc  string
-	run   func(ctx context.Context, c *escp.Client) error
+	key     key
+	desc    string
+	enables model.PortID // the port that this step enables, or 0
+	run     func(ctx context.Context, c *escp.Client) error
 }
 
 type built struct {
-	steps   []step
+	vlans   *vlanGoal      // the 802.1Q table; written first, see vlans.go
+	steps   []step         // the other writes, in order: port settings, mirror, LAG
 	refused map[key]string // keys the driver refuses
 	keeps   map[key]bool   // refused to keep a port in a VLAN; the other ones touch a protected port
 }
@@ -113,7 +104,8 @@ func portSetOf(ports []int32, all model.PortSet, what string) (model.PortSet, er
 // buildSteps computes the ESCP writes that turn the reading st into the desired state, for the
 // keys in sc only. It does not write. Protected ports are never part of a step: their keys go to
 // refused. The same function runs in Plan (to find errors early), in Apply (to write) and after
-// Apply (to find what is still pending).
+// Apply (to find what is still pending). The VLAN writes are not steps: each one depends on the table at
+// that moment, so writeVLANs finds them.
 func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortSet) (*built, error) {
 	out := &built{refused: map[key]string{}, keeps: map[key]bool{}}
 	all := st.allPorts()
@@ -159,6 +151,7 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 
 	// Memberships. A VLAN write replaces the whole VLAN row, so the new rows start from the
 	// current ones and only the ports in scope change. Protected ports keep their row entries.
+	var managed model.PortSet
 	for _, pn := range sc.ids(modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP) {
 		p := model.PortID(pn)
 		k := key{modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, pn}
@@ -174,6 +167,7 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 			refuseNoVLAN(k, p.AsSet())
 			continue
 		}
+		managed = managed.Union(p.AsSet())
 		for _, r := range next {
 			r.tagged, r.untagged = r.tagged.Minus(p.AsSet()), r.untagged.Minus(p.AsSet())
 		}
@@ -246,53 +240,16 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 		}
 	}
 
-	// VLAN writes.
-	ids := make([]model.VLANID, 0, len(next))
-	for id := range next {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
 	creates := 0
-	for _, vid := range ids {
-		r, c := next[vid], cur[vid]
-		if r.members().IsEmpty() || deletes[vid] {
-			continue // a VLAN without members cannot exist on this switch
-		}
-		v := model.Dot1QVLAN{ID: vid, Name: r.name, Tagged: r.tagged, Untagged: r.untagged}
-		if c == nil {
-			creates++
-			keys := []key{{modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, int32(vid)}}
-			for _, p := range r.members().Ports() {
-				keys = append(keys, key{modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, int32(p)})
-			}
-			out.steps = append(out.steps, step{
-				phase: phaseCreate, keys: keys, desc: fmt.Sprintf("create VLAN %d", vid),
-				run: func(ctx context.Context, cl *escp.Client) error { return cl.SetDot1QVLAN(ctx, v) },
-			})
-			continue
-		}
-		diffPorts := c.tagged.Minus(r.tagged).Union(r.tagged.Minus(c.tagged)).Union(c.untagged.Minus(r.untagged)).Union(r.untagged.Minus(c.untagged))
-		if diffPorts.IsEmpty() {
-			continue
-		}
-		var keys []key
-		for _, p := range diffPorts.Ports() {
-			keys = append(keys, key{modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, int32(p)})
-		}
-		v.Name = c.name
-		out.steps = append(out.steps, step{
-			phase: phaseMembership, keys: keys, desc: fmt.Sprintf("set members of VLAN %d", vid),
-			run: func(ctx context.Context, cl *escp.Client) error { return cl.SetDot1QVLAN(ctx, v) },
-		})
+	out.vlans = &vlanGoal{managed: managed, want: map[model.VLANID]model.Dot1QVLAN{}, deletes: deletes, pvid: map[model.PortID]model.VLANID{}, max: st.dot1q.MaxVLANs}
+	if out.vlans.max == 0 {
+		out.vlans.max = fallbackMaxVLANs
 	}
-	for _, vid := range ids {
-		if deletes[vid] {
-			out.steps = append(out.steps, step{
-				phase: phaseDelete, keys: []key{{modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE, int32(vid)}},
-				desc: fmt.Sprintf("delete VLAN %d", vid),
-				run:  func(ctx context.Context, cl *escp.Client) error { return cl.DeleteDot1QVLAN(ctx, vid) },
-			})
+	for vid, r := range next {
+		if cur[vid] == nil && !r.members().IsEmpty() {
+			creates++
 		}
+		out.vlans.want[vid] = model.Dot1QVLAN{ID: vid, Name: r.name, Tagged: r.tagged.Intersect(managed), Untagged: r.untagged.Intersect(managed)}
 	}
 	if maxV := st.dot1q.MaxVLANs; maxV > 0 {
 		total := len(cur) + creates
@@ -311,10 +268,6 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 	}
 
 	// PVIDs.
-	curPVID := map[model.PortID]model.VLANID{}
-	for _, p := range st.dot1q.PVIDs {
-		curPVID[p.Port] = p.PVID
-	}
 	for _, pn := range sc.ids(modelv1.ChangeKind_CHANGE_KIND_PORT_PVID) {
 		p := model.PortID(pn)
 		k := key{modelv1.ChangeKind_CHANGE_KIND_PORT_PVID, pn}
@@ -333,15 +286,7 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 		if !finalExists(want) {
 			return nil, fmt.Errorf("PVID of port %d is VLAN %d, which would have no member ports and cannot exist on this switch", pn, want)
 		}
-		if curPVID[p] == want {
-			continue
-		}
-		out.steps = append(out.steps, step{
-			phase: phasePVID, keys: []key{k}, desc: fmt.Sprintf("set PVID of port %d to %d", pn, want),
-			run: func(ctx context.Context, cl *escp.Client) error {
-				return cl.SetPVIDs(ctx, []model.PortPVID{{Port: p, PVID: want}})
-			},
-		})
+		out.vlans.pvid[p] = want
 	}
 
 	// Port settings.
@@ -372,10 +317,14 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 		if want.Enabled == cp.Enabled && want.Speed == cp.ConfiguredSpeed {
 			continue
 		}
-		out.steps = append(out.steps, step{
-			phase: phasePort, keys: []key{k}, desc: fmt.Sprintf("configure port %d", pn),
+		s := step{
+			key: k, desc: fmt.Sprintf("configure port %d", pn),
 			run: func(ctx context.Context, cl *escp.Client) error { return cl.SetPort(ctx, want) },
-		})
+		}
+		if want.Enabled && !cp.Enabled {
+			s.enables = p
+		}
+		out.steps = append(out.steps, s)
 	}
 
 	// Mirror.
@@ -409,7 +358,7 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 				refuse(mk, fmt.Sprintf("the mirror involves protected ports %s", hit))
 			} else {
 				out.steps = append(out.steps, step{
-					phase: phaseMirror, keys: []key{mk}, desc: "set port mirror",
+					key: mk, desc: "set port mirror",
 					run: func(ctx context.Context, cl *escp.Client) error { return cl.SetPortMirror(ctx, want) },
 				})
 			}
@@ -447,12 +396,11 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 				continue
 			}
 			out.steps = append(out.steps, step{
-				phase: phaseLAG, keys: []key{lk}, desc: fmt.Sprintf("set LAG %d", g),
+				key: lk, desc: fmt.Sprintf("set LAG %d", g),
 				run: func(ctx context.Context, cl *escp.Client) error { return cl.SetLAG(ctx, lag) },
 			})
 		}
 	}
 
-	slices.SortStableFunc(out.steps, func(a, b step) int { return a.phase - b.phase })
 	return out, nil
 }

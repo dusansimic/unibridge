@@ -83,10 +83,17 @@ func Open(ctx context.Context, cfg driver.TargetConfig) (driver.Target, error) {
 }
 
 // New builds a Target and sends nothing.
-func New(cfg driver.TargetConfig) (*Target, error) {
+func New(cfg driver.TargetConfig) (*Target, error) { return newTarget(cfg, nil) }
+
+// newTarget is New with one more write gate, which runs after the other ones. Tests use it to act directly
+// before a write.
+func newTarget(cfg driver.TargetConfig, last model.WriteGate) (*Target, error) {
 	ec, protected, err := clientConfig(cfg)
 	if err != nil {
 		return nil, err
+	}
+	if last != nil {
+		ec.WriteGate = safety.Chain(ec.WriteGate, last)
 	}
 	c, err := escp.Dial(ec)
 	if err != nil {

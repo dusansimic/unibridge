@@ -20,3 +20,8 @@ func CheckConfig(cfg driver.TargetConfig) error {
 	_, _, err := clientConfig(cfg)
 	return err
 }
+
+// NewWithGateForTest is New with a gate that runs directly before each write.
+func NewWithGateForTest(cfg driver.TargetConfig, gate model.WriteGate) (*Target, error) {
+	return newTarget(cfg, gate)
+}
