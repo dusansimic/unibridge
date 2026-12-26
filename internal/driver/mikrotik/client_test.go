@@ -256,10 +256,11 @@ func TestMgmtVLAN(t *testing.T) {
 	st := &state{
 		bridge: "bridge", self: member{pvid: 1, frameTypes: admitAll},
 		ifaces: map[string]ifaceRecord{
-			"lo": {Type: "loopback"}, "ether1": {Type: "ether"}, "ether9": {Type: "ether"}, "wg": {Type: "wg"},
+			"lo": {Type: "loopback"}, "ether1": {Type: "ether"}, "ether9": {Type: "ether"}, "wg": {Type: "wg"}, "outer": {Type: "vlan"},
 		},
 		bridged: map[string]*member{"ether1": {}},
-		vlanIfs: map[string]int{"mgmt": 99, "iot": 20},
+		vlanIfs: map[string]int{"mgmt": 99, "iot": 20, "outer": 99},
+		service: map[string]bool{"outer": true},
 	}
 	row := func(address, iface string) addressRecord { return addressRecord{Address: address, Interface: iface} }
 	own := row("10.0.99.2/24", "mgmt")
@@ -279,6 +280,10 @@ func TestMgmtVLAN(t *testing.T) {
 		{"routed, one VLAN", "10.5.0.1", []addressRecord{own, row("10.0.98.2/24", "mgmt"), row("192.0.2.1/24", "ether9"), row("127.0.0.1/8", "lo")}, 99},
 		{"routed, other VLAN", "10.5.0.1", []addressRecord{own, row("10.0.20.2/24", "iot")}, 0},
 		{"routed, unknown", "10.5.0.1", []addressRecord{own, row("10.9.0.1/24", "wg")}, 0},
+		{"service tag", "10.0.99.9", []addressRecord{row("10.0.99.2/24", "outer")}, 0},
+		{"same subnet, other VLAN", "10.0.99.9", []addressRecord{own, row("10.0.99.3/24", "iot")}, 0},
+		{"same subnet, off the bridge", "10.0.99.9", []addressRecord{own, row("10.0.99.3/24", "ether9")}, 0},
+		{"same subnet, same VLAN", "10.0.99.9", []addressRecord{own, row("10.0.99.3/24", "mgmt")}, 99},
 		{"same address twice", "10.0.99.9", []addressRecord{own, row("10.0.99.2/24", "iot")}, 0},
 	} {
 		got := st.mgmtVLAN(tc.rows, netip.MustParseAddr(tc.local), netip.MustParseAddr("10.0.99.2"))

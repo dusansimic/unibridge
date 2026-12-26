@@ -33,7 +33,7 @@ func (st *state) classify(name string) int {
 		}
 		return st.self.pvid
 	}
-	if v, ok := st.vlanIfs[name]; ok {
+	if v, ok := st.vlanIfs[name]; ok && !st.service[name] {
 		return v
 	}
 	switch i := st.ifaces[name]; {
@@ -77,13 +77,13 @@ func (st *state) mgmtVLAN(rows []addressRecord, local, remote netip.Addr) int {
 		}
 		direct = direct && a.prefix.Contains(local)
 	}
-	if direct {
-		return v
-	}
-	// The traffic is routed: it can come in through each address of the device.
 	for _, a := range others {
-		if a.class != addrOff && a.class != v {
-			return 0
+		switch {
+		case a.class == v:
+		case direct && a.prefix.Contains(local):
+			return 0 // the host can be in the VLAN of the other address
+		case !direct && a.class != addrOff:
+			return 0 // the traffic is routed: it can come in through each address of the device
 		}
 	}
 	return v

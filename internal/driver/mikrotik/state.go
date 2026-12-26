@@ -107,9 +107,10 @@ type vlanIfRecord struct {
 	Name      string `json:"name"`
 	Interface string `json:"interface"`
 	VLANID    string `json:"vlan-id"`
+	Service   string `json:"use-service-tag"`
 }
 
-const vlanIfProperties = "name,interface,vlan-id"
+const vlanIfProperties = "name,interface,vlan-id,use-service-tag"
 
 // member is a port of the bridge, or the bridge interface itself.
 type member struct {
@@ -143,6 +144,8 @@ type state struct {
 	static  map[int]*vlanEntry     // by VLAN
 	dynamic []vlanEntry
 	vlanIfs map[string]int // VLAN interfaces on the bridge, name to VLAN
+	// service has the VLAN interfaces with an 802.1ad tag. The bridge handles their frames as untagged.
+	service map[string]bool
 }
 
 type vlanSet map[int]bool
@@ -199,10 +202,14 @@ func (t *Target) read(ctx context.Context) (*state, error) {
 	}
 	st := &state{
 		bridge: br.Name, ifaces: map[string]ifaceRecord{}, bridged: map[string]*member{},
-		static: map[int]*vlanEntry{}, vlanIfs: map[string]int{},
+		static: map[int]*vlanEntry{}, vlanIfs: map[string]int{}, service: map[string]bool{},
 		self: member{pvid: atoi(br.PVID), frameTypes: br.FrameTypes, ingress: br.IngressFiltering == "true"},
 	}
 	for _, i := range ifs {
+		// In a list of names, "a,b" looks like two interfaces. So no interface can have such a name.
+		if strings.Contains(i.Name, ",") {
+			return nil, fmt.Errorf("the interface name %q has a comma, rename it", i.Name)
+		}
 		st.ifaces[i.Name] = i
 	}
 	for _, i := range found {
@@ -216,7 +223,7 @@ func (t *Target) read(ctx context.Context) (*state, error) {
 	}
 	for _, v := range vlanIfs {
 		if v.Interface == st.bridge {
-			st.vlanIfs[v.Name] = atoi(v.VLANID)
+			st.vlanIfs[v.Name], st.service[v.Name] = atoi(v.VLANID), v.Service == "true"
 		}
 	}
 	return st, nil
@@ -257,16 +264,16 @@ func (t *Target) checkBridge(bridges []bridgeRecord) (bridgeRecord, error) {
 	return br, checkName(br.Name)
 }
 
-// reBadName matches the names that RouterOS does not take as they are in a list of names. Measured on 7.24.8 and
-// 7.25.3: it reads "*3" as an ID, drops a space at the start, and removes quotes around a name. So such a name can mean
-// another interface, for example a protected port. A backslash is refused to be safe.
-var reBadName = regexp.MustCompile(`^[*"\s]|[,\\]`)
+// reSafeName matches the names that RouterOS takes as they are in a list of names. Other names can mean another
+// interface there, for example a protected port: RouterOS reads "*3" as an ID, and a quote or a "{" in a name can start
+// a new item. The VM tests write each pair of the special characters below.
+var reSafeName = regexp.MustCompile(`^[A-Za-z0-9_<][A-Za-z0-9 _.:/+()<>@#=~-]*$`)
 
 // checkName refuses an interface name that the driver cannot write to the VLAN table safely.
 func checkName(name string) error {
-	if reBadName.MatchString(name) {
-		return fmt.Errorf("the name of the interface %q has a comma or a backslash, or starts with a space, a quote or "+
-			"\"*\": RouterOS can read it as another interface, rename it", name)
+	if !reSafeName.MatchString(name) {
+		return fmt.Errorf("the interface name %q is not safe, RouterOS can read it as another interface: rename it, "+
+			"use letters (A to Z), digits and - _ . / only", name)
 	}
 	return nil
 }

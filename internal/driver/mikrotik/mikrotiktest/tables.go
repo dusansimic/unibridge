@@ -34,7 +34,7 @@ var properties = map[string]struct{ required, optional []string }{
 	}},
 	menuPort:     {[]string{"interface", "bridge"}, []string{"pvid", "frame-types", "ingress-filtering", "tag-stacking", "disabled"}},
 	menuRow:      {[]string{"bridge", "vlan-ids"}, []string{"tagged", "untagged", "disabled"}},
-	menuVLANIf:   {[]string{"name", "interface", "vlan-id"}, []string{"disabled"}},
+	menuVLANIf:   {[]string{"name", "interface", "vlan-id"}, []string{"disabled", "use-service-tag"}},
 	menuBond:     {[]string{"name", "slaves"}, []string{"disabled"}},
 	menuList:     {[]string{"name"}, nil},
 	menuMember:   {[]string{"list", "interface"}, []string{"disabled"}},
