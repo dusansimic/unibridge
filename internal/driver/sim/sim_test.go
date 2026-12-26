@@ -14,6 +14,7 @@ import (
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/driver/drivertest"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/model/diff"
 )
 
 func newSim(t *testing.T, opts map[string]string, protected ...int32) *Sim {
@@ -448,5 +449,66 @@ func TestOptionConfig(t *testing.T) {
 		if _, err := New(driver.TargetConfig{Name: "s", Options: map[string]string{"config": v}}); err == nil {
 			t.Errorf("%s: no error", name)
 		}
+	}
+}
+
+func allowAll(port int32) *modelv1.PortConfig {
+	return &modelv1.PortConfig{Index: port, Enabled: proto.Bool(true), TagAll: true, Untagged: []int32{1}, Pvid: proto.Int32(1)}
+}
+
+// A LAG that cannot be made gives its ports no VLAN and does not enable them. The other LAG and the other ports change.
+func TestRefusedLAGKeepsItsPorts(t *testing.T) {
+	s := newSim(t, nil, 4)
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 20}}, Ports: []*modelv1.PortConfig{
+		{Index: 2, Enabled: proto.Bool(false), Untagged: []int32{20}, Pvid: proto.Int32(20)},
+		allowAll(3),
+	}})
+	before := s.Config()
+	p, err := s.PlanPorts(t.Context(), 1, &modelv1.SwitchConfig{
+		Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 20}, {Id: 30}},
+		Ports: []*modelv1.PortConfig{allowAll(2), allowAll(3), allowAll(5), allowAll(6), allowAll(7)},
+		// The lowest port of LAG 1 is not protected.
+		Lags: []*modelv1.Lag{{Id: 1, Ports: []int32{2, 3, 4}}, {Id: 2, Ports: []int32{5, 6}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ApplyPorts(t.Context(), 1, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range p.Changes {
+		refused := diff.LAGID(c) == 1 || c.GetPort() == 2 || c.GetPort() == 3
+		if res.Results[i].Ok == refused {
+			t.Errorf("change %v: %v", c, res.Results[i])
+		}
+	}
+	after := s.Config()
+	if !proto.Equal(before.Ports[1], after.Ports[1]) {
+		t.Errorf("port 2 is %v, want %v", after.Ports[1], before.Ports[1])
+	}
+	if pc := after.Ports[2]; pc.TagAll || !slices.Equal(pc.Tagged, []int32{20}) {
+		t.Errorf("port 3 got the new VLAN: %v", pc)
+	}
+	if len(after.Lags) != 1 || after.Lags[0].Id != 2 || !after.Ports[4].TagAll || !after.Ports[6].TagAll {
+		t.Errorf("LAG 2 and port 7 must change: %v", after)
+	}
+}
+
+// A LAG that is in effect does not block its ports, also when the ports are in another order.
+func TestVLANsOfALAG(t *testing.T) {
+	s := newSim(t, nil)
+	desired := &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}}, Ports: []*modelv1.PortConfig{allowAll(2), allowAll(3)}, Lags: []*modelv1.Lag{{Id: 1, Ports: []int32{3, 2}}}}
+	applyPorts(t, s, desired)
+	desired.Lags[0].Ports = []int32{2, 3}
+	desired.Vlans = append(desired.Vlans, &modelv1.Vlan{Id: 20})
+	applyPorts(t, s, desired)
+	if pc := s.Config().Ports[1]; !pc.TagAll || len(s.Config().Lags) != 1 {
+		t.Fatalf("port 2 must have VLAN 20: %v", s.Config())
+	}
+	desired.Lags = nil
+	applyPorts(t, s, desired)
+	if len(s.Config().Lags) != 0 {
+		t.Fatalf("the LAG must be gone: %v", s.Config().Lags)
 	}
 }

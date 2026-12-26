@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+package tplinkess_test
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+)
+
+// withLAGs returns cfg with LAG 1 on the ports, all ports enabled except the ones in off, and automatic speed.
+func withLAGs(cfg *modelv1.SwitchConfig, off []int32, lag ...int32) *modelv1.SwitchConfig {
+	cfg = proto.CloneOf(cfg)
+	for _, pc := range cfg.Ports {
+		pc.Enabled, pc.SpeedMbps = b(!slices.Contains(off, pc.GetIndex())), i32(0)
+	}
+	cfg.Mirror = &modelv1.Mirror{}
+	if len(lag) > 0 {
+		cfg.Lags = []*modelv1.Lag{{Id: 1, Ports: lag}}
+	}
+	return cfg
+}
+
+// openChanges returns the changes that are left. A VLAN without a port cannot exist on the switch, so it is not one.
+func (r *orderRig) openChanges(cfg *modelv1.SwitchConfig) []string {
+	r.t.Helper()
+	plan, err := r.tg.PlanPorts(ctx(r.t), 1, cfg)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for _, c := range plan.GetChanges() {
+		if c.GetKind() != modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE {
+			out = append(out, changeName(c))
+		}
+	}
+	return out
+}
+
+// reset brings the switch to cfg without a fault and without checks.
+func (r *orderRig) reset(cfg *modelv1.SwitchConfig) {
+	r.t.Helper()
+	for range 3 { // a LAG with a port that loses its last old VLAN needs two plans
+		apply(r.t, r.tg, cfg)
+		if len(r.openChanges(cfg)) == 0 {
+			return
+		}
+	}
+	r.t.Fatalf("reset: left %v", r.openChanges(cfg))
+}
+
+// lagFault applies to with a fault at one write.
+func (r *orderRig) lagFault(from, to *modelv1.SwitchConfig, f fault, at int) (*modelv1.SwitchConfig, map[string]string) {
+	r.t.Helper()
+	r.reset(from)
+	plan, res := r.apply(r.table(), to, f, at)
+	if plan == nil {
+		r.t.Fatal("the driver refused the config")
+	}
+	return r.config(), failedChanges(plan, res)
+}
+
+// Each write fails in turn. A port must not get a VLAN without its LAG (the rig checks this after each write), and the
+// errors name what is not in effect.
+func TestFailedWriteOfALAG(t *testing.T) {
+	all := []int32{1, 20, 30}
+	trunk := func(p int32) *modelv1.PortConfig { return access(p, 1, 20, 30) }
+	target := config(vlanList(all...), trunk(3), trunk(4))
+	for _, tc := range []struct {
+		name     string
+		from, to *modelv1.SwitchConfig
+	}{
+		{"new LAG and new network", withLAGs(config(vlanList(1, 20), access(3, 20), access(4, 1, 20)), nil), withLAGs(target, nil, 3, 4)},
+		{"LAG in effect, new network", withLAGs(config(vlanList(1, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4), withLAGs(target, nil, 3, 4)},
+		{"LAG in effect, deleted network", withLAGs(target, nil, 3, 4), withLAGs(config(vlanList(1, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4)},
+		{"one more port", withLAGs(config(vlanList(1, 20), access(2, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4), withLAGs(config(vlanList(all...), trunk(2), trunk(3), trunk(4)), nil, 2, 3, 4)},
+		{"one port less", withLAGs(config(vlanList(all...), trunk(2), trunk(3), trunk(4)), nil, 2, 3, 4), withLAGs(config(vlanList(all...), access(2, 20), trunk(3), trunk(4)), nil, 3, 4)},
+		{"LAG goes away", withLAGs(target, nil, 3, 4), withLAGs(config(vlanList(all...), access(3, 20), access(4, 30)), nil)},
+		{"one port is disabled", withLAGs(config(vlanList(1, 20), access(3, 20), access(4, 1)), []int32{3}), withLAGs(target, nil, 3, 4)},
+		{"both ports are disabled", withLAGs(config(vlanList(1, 20, 40), access(3, 40), access(4, 20)), []int32{3, 4}), withLAGs(target, nil, 3, 4)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newOrderRig(t, nil, "2s")
+			end, failed := r.lagFault(tc.from, tc.to, none, 0)
+			if len(failed) != 0 {
+				t.Fatalf("without a fault: %v", failed)
+			}
+			writes, order := r.writes, r.log
+			if writes < 1 {
+				t.Fatalf("%d writes", writes)
+			}
+			for at := 1; at <= writes; at++ {
+				for _, f := range allFaults {
+					where := fmt.Sprintf("%s at write %d of %q", faultNames[f], at, order)
+					cfg, failed := r.lagFault(tc.from, tc.to, f, at)
+					if len(cfg.GetLags()) == 0 && len(tc.to.GetLags()) > 0 {
+						for _, p := range tc.to.GetLags()[0].GetPorts() {
+							if was, is := tc.from.GetPorts()[p-1], cfg.GetPorts()[p-1]; !was.GetEnabled() && is.GetEnabled() && f != refusedOn {
+								t.Errorf("%s: port %d is open without its LAG", where, p)
+							}
+						}
+					}
+					left := r.openChanges(tc.to)
+					for _, name := range left {
+						if failed[name] == "" {
+							t.Errorf("%s: %s is not in effect and has no error", where, name)
+						}
+					}
+					for name, err := range failed {
+						if !slices.Contains(left, name) && !strings.HasPrefix(name, "CHANGE_KIND_VLAN_CREATE") {
+							t.Errorf("%s: %s is in effect and has the error %q", where, name, err)
+						}
+					}
+					apply(t, r.tg, tc.to)
+					if got := r.config(); !proto.Equal(got, end) {
+						t.Errorf("%s: a new plan gives\n %v\nwant\n %v", where, got, end)
+					}
+					if t.Failed() {
+						t.FailNow()
+					}
+				}
+			}
+		})
+	}
+}
+
+// A LAG write without an answer can be done or not, so the driver must look before the ports get their VLANs.
+func TestLAGWriteWithoutAnswer(t *testing.T) {
+	r := newOrderRig(t, nil, "200ms")
+	from := withLAGs(config(vlanList(1, 20), access(3, 20), access(4, 1)), []int32{3})
+	to := withLAGs(config(vlanList(1, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4)
+	for at, write := range map[int]string{1: "SetPort", 2: "SetLAG"} {
+		cfg, failed := r.lagFault(from, to, answerLost, at)
+		if !strings.HasPrefix(r.log[at-1], write) {
+			t.Fatalf("write %d is not %s: %q", at, write, r.log)
+		}
+		if len(failed) != 0 || len(cfg.GetLags()) != 1 || !cfg.GetPorts()[2].GetEnabled() {
+			t.Errorf("answer of %s lost: errors %v, port 3 %v, LAGs %v", write, failed, cfg.GetPorts()[2], cfg.GetLags())
+		}
+		cfg, failed = r.lagFault(from, to, requestLost, at)
+		if len(failed) == 0 || len(cfg.GetLags()) != 0 || cfg.GetPorts()[2].GetEnabled() {
+			t.Errorf("request of %s lost: errors %v, port 3 %v, LAGs %v", write, failed, cfg.GetPorts()[2], cfg.GetLags())
+		}
+	}
+}
+
+// Random ways between two configs with a LAG and disabled ports, with a failure at one write. The rig checks the rules
+// after each write. UB_ORDER_SEEDS sets how many.
+func TestFailedWriteOfALAGRandom(t *testing.T) {
+	const parts = 4
+	seeds := 40
+	if n, err := strconv.Atoi(os.Getenv("UB_ORDER_SEEDS")); err == nil {
+		seeds = n
+	}
+	random := func(rnd *rand.Rand, pool []int32) *modelv1.SwitchConfig {
+		pick := func(ports []int32, n int) []int32 {
+			rnd.Shuffle(len(ports), func(i, j int) { ports[i], ports[j] = ports[j], ports[i] })
+			slices.Sort(ports[:n])
+			return ports[:n]
+		}
+		cfg := randomConfig(rnd, pool, false)
+		if n := rnd.IntN(4); n > 0 {
+			cfg = withLAGs(cfg, pick([]int32{2, 3, 4, 5}, rnd.IntN(3)), pick([]int32{2, 3, 4}, min(n+1, 3))...)
+			return cfg
+		}
+		return withLAGs(cfg, pick([]int32{2, 3, 4, 5}, rnd.IntN(3)))
+	}
+	for part := range parts {
+		t.Run(strconv.Itoa(part), func(t *testing.T) {
+			t.Parallel()
+			r := newOrderRig(t, nil, "2s")
+			ways, made := 0, 0
+			for seed := part; seed < seeds; seed += parts {
+				rnd := rand.New(rand.NewPCG(uint64(seed), 62))
+				from, to := random(rnd, []int32{1, 10, 20, 30}), random(rnd, []int32{1, 20, 30, 40})
+				if _, err := r.tg.PlanPorts(ctx(t), 1, from); err == nil { // else the way starts from what the switch has
+					apply(t, r.tg, from)
+				}
+				f := append([]fault{none}, allFaults...)[rnd.IntN(len(allFaults)+1)]
+				plan, res := r.apply(r.table(), to, f, 1+rnd.IntN(6))
+				if plan == nil {
+					continue
+				}
+				ways++
+				failed := failedChanges(plan, res)
+				for _, name := range r.openChanges(to) {
+					if failed[name] == "" {
+						t.Errorf("%s at write %d of %q: %s is not in effect and has no error", faultNames[f], r.at, r.log, name)
+					}
+				}
+				if len(r.config().GetLags()) > 0 {
+					made++
+				}
+				if t.Failed() {
+					t.Fatalf("seed %d, from %v\nto %v", seed, from, to)
+				}
+			}
+			t.Logf("%d ways, %d end with a LAG", ways, made)
+			if ways < seeds/parts/2 || made == 0 {
+				t.Fatalf("only %d ways are possible, %d end with a LAG", ways, made)
+			}
+		})
+	}
+}
+
+// Rules of the switch and of the driver that refuse a LAG. Its ports stay as they are, and the rest of the push is applied.
+func TestRefusedLAGKeepsItsPorts(t *testing.T) {
+	from := withLAGs(config(vlanList(1, 20, 40), access(2, 20), access(3, 20), access(4, 1)), nil)
+	trunk := func(p int32) *modelv1.PortConfig { return access(p, 1, 20, 30) }
+	to := withLAGs(config(vlanList(1, 20, 30), access(2, 30), trunk(3), trunk(4)), nil, 3, 4)
+	for _, tc := range []struct {
+		name      string
+		change    func(from, to *modelv1.SwitchConfig)
+		protected []int32
+		why       string
+		writes    bool // the LAG is written: only the switch can refuse it
+	}{
+		{"half duplex", func(_, to *modelv1.SwitchConfig) {
+			to.Ports[2].SpeedMbps, to.Ports[2].FullDuplex = i32(100), b(false)
+			to.Ports[3].SpeedMbps, to.Ports[3].FullDuplex = i32(100), b(false)
+		}, nil, "half duplex", true},
+		{"not the same speed", func(_, to *modelv1.SwitchConfig) { to.Ports[3].SpeedMbps = i32(100) }, nil, "auto-negotiation", true},
+		{"not the same speed, disabled port", func(from, to *modelv1.SwitchConfig) {
+			from.Ports[2].Enabled = b(false)
+			to.Ports[3].SpeedMbps = i32(100)
+		}, nil, "auto-negotiation", true},
+		{"mirrored port", func(_, to *modelv1.SwitchConfig) {
+			to.Mirror = &modelv1.Mirror{Destination: 6, Sources: []int32{3}}
+		}, nil, "mirrored", true},
+		{"a port stays disabled", func(from, to *modelv1.SwitchConfig) { from.Ports[2].Enabled, to.Ports[2].Enabled = b(false), nil }, nil, "port 3 is disabled", false},
+		{"a port becomes disabled", func(_, to *modelv1.SwitchConfig) { to.Ports[2].Enabled = b(false) }, nil, "port 3 is disabled", false},
+		{"a disabled port has a VLAN of nobody", func(from, _ *modelv1.SwitchConfig) {
+			from.Ports[2].Enabled, from.Ports[2].Untagged, from.Ports[2].Pvid = b(false), []int32{40}, i32(40)
+		}, nil, "it has VLAN 40", false},
+		{"protected port", func(_, _ *modelv1.SwitchConfig) {}, []int32{4}, "protected ports 4", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			from, to := proto.CloneOf(from), proto.CloneOf(to)
+			tc.change(from, to)
+			r := newOrderRig(t, tc.protected, "2s")
+			r.reset(from)
+			before := r.config()
+			plan, res := r.apply(r.table(), to, none, 0)
+			after, failed := r.config(), failedChanges(plan, res)
+			for _, p := range []int32{3, 4} {
+				was, is := before.GetPorts()[p-1], after.GetPorts()[p-1]
+				if !slices.Equal(was.GetUntagged(), is.GetUntagged()) || !slices.Equal(was.GetTagged(), is.GetTagged()) || was.GetPvid() != is.GetPvid() {
+					t.Errorf("port %d changed from %v to %v", p, was, is)
+				}
+				if !was.GetEnabled() && is.GetEnabled() {
+					t.Errorf("port %d is enabled without its LAG", p)
+				}
+				if slices.Contains(tc.protected, p) {
+					continue
+				}
+				if e := failed[fmt.Sprintf("CHANGE_KIND_PORT_MEMBERSHIP port=%d vlan=0", p)]; !strings.Contains(e, tc.why) {
+					t.Errorf("port %d: error %q, want %q", p, e, tc.why)
+				}
+			}
+			if e := failed["CHANGE_KIND_LAG port=3 vlan=0"]; !strings.Contains(e, tc.why) || len(after.GetLags()) != 0 {
+				t.Errorf("LAG: error %q, want %q, LAGs %v", e, tc.why, after.GetLags())
+			}
+			if pc := after.GetPorts()[1]; pc.GetPvid() != 30 || !slices.Equal(pc.GetUntagged(), []int32{30}) {
+				t.Errorf("port 2 must move: %v, errors %v", pc, failed)
+			}
+			if wrote := slices.ContainsFunc(r.log, func(w string) bool { return strings.HasPrefix(w, "SetLAG") }); wrote != tc.writes {
+				t.Errorf("LAG written: %v, want %v: %q", wrote, tc.writes, r.log)
+			}
+		})
+	}
+}
+
+// The switch refuses a LAG with a port of the mirror session, so the session must go first.
+func TestMirrorIsRemovedBeforeALAG(t *testing.T) {
+	r := newOrderRig(t, nil, "2s")
+	from := withLAGs(config(vlanList(1, 20)), nil)
+	from.Mirror = &modelv1.Mirror{Destination: 3, Sources: []int32{6}}
+	r.reset(from)
+	to := withLAGs(config(vlanList(1, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4)
+	if plan, res := r.apply(r.table(), to, none, 0); len(failedChanges(plan, res)) != 0 {
+		t.Fatalf("errors: %v", failedChanges(plan, res))
+	}
+}
+
+// The LAG of the switch changes by hand after the plan was made. Its ports then get no VLAN from the plan.
+func TestLAGChangedAfterThePlan(t *testing.T) {
+	r := newOrderRig(t, nil, "2s")
+	lag := withLAGs(config(vlanList(1), access(3, 1), access(4, 1)), nil, 3, 4)
+	r.reset(lag)
+	to := withLAGs(config(vlanList(1, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4)
+	plan, err := r.tg.PlanPorts(ctx(t), 1, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.reset(withLAGs(config(vlanList(1), access(3, 1), access(4, 1)), nil))
+	res, err := r.tg.ApplyPorts(ctx(t), 1, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := failedChanges(plan, res)["CHANGE_KIND_PORT_MEMBERSHIP port=3 vlan=0"]; !strings.Contains(e, "LAG 1 of the switch was changed") {
+		t.Errorf("errors: %v", failedChanges(plan, res))
+	}
+	if pc := r.config().GetPorts()[2]; len(pc.GetTagged()) != 0 {
+		t.Errorf("port 3 got a VLAN: %v", pc)
+	}
+}

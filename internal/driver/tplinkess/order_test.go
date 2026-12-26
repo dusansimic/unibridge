@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -28,6 +29,7 @@ const (
 	tlvVLAN = escptest.TLVType(8705)
 	tlvPVID = escptest.TLVType(8706)
 	tlvMax  = escptest.TLVType(8707)
+	tlvLAG  = escptest.TLVType(4608)
 )
 
 // fault is what goes wrong with one write.
@@ -61,6 +63,8 @@ type orderRig struct {
 
 	// For the running apply.
 	from   model.Dot1Q
+	closed model.PortSet // the ports that are disabled before it
+	lags   []model.LAG   // the LAGs before the write that is not kept
 	to     *modelv1.SwitchConfig
 	fault  fault
 	at     int // the write that goes wrong, from 1
@@ -163,6 +167,13 @@ func (r *orderRig) reply() bool {
 	r.replies++
 	if r.armed == notKept && r.replies == 2 {
 		r.seedLocked(r.from)
+		var rows [][]byte
+		for _, l := range r.lags {
+			rows = append(rows, append([]byte{byte(l.ID)}, l.Ports.Mask()...))
+		}
+		if len(rows) > 0 {
+			r.sw.EnableRows(tlvLAG, rows...)
+		}
 	}
 	return r.armed != answerLost || r.replies < 2 || r.replies > 2+orderRetries
 }
@@ -206,6 +217,13 @@ func (r *orderRig) beforeWrite(ctx context.Context, sw model.Reader, op model.Op
 		return err
 	}
 	r.check(q)
+	lags, err := r.checkLAGs(ctx, sw, q)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.lags = lags
+	r.mu.Unlock()
 	r.writes++
 	name := fmt.Sprintf("%s vlan=%d ports=%s", op.Name, op.Replaces.Dot1QVLAN, op.Ports)
 	r.log = append(r.log, name)
@@ -299,6 +317,60 @@ func (r *orderRig) check(q model.Dot1Q) {
 	}
 }
 
+// checkLAGs verifies after each write that a port without its LAG has its old VLANs and its old PVID, and that a port that
+// was disabled is open only with VLANs of its new config.
+func (r *orderRig) checkLAGs(ctx context.Context, sw model.Reader, q model.Dot1Q) ([]model.LAG, error) {
+	r.t.Helper()
+	lags, err := sw.LAGs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ports, err := sw.Ports(ctx)
+	if err != nil {
+		return nil, err
+	}
+	from, now := byPort(r.from), byPort(q)
+	for _, l := range r.to.GetLags() {
+		if slices.ContainsFunc(lags, func(have model.LAG) bool {
+			return have.ID == model.LAGID(l.GetId()) && have.Ports == setOf(l.GetPorts())
+		}) {
+			continue
+		}
+		for _, n := range l.GetPorts() {
+			p := model.PortID(n)
+			want := from[p]
+			want.vlans = maps.Clone(want.vlans)
+			for v := range want.vlans { // a VLAN that the plan deletes leaves all ports
+				if now[p].vlans[v] == "" && !slices.ContainsFunc(r.to.GetVlans(), func(d *modelv1.Vlan) bool { return d.GetId() == int32(v) }) {
+					delete(want.vlans, v)
+				}
+			}
+			if fmt.Sprint(now[p]) != fmt.Sprint(want) {
+				r.t.Errorf("after %q: LAG %d is not in effect, and port %d changed from %v to %v", r.log, l.GetId(), p, from[p], now[p])
+			}
+		}
+	}
+	for _, p := range ports {
+		if !p.Enabled || !r.closed.Has(p.ID) {
+			continue
+		}
+		pc := r.to.GetPorts()[p.ID-1]
+		for v := range now[p.ID].vlans {
+			if !slices.Contains(slices.Concat(pc.GetUntagged(), pc.GetTagged()), int32(v)) {
+				r.t.Errorf("after %q: port %d is open with VLAN %d, which is not in its new config", r.log, p.ID, v)
+			}
+		}
+	}
+	return lags, nil
+}
+
+func setOf(ports []int32) (out model.PortSet) {
+	for _, p := range ports {
+		out = out.Union(model.PortID(p).AsSet())
+	}
+	return out
+}
+
 // run applies the way from one table to a config, with a fault at write number at.
 func (r *orderRig) run(from model.Dot1Q, to *modelv1.SwitchConfig, f fault, at int) (*modelv1.SwitchPlan, *modelv1.ApplyResult) {
 	r.t.Helper()
@@ -320,6 +392,12 @@ func (r *orderRig) apply(from model.Dot1Q, to *modelv1.SwitchConfig, f fault, at
 	}
 	c, cancel := context.WithCancel(ctx(r.t))
 	defer cancel()
+	r.closed = 0
+	for _, pc := range r.config().GetPorts() {
+		if !pc.GetEnabled() {
+			r.closed = r.closed.Union(model.PortID(pc.GetIndex()).AsSet())
+		}
+	}
 	r.from, r.to, r.fault, r.at, r.writes, r.log, r.cancel = from, to, f, at, 0, nil, cancel
 	res, err := r.tg.ApplyPorts(c, 1, plan)
 	if err != nil {
@@ -334,15 +412,18 @@ func (r *orderRig) apply(from model.Dot1Q, to *modelv1.SwitchConfig, f fault, at
 	return plan, res
 }
 
-// table reads the table of the switch.
-func (r *orderRig) table() model.Dot1Q {
+// config reads the config of the switch.
+func (r *orderRig) config() *modelv1.SwitchConfig {
 	r.t.Helper()
 	snap, err := r.tg.CollectPorts(ctx(r.t), 1)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	return tableFor(snap.GetConfig())
+	return snap.GetConfig()
 }
+
+// table reads the table of the switch.
+func (r *orderRig) table() model.Dot1Q { return tableFor(r.config()) }
 
 // tableFor converts a config with all ports to the table of the switch.
 func tableFor(cfg *modelv1.SwitchConfig) model.Dot1Q {

@@ -21,7 +21,7 @@ var update = flag.Bool("update", false, "rewrite golden files")
 func tplinkCaps() *modelv1.Capabilities {
 	return &modelv1.Capabilities{
 		Vlan_8021Q: true, VlanMax: 32, VlanIdMax: 4094, Pvid: true, PortEnable: true,
-		PortSpeed: true, Mirror: true, LagStatic: true, MgmtVlan: true, PortNames: true,
+		PortSpeed: true, Mirror: true, LagStatic: true, MgmtVlan: true, PortNames: true, LagVlans: true,
 	}
 }
 

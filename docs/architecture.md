@@ -82,15 +82,14 @@ A port must never carry more VLANs than UniFi says. A push names the VLANs of a 
 | Only `exclude` lines. UniFi sends this for a port with native network "none" when the last network that it allows is deleted. | `no_vlan`: the port carries nothing. A driver without the capability `port_no_vlan` (or without `vlan_8021q`) gives a commit error, and the port keeps its VLANs. |
 | Only lines that are refused, for example for a VLAN over the device limit | There is a commit error for each line, and the port keeps its VLANs. |
 | `status=disabled` and no line. UniFi sends this when a user disables the port, and also when a user sets native network "none" and blocks all tagged VLANs. | The port is disabled and gets `no_vlan`. A driver without the capability `port_no_vlan` only disables the port, and the port keeps its VLANs. When the driver cannot disable a port, there is a commit error. |
-| Port of a LAG. Without VLAN limits, it has no lines. | When the LAG is refused, there is a commit error, and the port keeps its VLANs, also when it has lines. |
+| Port of a LAG. Without VLAN limits, it has no lines. | "Allow All", or the VLANs of the lines. When the LAG is refused, there is a commit error, and the port keeps its VLANs, also when it has lines. This is so when core refuses the LAG, and also when the driver or the device refuses it later: the driver sets the VLANs only when the LAG is in effect (capability `lag_vlans`). For a driver server without this capability, a port without lines keeps its VLANs, with a commit error. |
 | Destination port of a mirror session (`opmode=mirror`). It never has lines, also when the user limits its VLANs. | `no_vlan`: the port only sends copies of frames. A driver without the capability `port_no_vlan` only sets the mirror session, and the port keeps its VLANs. In both cases the gate holds the push when the port carries the management VLAN. When the session is refused (no support, wrong keys, a second session, a protected source port), there is a commit error for the port, and the port keeps its VLANs. |
 
-A push does not enable a disabled port that keeps VLANs that UniFi blocks or did not ask for. This is so for each row above
-where the port keeps its VLANs, except a LAG that is accepted. The port of such a LAG is enabled when all its VLANs are in the
-push ("Allow All"), and stays disabled when it has another one. For this, unibridge reads the ports before the plan. A port that
-is disabled and stays disabled has a commit error for `switch.port.N.status` that gives the reason. When the read fails,
-unibridge plans the push again later. To open the port, make it a normal port in UniFi first: then the push sets its VLANs. A
-port that is enabled stays enabled.
+A push does not enable a disabled port that keeps VLANs that UniFi blocks or did not ask for. This is so for each row
+above where the port keeps its VLANs. A port that is disabled and stays disabled has a commit error for
+`switch.port.N.status` that gives the reason. For this, unibridge reads the ports before the plan. When the read fails,
+unibridge plans the push again later. To open the port, make it a normal port in UniFi first: then the push sets its
+VLANs. A port that is enabled stays enabled.
 
 A port with only tagged VLANs is not such a port, also when the driver does not have `port_tagged_only`: it leaves its old VLANs
 and only its PVID is not certain. So a push can enable it, with the commit error. Without this, a trunk port that UniFi disables
@@ -115,7 +114,8 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
 `CurrentSystem` when the unit starts, before each plan and after each apply:
 
 - When the read fails, unibridge does not plan the push. It tries again later (a temporary error, see above).
-- When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change, each disable of a port, each new mirror port, and each delete of a VLAN that a port uses.
+- When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change, each
+  disable of a port, each new mirror port, and each delete of a VLAN that a port uses.
 - A target without a system facet and without the `mgmt_vlan` capability (for example `tplink-ess`) has no management
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
 

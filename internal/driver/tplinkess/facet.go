@@ -54,6 +54,7 @@ func (t *Target) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInf
 			// in that VLAN. True also needs a driver that moves the PVID out of the VLANs of the port. See "Port with only tagged
 			// VLANs" in docs/drivers/tplink-ess.md.
 			PortTaggedOnly: false,
+			LagVlans:       true,
 		},
 	}
 	for i := 1; i <= n; i++ {

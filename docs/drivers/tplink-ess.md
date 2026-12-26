@@ -33,6 +33,7 @@ firmware build that escp-go did not verify (see `allow_unverified_firmware`).
 | `port_names` | false | Port names are stored in the bridge only |
 | `port_no_vlan` | false | See [Port in no VLAN](#port-in-no-vlan) |
 | `port_tagged_only` | false | See [Port with only tagged VLANs](#port-with-only-tagged-vlans) |
+| `lag_vlans` | true | See [LAG](#lag) |
 
 Counters: `rx_packets`/`tx_packets` are the "good" frame counters. Bad frames go to `rx_errors`/`tx_errors`.
 The counters are 32 bit and wrap. Ports: 8, media `GE`, speeds 10, 100, 1000 Mbps.
@@ -86,7 +87,7 @@ targets:
 | `status` (port enable) | `SetPort` | Flow control stays as it is, unless the new speed does not allow it. |
 | `autoneg`, `speed`, `duplex` | `SetPort` speed | 0 = `auto`. 10 and 100 Mbps: half or full. 1000 Mbps: full only. |
 | `mirror_port` | `SetPortMirror` | Sources are mirrored in both directions. |
-| `lag` | `SetLAG` | Static LAG. The switch refuses members that differ in speed, flow control or enable state. The error text names the reason. |
+| `lag` | `SetLAG` | Static LAG, see [LAG](#lag). |
 | `name` | not written | Stored in the bridge only. |
 | Management VLAN | not supported | |
 
@@ -111,8 +112,7 @@ keeps a PVID, and the switch can put untagged frames into that VLAN. So the driv
   traffic of the port. If the port must not have access to a VLAN, move it to another VLAN before you make it a mirror port.
   A new mirror port that carries VLAN 1 waits for approval (`mgmt-path`).
 - A disabled port that becomes a mirror port stays disabled, with a commit error for `switch.port.N.status`: it can have
-  VLANs that UniFi blocks. Enable it as a normal port first, then make it a mirror port. The same is true for a port of a LAG
-  that has a VLAN that is not in UniFi any more.
+  VLANs that UniFi blocks. Enable it as a normal port first, then make it a mirror port.
 - When a VLAN is removed, and a port has no other VLAN after that or keeps it as PVID, the switch keeps the VLAN. The
   change gets an error, now and with each later push. Each later push also waits for approval (`vlan-removal`), until
   the port is in another VLAN.
@@ -143,16 +143,48 @@ PVID, two changes are necessary together: the driver must give each such port a 
 capability `port_tagged_only` in `internal/driver/tplinkess/facet.go` becomes true. The capability alone is not sufficient,
 because the PVID can be one of the tagged VLANs of the port. Then the error would go away and the frames would still get in.
 
+### LAG
+
+The switch takes a LAG only when its ports fit together. If not, it refuses the whole LAG, and the error names the reason:
+
+- The ports have different speeds or flow control, or one has half duplex.
+- Some ports are enabled and some are disabled. So **one port that stays disabled refuses the whole LAG**.
+- A port is part of a mirror session, or has a bandwidth limit or storm control (set in the web UI of the switch).
+- The ports do not fit the group: LAG 1 takes ports 1-4, LAG 2 takes ports 5-8. The driver finds this in the plan and then
+  refuses all port settings of the push.
+
+The VLANs of the ports are meant for the LAG: with "Allow All", each port has all networks of UniFi. So the driver makes
+the LAG first, reads it back, and changes the VLANs only when the LAG is in effect. When it is not, the ports of the LAG
+keep their VLANs, a port that is disabled stays disabled, and each of these changes gets an error with the reason. The
+rest of the push is applied.
+
+A disabled port that must be enabled in a LAG:
+
+- When all ports of the LAG are disabled, the driver makes the LAG, sets the VLANs and then enables the ports.
+- When another port is enabled, the driver must enable the port before it makes the LAG. It does this only when UniFi
+  allows each VLAN that the port has now. If the port has another VLAN, for example of a deleted network, the LAG is
+  refused. Enable the port as a normal port first, then add it to the LAG. When the switch refuses the LAG after that, the
+  driver disables the port again.
+
+For a short time, the ports of a new LAG have their old VLANs, which can be different. In the list of refusals that escp-go
+measured, there is none for 802.1Q VLANs. Not measured on a real TL-SG108E (issue #13):
+
+- If the switch takes ports with different 802.1Q VLANs. If it refuses them, they keep their VLANs, and the LAG gets an error.
+- If the switch changes the VLANs of the ports when it makes the LAG. The driver reads the table again after the LAG, so it
+  corrects each port whose VLANs are in the plan. It does not see a change on the other ports of the LAG until the next push.
+
 ### Apply order
 
 1. VLAN mode
-2. 802.1Q table:
+2. New and changed LAGs. Before them, only the writes that they need: speed and enable state of their ports, and the mirror
+   session when it has one of these ports.
+3. 802.1Q table:
    1. Create the new VLANs, with their members.
    2. Add ports to VLANs that exist. The port keeps its old VLANs.
    3. Set the PVIDs. A PVID changes only when the port is in the new VLAN.
    4. Take the old VLANs from the ports.
    5. Delete VLANs.
-3. Port settings, 4. mirror, 5. LAG
+4. Port settings, 5. mirror, 6. LAGs that go away
 
 Apply reads the switch first and skips what is done already (idempotent). At the end it reads the switch again. A
 change that is not in effect gets an error.

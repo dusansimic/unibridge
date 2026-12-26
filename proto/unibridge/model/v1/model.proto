@@ -56,6 +56,10 @@ message Capabilities {
   // network "none"). When it is false, the port gets its tagged VLANs (only with vlan_8021q), and core
   // reports a commit error for the port, except when the push disables it.
   bool port_tagged_only = 16;
+  // The driver changes the VLANs of the ports of a LAG only after the LAG is in effect. When the LAG is refused, the ports keep
+  // their VLANs and are not enabled. When it is false, core does not manage the VLANs of a LAG with "Allow All", and reports
+  // a commit error for each port of it.
+  bool lag_vlans = 17;
 }
 
 message PortInfo {
