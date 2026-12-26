@@ -8,13 +8,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
-	"oddparts.dev/unifi-emu/catalog"
-
 	"github.com/dusansimic/unibridge/internal/config"
-	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/record"
 	"github.com/dusansimic/unibridge/internal/store"
 )
@@ -72,21 +70,27 @@ type Engine struct {
 	bus *bus
 	rec *record.Dir // nil: the record mode is off
 
-	targets []*targetRT
-	units   map[string]*unitRT
-	order   []string
+	// replaceMu is held while targets start or stop: ReplaceTarget, the start in Run and the shutdown.
+	// The lock order is replaceMu, then unitRT.applyMu or mu. Nothing takes replaceMu or mu while it holds applyMu.
+	replaceMu sync.Mutex
 
-	wg       sync.WaitGroup
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	closed   bool // no goroutine may start any more
+	// mu guards the fields below. It is never held during a call that can block.
+	mu      sync.RWMutex
+	targets []*targetRT // in the config order
+	units   map[string]*unitRT
+	runCtx  context.Context // nil until Run starts the targets
+	cancel  context.CancelFunc
+	closed  bool // no goroutine may start any more
+
+	wg       sync.WaitGroup // the goroutines of the engine itself; each target has its own group
 	shutOnce sync.Once
 }
 
 var _ Runtime = (*Engine)(nil)
 
 // New builds the runtime from the config. It checks drivers and UniFi models and loads the
-// stored unit state, but does no device I/O: Run opens the targets.
+// stored unit state, but does no device I/O: Run opens the targets. A managed target with an error does not stop New:
+// its units show the error and do nothing.
 func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logger, opts ...Option) (*Engine, error) {
 	if log == nil {
 		log = slog.Default()
@@ -113,38 +117,15 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 
 	for i := range cfg.Targets {
 		tc := &cfg.Targets[i]
-		factory, err := driver.Lookup(tc.Driver)
-		if err != nil {
-			return nil, fmt.Errorf("core: target %q: %w", tc.Name, err)
+		t := e.newTarget(tc, func(id string) store.Unit { return stored[id] })
+		if t.problem != nil && !tc.Managed {
+			return nil, fmt.Errorf("core: target %q: %w", tc.Name, t.problem)
 		}
-		user, pass, err := tc.Credentials.Resolve(lookupEnv)
-		if err != nil {
-			return nil, fmt.Errorf("core: target %q: %w", tc.Name, err)
-		}
-		t := &targetRT{
-			e: e, cfg: tc, log: log.With("target", tc.Name, "driver", tc.Driver), factory: factory,
-			dcfg: driver.TargetConfig{
-				Name: tc.Name, Driver: tc.Driver, Address: tc.Address, Username: user, Password: pass,
-				Options: tc.Options, ProtectedPorts: protectedDevicePorts(tc),
-			},
-		}
-		for j := range tc.Units {
-			uc := &tc.Units[j]
-			prof, ok := catalog.Profile(uc.Model)
-			if !ok {
-				return nil, fmt.Errorf("core: target %q unit %d: unknown UniFi model %q", tc.Name, uc.Index, uc.Model)
+		for _, u := range t.units {
+			if _, dup := e.units[u.id]; dup {
+				return nil, fmt.Errorf("core: duplicate unit %s", u.id)
 			}
-			if prof.Type != "usw" {
-				return nil, fmt.Errorf("core: target %q unit %d: model %q is a %q, only switches (usw) are supported", tc.Name, uc.Index, uc.Model, prof.Type)
-			}
-			id := config.UnitID(tc.Name, uc.Index)
-			if _, dup := e.units[id]; dup {
-				return nil, fmt.Errorf("core: duplicate unit %s", id)
-			}
-			u := newUnit(e, t, uc, prof, stored[id])
-			t.units = append(t.units, u)
-			e.units[id] = u
-			e.order = append(e.order, id)
+			e.units[u.id] = u
 		}
 		e.targets = append(e.targets, t)
 	}
@@ -156,34 +137,33 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	e.mu.Lock()
-	if e.closed {
-		e.mu.Unlock()
+	if !e.startAll(ctx, cancel) {
 		return nil
 	}
-	e.cancel = cancel
-	// Count all goroutines before a concurrent Close can start to wait for them.
-	e.wg.Add(len(e.targets) + 1)
-	e.mu.Unlock()
-
-	for _, t := range e.targets {
-		go func() {
-			defer e.wg.Done()
-			t.run(ctx)
-		}()
-	}
-	go func() {
-		defer e.wg.Done()
-		e.retentionLoop(ctx)
-	}()
-
 	<-ctx.Done()
 	e.shutdown()
 	return nil
 }
 
+// startAll starts the targets. It returns false when the engine is closed.
+func (e *Engine) startAll(ctx context.Context, cancel context.CancelFunc) bool {
+	e.replaceMu.Lock() // a ReplaceTarget that runs now ends first: its old target must not start again
+	defer e.replaceMu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return false
+	}
+	e.runCtx, e.cancel = ctx, cancel
+	for _, t := range e.targets {
+		t.start(ctx)
+	}
+	e.wg.Go(func() { e.retentionLoop(ctx) })
+	return true
+}
+
 // Close stops all goroutines, closes the targets and ends the event subscriptions.
-// It is safe to call more than once, without Run, and while Run starts.
+// It is safe to call more than once, without Run, while Run starts and during ReplaceTarget.
 func (e *Engine) Close() error {
 	e.shutdown()
 	return nil
@@ -198,33 +178,48 @@ func (e *Engine) shutdown() {
 		if cancel != nil {
 			cancel()
 		}
+		// Waits for a running ReplaceTarget. It does not start a target any more, because closed is set.
+		e.replaceMu.Lock()
+		defer e.replaceMu.Unlock()
 		e.wg.Wait()
-		for _, t := range e.targets {
-			t.close()
+		targets := e.targetList()
+		for _, t := range targets {
+			t.stop()
 		}
-		var recs sync.WaitGroup // together, because each one waits when the disk hangs
-		for _, u := range e.units {
-			if u.rec != nil {
-				recs.Go(u.rec.Close)
-			}
-		}
-		recs.Wait()
+		closeRecorders(targets...)
 		e.bus.close()
 	})
 }
 
+func (e *Engine) targetList() []*targetRT {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return slices.Clone(e.targets)
+}
+
+func (e *Engine) unit(id string) (*unitRT, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	u, ok := e.units[id]
+	return u, ok
+}
+
 // Units implements Runtime. The order is the config order.
 func (e *Engine) Units() []UnitStatus {
-	out := make([]UnitStatus, 0, len(e.order))
-	for _, id := range e.order {
-		out = append(out, e.units[id].status())
+	var units []*unitRT
+	for _, t := range e.targetList() {
+		units = append(units, t.units...)
+	}
+	out := make([]UnitStatus, 0, len(units))
+	for _, u := range units {
+		out = append(out, u.status())
 	}
 	return out
 }
 
 // Unit implements Runtime.
 func (e *Engine) Unit(id string) (UnitStatus, bool) {
-	u, ok := e.units[id]
+	u, ok := e.unit(id)
 	if !ok {
 		return UnitStatus{}, false
 	}
@@ -249,9 +244,12 @@ func (e *Engine) ApprovePlan(ctx context.Context, planID int64, user string) err
 	if p.Status != store.PlanHeld {
 		return fmt.Errorf("core: plan %d is %s, not held: %w", planID, p.Status, store.ErrConflict)
 	}
-	u, ok := e.units[p.UnitID]
+	u, ok := e.unit(p.UnitID)
 	if !ok {
 		return fmt.Errorf("core: plan %d belongs to unknown unit %q: %w", planID, p.UnitID, store.ErrNotFound)
+	}
+	if u.t.problem != nil {
+		return fmt.Errorf("core: unit %s cannot start: %w: %w", u.id, u.t.problem, store.ErrConflict)
 	}
 	return u.approve(ctx, p, user)
 }

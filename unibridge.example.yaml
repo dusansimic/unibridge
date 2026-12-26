@@ -30,6 +30,8 @@ log:
 #   # the write, but read the files before you share them. Default: empty, off.
 #   record_dir: /data/record
 
+# unibridge imports the targets into its database at the first start, one time. After that the database owns them: change
+# them in the admin UI, and remove this block from the file (docs/deploy.md, Targets). unibridge ignores a block that stays.
 targets:
   - name: office-sw
     driver: tplink-ess     # TP-Link TL-SG108E (V6) via ESCP

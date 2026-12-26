@@ -9,12 +9,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/dusansimic/unibridge/internal/admin"
 	"github.com/dusansimic/unibridge/internal/core"
 	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/secretbox"
 	"github.com/dusansimic/unibridge/internal/store"
+	"github.com/dusansimic/unibridge/internal/targets"
 )
 
 func cmdRun(ctx context.Context, args []string) error {
@@ -31,12 +34,25 @@ func cmdRun(ctx context.Context, args []string) error {
 	}
 	defer func() { _ = st.Close() }()
 
+	// The database owns the targets. The targets of the file are imported at the first start.
+	manager := targets.New(targets.Options{
+		Store:      st,
+		Box:        secretbox.New(cfg.Database.Path + ".key"),
+		Lookup:     os.LookupEnv,
+		AddSecrets: logs.AddSecrets,
+		Logger:     slog.Default(),
+	})
+	if cfg.Targets, err = manager.Load(ctx, cfg.Targets); err != nil {
+		return err
+	}
+
 	slog.Info("unibridge starting", "version", version, "commit", commit, "targets", len(cfg.Targets))
 
 	eng, err := core.New(ctx, cfg, st, slog.Default())
 	if err != nil {
 		return fmt.Errorf("start runtime: %w", err)
 	}
+	manager.Start(eng)
 	engDone := make(chan error, 1)
 	go func() { engDone <- eng.Run(ctx) }()
 	defer func() { _ = eng.Close() }()
@@ -44,6 +60,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	adm, err := admin.New(admin.Options{
 		Store:         st,
 		Runtime:       eng,
+		Config:        manager,
 		SessionTTL:    cfg.Admin.SessionTTL,
 		IdleTTL:       cfg.Admin.IdleTTL,
 		SecureCookies: cfg.Admin.SecureCookies,

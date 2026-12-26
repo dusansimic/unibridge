@@ -33,6 +33,8 @@ const (
 	PlanServiceName = "unibridge.admin.v1.PlanService"
 	// EventServiceName is the fully-qualified name of the EventService service.
 	EventServiceName = "unibridge.admin.v1.EventService"
+	// ConfigServiceName is the fully-qualified name of the ConfigService service.
+	ConfigServiceName = "unibridge.admin.v1.ConfigService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -82,6 +84,21 @@ const (
 	// EventServiceWatchEventsProcedure is the fully-qualified name of the EventService's WatchEvents
 	// RPC.
 	EventServiceWatchEventsProcedure = "/unibridge.admin.v1.EventService/WatchEvents"
+	// ConfigServiceListTargetsProcedure is the fully-qualified name of the ConfigService's ListTargets
+	// RPC.
+	ConfigServiceListTargetsProcedure = "/unibridge.admin.v1.ConfigService/ListTargets"
+	// ConfigServiceCreateTargetProcedure is the fully-qualified name of the ConfigService's
+	// CreateTarget RPC.
+	ConfigServiceCreateTargetProcedure = "/unibridge.admin.v1.ConfigService/CreateTarget"
+	// ConfigServiceUpdateTargetProcedure is the fully-qualified name of the ConfigService's
+	// UpdateTarget RPC.
+	ConfigServiceUpdateTargetProcedure = "/unibridge.admin.v1.ConfigService/UpdateTarget"
+	// ConfigServiceDeleteTargetProcedure is the fully-qualified name of the ConfigService's
+	// DeleteTarget RPC.
+	ConfigServiceDeleteTargetProcedure = "/unibridge.admin.v1.ConfigService/DeleteTarget"
+	// ConfigServiceGetConfigOptionsProcedure is the fully-qualified name of the ConfigService's
+	// GetConfigOptions RPC.
+	ConfigServiceGetConfigOptionsProcedure = "/unibridge.admin.v1.ConfigService/GetConfigOptions"
 )
 
 // AuthServiceClient is a client for the unibridge.admin.v1.AuthService service.
@@ -744,4 +761,182 @@ func (UnimplementedEventServiceHandler) ListEvents(context.Context, *connect.Req
 
 func (UnimplementedEventServiceHandler) WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest], *connect.ServerStream[v1.WatchEventsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.EventService.WatchEvents is not implemented"))
+}
+
+// ConfigServiceClient is a client for the unibridge.admin.v1.ConfigService service.
+type ConfigServiceClient interface {
+	ListTargets(context.Context, *connect.Request[v1.ListTargetsRequest]) (*connect.Response[v1.ListTargetsResponse], error)
+	CreateTarget(context.Context, *connect.Request[v1.CreateTargetRequest]) (*connect.Response[v1.CreateTargetResponse], error)
+	// Replaces the whole spec. Restarts the units of this target only.
+	UpdateTarget(context.Context, *connect.Request[v1.UpdateTargetRequest]) (*connect.Response[v1.UpdateTargetResponse], error)
+	DeleteTarget(context.Context, *connect.Request[v1.DeleteTargetRequest]) (*connect.Response[v1.DeleteTargetResponse], error)
+	// The values that a target can use.
+	GetConfigOptions(context.Context, *connect.Request[v1.GetConfigOptionsRequest]) (*connect.Response[v1.GetConfigOptionsResponse], error)
+}
+
+// NewConfigServiceClient constructs a client for the unibridge.admin.v1.ConfigService service. By
+// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
+// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewConfigServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ConfigServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	configServiceMethods := v1.File_unibridge_admin_v1_admin_proto.Services().ByName("ConfigService").Methods()
+	return &configServiceClient{
+		listTargets: connect.NewClient[v1.ListTargetsRequest, v1.ListTargetsResponse](
+			httpClient,
+			baseURL+ConfigServiceListTargetsProcedure,
+			connect.WithSchema(configServiceMethods.ByName("ListTargets")),
+			connect.WithClientOptions(opts...),
+		),
+		createTarget: connect.NewClient[v1.CreateTargetRequest, v1.CreateTargetResponse](
+			httpClient,
+			baseURL+ConfigServiceCreateTargetProcedure,
+			connect.WithSchema(configServiceMethods.ByName("CreateTarget")),
+			connect.WithClientOptions(opts...),
+		),
+		updateTarget: connect.NewClient[v1.UpdateTargetRequest, v1.UpdateTargetResponse](
+			httpClient,
+			baseURL+ConfigServiceUpdateTargetProcedure,
+			connect.WithSchema(configServiceMethods.ByName("UpdateTarget")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteTarget: connect.NewClient[v1.DeleteTargetRequest, v1.DeleteTargetResponse](
+			httpClient,
+			baseURL+ConfigServiceDeleteTargetProcedure,
+			connect.WithSchema(configServiceMethods.ByName("DeleteTarget")),
+			connect.WithClientOptions(opts...),
+		),
+		getConfigOptions: connect.NewClient[v1.GetConfigOptionsRequest, v1.GetConfigOptionsResponse](
+			httpClient,
+			baseURL+ConfigServiceGetConfigOptionsProcedure,
+			connect.WithSchema(configServiceMethods.ByName("GetConfigOptions")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// configServiceClient implements ConfigServiceClient.
+type configServiceClient struct {
+	listTargets      *connect.Client[v1.ListTargetsRequest, v1.ListTargetsResponse]
+	createTarget     *connect.Client[v1.CreateTargetRequest, v1.CreateTargetResponse]
+	updateTarget     *connect.Client[v1.UpdateTargetRequest, v1.UpdateTargetResponse]
+	deleteTarget     *connect.Client[v1.DeleteTargetRequest, v1.DeleteTargetResponse]
+	getConfigOptions *connect.Client[v1.GetConfigOptionsRequest, v1.GetConfigOptionsResponse]
+}
+
+// ListTargets calls unibridge.admin.v1.ConfigService.ListTargets.
+func (c *configServiceClient) ListTargets(ctx context.Context, req *connect.Request[v1.ListTargetsRequest]) (*connect.Response[v1.ListTargetsResponse], error) {
+	return c.listTargets.CallUnary(ctx, req)
+}
+
+// CreateTarget calls unibridge.admin.v1.ConfigService.CreateTarget.
+func (c *configServiceClient) CreateTarget(ctx context.Context, req *connect.Request[v1.CreateTargetRequest]) (*connect.Response[v1.CreateTargetResponse], error) {
+	return c.createTarget.CallUnary(ctx, req)
+}
+
+// UpdateTarget calls unibridge.admin.v1.ConfigService.UpdateTarget.
+func (c *configServiceClient) UpdateTarget(ctx context.Context, req *connect.Request[v1.UpdateTargetRequest]) (*connect.Response[v1.UpdateTargetResponse], error) {
+	return c.updateTarget.CallUnary(ctx, req)
+}
+
+// DeleteTarget calls unibridge.admin.v1.ConfigService.DeleteTarget.
+func (c *configServiceClient) DeleteTarget(ctx context.Context, req *connect.Request[v1.DeleteTargetRequest]) (*connect.Response[v1.DeleteTargetResponse], error) {
+	return c.deleteTarget.CallUnary(ctx, req)
+}
+
+// GetConfigOptions calls unibridge.admin.v1.ConfigService.GetConfigOptions.
+func (c *configServiceClient) GetConfigOptions(ctx context.Context, req *connect.Request[v1.GetConfigOptionsRequest]) (*connect.Response[v1.GetConfigOptionsResponse], error) {
+	return c.getConfigOptions.CallUnary(ctx, req)
+}
+
+// ConfigServiceHandler is an implementation of the unibridge.admin.v1.ConfigService service.
+type ConfigServiceHandler interface {
+	ListTargets(context.Context, *connect.Request[v1.ListTargetsRequest]) (*connect.Response[v1.ListTargetsResponse], error)
+	CreateTarget(context.Context, *connect.Request[v1.CreateTargetRequest]) (*connect.Response[v1.CreateTargetResponse], error)
+	// Replaces the whole spec. Restarts the units of this target only.
+	UpdateTarget(context.Context, *connect.Request[v1.UpdateTargetRequest]) (*connect.Response[v1.UpdateTargetResponse], error)
+	DeleteTarget(context.Context, *connect.Request[v1.DeleteTargetRequest]) (*connect.Response[v1.DeleteTargetResponse], error)
+	// The values that a target can use.
+	GetConfigOptions(context.Context, *connect.Request[v1.GetConfigOptionsRequest]) (*connect.Response[v1.GetConfigOptionsResponse], error)
+}
+
+// NewConfigServiceHandler builds an HTTP handler from the service implementation. It returns the
+// path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewConfigServiceHandler(svc ConfigServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	configServiceMethods := v1.File_unibridge_admin_v1_admin_proto.Services().ByName("ConfigService").Methods()
+	configServiceListTargetsHandler := connect.NewUnaryHandler(
+		ConfigServiceListTargetsProcedure,
+		svc.ListTargets,
+		connect.WithSchema(configServiceMethods.ByName("ListTargets")),
+		connect.WithHandlerOptions(opts...),
+	)
+	configServiceCreateTargetHandler := connect.NewUnaryHandler(
+		ConfigServiceCreateTargetProcedure,
+		svc.CreateTarget,
+		connect.WithSchema(configServiceMethods.ByName("CreateTarget")),
+		connect.WithHandlerOptions(opts...),
+	)
+	configServiceUpdateTargetHandler := connect.NewUnaryHandler(
+		ConfigServiceUpdateTargetProcedure,
+		svc.UpdateTarget,
+		connect.WithSchema(configServiceMethods.ByName("UpdateTarget")),
+		connect.WithHandlerOptions(opts...),
+	)
+	configServiceDeleteTargetHandler := connect.NewUnaryHandler(
+		ConfigServiceDeleteTargetProcedure,
+		svc.DeleteTarget,
+		connect.WithSchema(configServiceMethods.ByName("DeleteTarget")),
+		connect.WithHandlerOptions(opts...),
+	)
+	configServiceGetConfigOptionsHandler := connect.NewUnaryHandler(
+		ConfigServiceGetConfigOptionsProcedure,
+		svc.GetConfigOptions,
+		connect.WithSchema(configServiceMethods.ByName("GetConfigOptions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/unibridge.admin.v1.ConfigService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case ConfigServiceListTargetsProcedure:
+			configServiceListTargetsHandler.ServeHTTP(w, r)
+		case ConfigServiceCreateTargetProcedure:
+			configServiceCreateTargetHandler.ServeHTTP(w, r)
+		case ConfigServiceUpdateTargetProcedure:
+			configServiceUpdateTargetHandler.ServeHTTP(w, r)
+		case ConfigServiceDeleteTargetProcedure:
+			configServiceDeleteTargetHandler.ServeHTTP(w, r)
+		case ConfigServiceGetConfigOptionsProcedure:
+			configServiceGetConfigOptionsHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedConfigServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedConfigServiceHandler struct{}
+
+func (UnimplementedConfigServiceHandler) ListTargets(context.Context, *connect.Request[v1.ListTargetsRequest]) (*connect.Response[v1.ListTargetsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ConfigService.ListTargets is not implemented"))
+}
+
+func (UnimplementedConfigServiceHandler) CreateTarget(context.Context, *connect.Request[v1.CreateTargetRequest]) (*connect.Response[v1.CreateTargetResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ConfigService.CreateTarget is not implemented"))
+}
+
+func (UnimplementedConfigServiceHandler) UpdateTarget(context.Context, *connect.Request[v1.UpdateTargetRequest]) (*connect.Response[v1.UpdateTargetResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ConfigService.UpdateTarget is not implemented"))
+}
+
+func (UnimplementedConfigServiceHandler) DeleteTarget(context.Context, *connect.Request[v1.DeleteTargetRequest]) (*connect.Response[v1.DeleteTargetResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ConfigService.DeleteTarget is not implemented"))
+}
+
+func (UnimplementedConfigServiceHandler) GetConfigOptions(context.Context, *connect.Request[v1.GetConfigOptionsRequest]) (*connect.Response[v1.GetConfigOptionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ConfigService.GetConfigOptions is not implemented"))
 }

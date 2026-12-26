@@ -88,12 +88,24 @@ type Target struct {
 	Poll           time.Duration     `yaml:"poll"`
 	UnhealthyAfter int               `yaml:"unhealthy_after"`
 	Units          []Unit            `yaml:"units"`
+
+	// OptionEnv maps an option with a secret name to the environment variable that gives its value.
+	OptionEnv map[string]string `yaml:"-"`
+	// SecretNames are options with a secret value and a name that does not show it. Their values are masked in errors.
+	SecretNames []string `yaml:"-"`
+	// Managed means that the target comes from the database. An error in it must not stop unibridge.
+	Managed bool `yaml:"-"`
+	// Problem is an error that was found while the target was loaded.
+	Problem error `yaml:"-"`
 }
 
 // Credentials names environment variables that hold device credentials.
 type Credentials struct {
 	UsernameEnv string `yaml:"username_env"`
 	PasswordEnv string `yaml:"password_env"`
+	// Username and Password are stored values. They do not come from the file.
+	Username string `yaml:"-"`
+	Password string `yaml:"-"`
 }
 
 // Unit is one UniFi device presented for a target.
@@ -179,6 +191,7 @@ func Parse(data []byte, lookup Lookup) (*Config, error) {
 	if err := checkTags(&root); err != nil {
 		return nil, err
 	}
+	raw := rawOptions(&root) // before the expansion changes the nodes
 	missing := map[string]struct{}{}
 	var fromEnv []string
 	expandNode(&root, func(k string) (string, bool) {
@@ -204,11 +217,52 @@ func Parse(data []byte, lookup Lookup) (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("config: decode: %w", hideValues(err, hasAt(&root), fromEnv))
 	}
+	cfg.setOptionEnv(raw, lookup)
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// rawOptions returns the options of each target before the expansion of ${VAR}. It decodes the document, so that
+// aliases and merge keys work. It ignores errors: the decode of the expanded document reports them.
+func rawOptions(root *yaml.Node) []map[string]string {
+	var doc struct {
+		Targets []struct {
+			Options map[string]string `yaml:"options"`
+		} `yaml:"targets"`
+	}
+	_ = root.Decode(&doc)
+	out := make([]map[string]string, len(doc.Targets))
+	for i := range doc.Targets {
+		out[i] = doc.Targets[i].Options
+	}
+	return out
+}
+
+// setOptionEnv fills OptionEnv: an option with a secret name whose value in the file is only ${VAR}, or
+// ${VAR:-default} when VAR is set.
+func (c *Config) setOptionEnv(raw []map[string]string, lookup Lookup) {
+	for i := range min(len(c.Targets), len(raw)) {
+		t := &c.Targets[i]
+		for k, v := range raw[i] {
+			if _, ok := t.Options[k]; !ok || !redact.SecretName(k) {
+				continue
+			}
+			m := varRe.FindStringSubmatch(v)
+			if m == nil || m[0] != v {
+				continue
+			}
+			if _, set := lookup(m[1]); !set {
+				continue // the value is the default in the file
+			}
+			if t.OptionEnv == nil {
+				t.OptionEnv = map[string]string{}
+			}
+			t.OptionEnv[k] = m[1]
+		}
+	}
 }
 
 // checkTags finds a plain value that starts with "!". YAML takes it as a tag, so the value is lost, and the decode error
@@ -300,13 +354,17 @@ func PeekLog(data []byte) Log {
 	return l
 }
 
-// Secrets returns the secret values of the targets: the passwords from the environment and the options such as token.
+// Secrets returns the secret values of the targets: the passwords (stored or from the environment) and the options such
+// as token.
 func (c *Config) Secrets(lookup Lookup) []string {
 	var out []string
 	for i := range c.Targets {
 		t := &c.Targets[i]
 		if v, ok := lookup(t.Credentials.PasswordEnv); ok {
 			out = append(out, v)
+		}
+		if t.Credentials.Password != "" {
+			out = append(out, t.Credentials.Password)
 		}
 		out = append(out, SecretOptions(t.Options)...)
 	}
@@ -380,36 +438,40 @@ func (c *Config) applyDefaults() {
 		c.Events.Retention = DefaultEventRetention
 	}
 	for i := range c.Targets {
-		t := &c.Targets[i]
-		if t.Poll == 0 {
-			t.Poll = DefaultPoll
+		c.Targets[i].ApplyDefaults()
+	}
+}
+
+// ApplyDefaults sets the default value of each field of the target that is not set.
+func (t *Target) ApplyDefaults() {
+	if t.Poll == 0 {
+		t.Poll = DefaultPoll
+	}
+	if t.UnhealthyAfter == 0 {
+		t.UnhealthyAfter = DefaultUnhealthyAfter
+	}
+	for j := range t.Units {
+		u := &t.Units[j]
+		if u.Index == 0 {
+			u.Index = int32(j + 1)
 		}
-		if t.UnhealthyAfter == 0 {
-			t.UnhealthyAfter = DefaultUnhealthyAfter
+		if u.Model == "" {
+			u.Model = DefaultModel
 		}
-		for j := range t.Units {
-			u := &t.Units[j]
-			if u.Index == 0 {
-				u.Index = int32(j + 1)
-			}
-			if u.Model == "" {
-				u.Model = DefaultModel
-			}
-			u.Ports.Uplink = u.Ports.UplinkPort()
-			u.Ports.Protected = u.Ports.EffectiveProtected()
-			if u.MAC == "" {
-				u.MAC = Auto
-			}
-			if u.Serial == "" {
-				u.Serial = Auto
-			}
-			if u.Gate.Enabled == nil {
-				v := true
-				u.Gate.Enabled = &v
-			}
-			if u.Gate.MaxPorts == 0 {
-				u.Gate.MaxPorts = DefaultMaxPorts
-			}
+		u.Ports.Uplink = u.Ports.UplinkPort()
+		u.Ports.Protected = u.Ports.EffectiveProtected()
+		if u.MAC == "" {
+			u.MAC = Auto
+		}
+		if u.Serial == "" {
+			u.Serial = Auto
+		}
+		if u.Gate.Enabled == nil {
+			v := true
+			u.Gate.Enabled = &v
+		}
+		if u.Gate.MaxPorts == 0 {
+			u.Gate.MaxPorts = DefaultMaxPorts
 		}
 	}
 }
@@ -444,9 +506,22 @@ func (c *Config) Validate() error {
 			add("log.level: %v", err)
 		}
 	}
+	errs = append(errs, targetErrors(c.Targets)...)
+	return errors.Join(errs...)
+}
+
+// ValidateTargets checks targets that have their defaults (see ApplyDefaults). The messages name a target by its
+// position in ts, for example targets[0].name.
+func ValidateTargets(ts []Target) error {
+	return errors.Join(targetErrors(ts)...)
+}
+
+func targetErrors(ts []Target) []error {
+	var errs []error
+	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	seen := map[string]bool{}
-	for i := range c.Targets {
-		t := &c.Targets[i]
+	for i := range ts {
+		t := &ts[i]
 		where := fmt.Sprintf("targets[%d]", i)
 		if !nameRe.MatchString(t.Name) {
 			add("%s.name %q must match %s", where, t.Name, nameRe)
@@ -474,7 +549,7 @@ func (c *Config) Validate() error {
 			errs = append(errs, validateUnit(fmt.Sprintf("%s.units[%d]", where, j), &t.Units[j], idx)...)
 		}
 	}
-	return errors.Join(errs...)
+	return errs
 }
 
 func validateUnit(where string, u *Unit, seen map[int32]bool) []error {
@@ -566,6 +641,9 @@ func validateInformURL(raw string) error {
 
 var envNameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
+// ValidEnvName reports whether s has the usual form of the name of an environment variable.
+func ValidEnvName(s string) bool { return envNameRe.MatchString(s) }
+
 // EnvNotSet is the error for a missing environment variable. It shows only a usual name: a person can write the secret
 // itself where the name must be.
 func EnvNotSet(name string) error {
@@ -575,11 +653,12 @@ func EnvNotSet(name string) error {
 	return fmt.Errorf("environment variable %s is not set", name)
 }
 
-// Resolve returns the credentials from the environment. Empty env names give empty values.
+// Resolve returns the credentials. An env name gives the value from the environment. Without an env name the result is
+// the stored value.
 func (cr Credentials) Resolve(lookup Lookup) (username, password string, err error) {
-	get := func(name string) (string, error) {
+	get := func(name, stored string) (string, error) {
 		if name == "" {
-			return "", nil
+			return stored, nil
 		}
 		v, ok := lookup(name)
 		if !ok {
@@ -587,10 +666,10 @@ func (cr Credentials) Resolve(lookup Lookup) (username, password string, err err
 		}
 		return v, nil
 	}
-	if username, err = get(cr.UsernameEnv); err != nil {
+	if username, err = get(cr.UsernameEnv, cr.Username); err != nil {
 		return "", "", fmt.Errorf("%w (credentials.username_env)", err)
 	}
-	if password, err = get(cr.PasswordEnv); err != nil {
+	if password, err = get(cr.PasswordEnv, cr.Password); err != nil {
 		return "", "", fmt.Errorf("%w (credentials.password_env)", err)
 	}
 	return username, password, nil

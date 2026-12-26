@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: BSD-2-Clause
 # End-to-end test against a real dev controller. It starts the controller and unibridge with one sim unit, then
-# runs the scenarios at the end of this file: adopt, first push, VLAN changes, protected port, forget, missed forget.
+# runs the scenarios at the end of this file: adopt, first push, VLAN changes, protected port,
+# config edit, forget, missed forget.
 # Variables:
 #   NETWORK=11.1.61|10.6|vm   controller flavour (default 11.1.61); vm needs UB_CTRL_HOST and E2E_REUSE=1
 #   E2E_KEEP=1             leave the controller running (and keep its data) afterwards
@@ -332,6 +333,38 @@ change_protected_port() {
   [ "$after" = "$before" ] || die "protected port 1 changed: $before -> $after"
 }
 
+# edit_config: an admin protects port 4 while the unit is adopted. Only the unit restarts: the adoption stays, and the
+# gate holds the next push as a first push. The sim loses its VLANs in the restart, so that push has many changes.
+edit_config() {
+  local target body code after_plan after_event cfg
+  step "edit the config: protect port 4 of the adopted unit"
+  target="$(ub_rpc ConfigService/ListTargets '{}' | jq -c '.targets[] | select(.spec.name == "e2e-sw")')"
+  body="$(jq -c '{etag, spec: (.spec | .units[0].ports.protected = [1, 4])}' <<< "$target")"
+  cfg="$(device | jq -er .cfgversion)"
+  after_event="$(last_event)"
+  code="$(ub_rpc ConfigService/UpdateTarget "$body" 2> /dev/null | jq -r .code || true)"
+  [ -z "$code" ] || die "an edit of the protected ports without a confirmation must fail"
+  unit_is '.portMap.protected == [1]' || die "the refused edit changed the protected ports"
+  ub_rpc ConfigService/UpdateTarget "$(jq -c '.confirmed = true' <<< "$body")" > /dev/null
+  ctl_wait 60 "the unit to be connected again" \
+    unit_is '.portMap.protected == [1, 4] and .adopted and .informState == "INFORM_STATE_CONNECTED"'
+  wait_connected "$cfg"
+  wait_quiet "$cfg"
+  events | jq -e --argjson a "$after_event" \
+    'all(.[]; (.id | tonumber) <= $a or (.kind | IN("adopted", "forgotten", "plan.applied") | not))' > /dev/null \
+    || die "the edit changed the adoption or applied a push"
+
+  step "ports 3 and 4 to VLAN 20: held as first-push, port 4 is refused"
+  after_plan="$(last_plan)"
+  set_native_vlans "3=$net20" "4=$net20" "5=$net10" "6=$net10"
+  wait_plan "$after_plan" '.changes | any(.port == 3)'
+  plan_must '.status == "PLAN_STATUS_HELD" and (.gateReasons | index("first-push")) and all(.changes[]; .port != 4 and .port != 1)'
+  approve_plan
+  wait_connected "$(jq -r .cfgversion <<< "$plan")"
+  ctl_wait 30 "PVID 20 on port 3" port_is 3 '.pvid == 20'
+  port_is 4 '.pvid == 1' || die "protected port 4 changed"
+}
+
 # expect_forgotten AFTER_EVENT REASON: unibridge and the controller both show the unit as pending.
 expect_forgotten() {
   wait_event "$1" forgotten ".data.reason == \"$2\""
@@ -400,6 +433,7 @@ add_vlans
 change_one_port
 change_three_ports
 change_protected_port
+edit_config
 forget
 adopt
 approve_first_push

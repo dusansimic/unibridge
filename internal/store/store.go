@@ -16,6 +16,8 @@ var (
 	ErrNotFound = errors.New("store: not found")
 	// ErrConflict is returned when a unique constraint is violated.
 	ErrConflict = errors.New("store: conflict")
+	// ErrStale is returned when a row changed since the caller read it (its etag).
+	ErrStale = errors.New("store: stale")
 )
 
 // User is an admin UI account.
@@ -114,6 +116,34 @@ type UnhandledKey struct {
 	Count     int64
 }
 
+// Target is the stored config of a target.
+type Target struct {
+	Name     string
+	Position int64
+	// ETag changes with each write.
+	ETag string
+	// Spec is the protojson of admin.v1.TargetSpec, never with a secret value.
+	Spec string
+	// Secrets is the sealed map of the stored secret values, "" when there is none.
+	Secrets   string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	UpdatedBy string
+}
+
+// TargetImport records that the database owns the targets now.
+type TargetImport struct {
+	At time.Time
+	// FileHash is the hash of the imported targets of the config file, "" when nothing came from a file.
+	FileHash string
+}
+
+// UnitReset changes unit state in the same transaction as a target write. Unit ids without a row are ignored.
+type UnitReset struct {
+	FirstPush []string // unit ids: clear first_push_done, so the gate holds the next push
+	DropHeld  []string // unit ids: mark the held plans as superseded
+}
+
 // UserStore manages users.
 type UserStore interface {
 	CreateUser(ctx context.Context, username, passwordHash string, isAdmin bool) (User, error)
@@ -174,6 +204,27 @@ type UnhandledKeyStore interface {
 	ListUnhandledKeys(ctx context.Context, unitID string) ([]UnhandledKey, error)
 }
 
+// TargetStore manages the targets and their import from the config file.
+type TargetStore interface {
+	// ListTargets returns the targets by position, then name.
+	ListTargets(ctx context.Context) ([]Target, error)
+	GetTarget(ctx context.Context, name string) (Target, error)
+	// GetTargetImport returns false when no import and no create happened yet.
+	GetTargetImport(ctx context.Context) (TargetImport, bool, error)
+	// ImportTargets stores the targets in one transaction, in the given order. It takes Name, Spec, Secrets and
+	// UpdatedBy. ErrConflict when an import exists already.
+	ImportTargets(ctx context.Context, ts []Target, fileHash string) error
+	// SaveTarget creates (expect == "") or replaces (expect is the current etag) a target and applies r in the same
+	// transaction. It takes Name, Spec, Secrets and UpdatedBy, and returns the stored row. A replace gives ErrNotFound
+	// when the target is missing and ErrStale when the etag differs. A create gives ErrConflict when the name exists.
+	SaveTarget(ctx context.Context, t Target, expect string, r UnitReset) (Target, error)
+	// DeleteTarget removes a target and applies r in the same transaction. The unit rows stay. It gives ErrNotFound and
+	// ErrStale as SaveTarget does.
+	DeleteTarget(ctx context.Context, name, expect string, r UnitReset) error
+	// ResetAdoption clears the session state, the first-push mark and the adoption of a unit.
+	ResetAdoption(ctx context.Context, unitID string) error
+}
+
 // Store is the full persistence interface.
 type Store interface {
 	UserStore
@@ -182,6 +233,7 @@ type Store interface {
 	PlanStore
 	EventStore
 	UnhandledKeyStore
+	TargetStore
 
 	// Backup writes a consistent copy of the database to dest, which must not exist.
 	Backup(ctx context.Context, dest string) error

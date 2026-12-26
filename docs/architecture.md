@@ -17,6 +17,8 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | --- | --- |
 | `cmd/unibridge` | CLI: `run`, `config check`, `user create`, `db backup`, `driver`, `dev`, `version` |
 | `internal/config` | YAML config, `${VAR}` expansion, defaults, validation |
+| `internal/targets` | The target config in the database: import from the YAML file, checks, safety changes, edits |
+| `internal/secretbox` | Encryption of the stored secrets with a key file |
 | `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet` interfaces |
 | `internal/driver/{sim,tplinkess,linuxbridge,remote,serve}` | Drivers and the remote driver adapter and server |
 | `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
@@ -47,7 +49,7 @@ Each unit has three loops.
 
 | Rule | Hold when |
 | --- | --- |
-| `first-push` | The first `system_cfg` after adoption |
+| `first-push` | The first `system_cfg` after adoption, after a new target, or after an edit of a port, the device or the identity |
 | `wide-change` | The plan changes more than `gate.max_ports` ports (default 2) |
 | `mgmt-path` | The plan changes PVID or membership of the management VLAN, or the management VLAN itself |
 | `vlan-removal` | The plan deletes a VLAN that a port uses |
@@ -66,7 +68,8 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
 
 A change to a protected port is refused and reported in `commit_errors`. When a push has only refused settings,
-there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held plan stays held until an admin approves it, or until a new push supersedes it.
+there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held plan stays held until an admin approves it, another push supersedes it, or the
+controller forgets the unit. A restart or an edit that loosens the gate does not release it.
 Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
 
 A push is its `cfgversion` and the SHA-256 of its `system_cfg`. The controller can send other content with the same
@@ -80,6 +83,26 @@ so unibridge compares both:
   (`ErrStalePlan`), writes nothing and plans the new content.
 - When the content changes while unibridge applies a plan, only the old content is on the device. unibridge does not
   report the push as applied, and plans the push that is pending then.
+
+## Config of the targets
+
+The database holds the targets. The config file holds only the settings that unibridge needs to start: `controller`,
+`admin`, `database`, `events`, `debug` and `log`.
+
+- **Import**: at a start without an import in the database, unibridge imports the `targets` of the file, one time. All of
+  them must be able to start, else the start fails and nothing is imported. After that the block is ignored, with a
+  warning. The first target that an admin creates also counts as the import.
+- **Edits**: the admin API (`ConfigService`, admins only) creates, replaces and deletes targets. Each write needs the
+  current `etag`, so that one editor does not overwrite another. An edit restarts only the units of that target. It waits
+  for a running apply to finish.
+- **Safety changes**: an update that changes the uplink, the protected ports, the port map, the driver, the address, an
+  option, the model, MAC or serial, or that makes the gate looser, or that removes a unit, needs `confirmed`. After a
+  change of a port, of the device or of the identity, the gate holds the next push of the unit as a first push. The
+  adoption stays.
+- **Broken target**: a stored target that cannot be used (for example a variable is not set, or the key file is
+  missing) does not stop unibridge. Its units show the error and do nothing. It can be edited and deleted.
+- **Events**: `config.imported`, `config.created`, `config.updated` and `config.deleted` name the target, the user and
+  the changed fields. They never have a secret value.
 
 ## Record mode and replay tests
 
@@ -145,6 +168,8 @@ first push is held.
 - `model`: UniFi model profile, for example `US8`. The profile needs at least as many ports as the device.
 - `mac: auto`: the device MAC with the locally-administered bit set. Fallback: first 6 bytes of SHA-256 of `target/index`.
 - `serial: auto`: 12 upper-case hex characters of the unit MAC. A serial must have 12 characters or less.
+- A new MAC (from the config or the device) is a new device for the controller. unibridge resets the adoption and the
+  first-push mark, drops the held plan and writes a `forgotten` event with the reason `new-mac`.
 - `inform_url` must be an IP literal. unibridge does not send UniFi L2 discovery packets.
 
 ## Drivers
@@ -159,7 +184,9 @@ A remote driver is a `Target` that forwards calls over ConnectRPC (`unibridge.dr
 SQLite (`modernc.org/sqlite`, no cgo) with WAL mode, one writer connection and a reader pool.
 Migrations are goose files in `db/migrations/sqlite`, embedded in the binary and run on start.
 Queries are sqlc files in `db/queries/sqlite`. Timestamps are Unix milliseconds. JSON is stored as text.
-Device credentials come from environment variables. The inform auth key is a secret and is redacted in the API.
+A secret of a target is a reference to an environment variable, or a value that is stored encrypted (AES-256-GCM) with
+the key in `<database path>.key`. The API never returns a secret value. The inform auth key is a secret and is redacted in
+the API.
 
 ## Admin
 

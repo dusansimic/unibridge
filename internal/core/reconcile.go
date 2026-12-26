@@ -99,7 +99,7 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 		} else {
 			p, err := u.sw.PlanPorts(pctx, u.index, parsed.Switch)
 			if err != nil {
-				return nil, fmt.Errorf("plan ports: %w", err)
+				return nil, fmt.Errorf("plan ports: %w", u.t.maskErr(err))
 			}
 			out.ps.sw = p
 		}
@@ -118,7 +118,7 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 		} else {
 			p, err := u.sys.PlanSystem(pctx, u.index, parsed.System)
 			if err != nil {
-				return nil, fmt.Errorf("plan system: %w", err)
+				return nil, fmt.Errorf("plan system: %w", u.t.maskErr(err))
 			}
 			out.ps.sys = p
 		}
@@ -131,6 +131,9 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	u.applyMu.Lock()
 	defer u.applyMu.Unlock()
+	if u.stopped {
+		return false
+	}
 	ver, raw, ok := u.runner.Pending()
 	if !ok {
 		return false
@@ -185,6 +188,17 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	for _, r := range dec.Reasons {
 		reasons = append(reasons, string(r))
 	}
+	if !dec.Hold {
+		// A plan that waits for approval stays held, also when an edit or a restart changed the gate.
+		waiting, ok, err := u.waitingPlan(ctx, ver, cfgSHA(raw))
+		if err != nil {
+			u.log.Warn("reading the held plan failed, will retry", "error", err)
+			return true
+		}
+		if ok {
+			dec.Hold, reasons = true, waiting.GateReasons
+		}
+	}
 	if dec.Hold {
 		u.holdPlan(ctx, ver, cfgSHA(raw), ps, pl.rejected, reasons)
 		return false
@@ -213,16 +227,21 @@ func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rej
 			return
 		}
 	}
-	u.supersedeHeld(ctx, "a newer push replaced it")
-	p, err := u.e.st.CreatePlan(ctx, store.Plan{
-		UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: sha, Changes: ps.changes, GateReasons: reasons,
-		Status: store.PlanHeld, CommitErrors: toStoreErrors(rejected),
-	})
+	// The new plan is stored before the old one is dropped: after an error the old plan still holds its push.
+	old, err := u.e.st.ListPlans(ctx, store.PlanFilter{Status: store.PlanHeld, UnitID: u.id})
+	var p store.Plan
+	if err == nil {
+		p, err = u.e.st.CreatePlan(ctx, store.Plan{
+			UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: sha, Changes: ps.changes, GateReasons: reasons,
+			Status: store.PlanHeld, CommitErrors: toStoreErrors(rejected),
+		})
+	}
 	if err != nil {
 		u.log.Error("storing the held plan failed", "error", err)
 		u.emit(EventError, "storing the held plan failed: "+err.Error(), nil)
 		return
 	}
+	u.supersedePlans(ctx, old, "a newer push replaced it")
 	u.held = &heldPlan{id: p.ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected}
 	u.setHeldID(p.ID)
 	u.emit(EventPlanHeld, fmt.Sprintf("config push held for approval (%d changes): %v", len(ps.changes), reasons),
@@ -254,6 +273,9 @@ func (u *unitRT) supersedeHeld(ctx context.Context, why string) {
 func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 	u.applyMu.Lock()
 	defer u.applyMu.Unlock()
+	if u.stopped {
+		return errRestarting
+	}
 	u.mu.RLock()
 	r := u.runner
 	u.mu.RUnlock()
@@ -296,13 +318,13 @@ func (u *unitRT) execute(ctx context.Context, ps *planSet) *modelv1.ApplyResult 
 	add := func(r *modelv1.ApplyResult, err error, n, offset int) {
 		if err != nil {
 			for i := range n {
-				out.Results = append(out.Results, &modelv1.ChangeResult{ChangeIndex: int32(offset + i), Error: err.Error()})
+				out.Results = append(out.Results, &modelv1.ChangeResult{ChangeIndex: int32(offset + i), Error: u.t.mask(err.Error())})
 			}
 			return
 		}
 		for _, cr := range r.GetResults() {
 			out.Results = append(out.Results, &modelv1.ChangeResult{
-				ChangeIndex: cr.GetChangeIndex() + int32(offset), Ok: cr.GetOk(), Error: cr.GetError(),
+				ChangeIndex: cr.GetChangeIndex() + int32(offset), Ok: cr.GetOk(), Error: u.t.mask(cr.GetError()),
 			})
 		}
 	}

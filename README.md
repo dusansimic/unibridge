@@ -59,6 +59,7 @@ simulated switches. CI runs both.
 | Web UI (units, plans, events, users) | works, still changing |
 | Remote driver and `unibridge driver serve` (unix socket or TCP with token and TLS) | works |
 | SQLite storage with migrations, backup command | works |
+| Targets in the database, edited with the admin API (imported from the config file at the first start) | API works, no web UI yet |
 | Container image (amd64 and arm64) | works, see `docs/deploy.md` |
 | Debian package with systemd service (amd64 and arm64) | works in tests; not yet tested on a real Raspberry Pi, see `docs/deploy.md` |
 | Other drivers | not yet; see `docs/adding-a-driver.md` |
@@ -73,7 +74,8 @@ simulated switches. CI runs both.
 - The first config push after adoption is always held. Read the plan before you approve it.
 - A plan that changes many ports, the management VLAN, removes a used VLAN or switches the VLAN mode
   of the switch is held too. The VLAN mode rule cannot be switched off.
-- Credentials are names of environment variables in the config, never the secrets themselves.
+- Credentials in the config file are names of environment variables, never the secrets themselves. A secret that an admin
+  stores with the admin API is encrypted in the database, see [`docs/deploy.md`](docs/deploy.md#stored-secrets).
 - Keep the admin listener on `127.0.0.1`. Use a TLS reverse proxy for remote access and set
   `admin.secure_cookies: true`.
 - Try new things against the simulator and the dev controller first (`mise run e2e`).
@@ -81,7 +83,7 @@ simulated switches. CI runs both.
 ## Documentation
 
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
-- Configuration: [`unibridge.example.yaml`](unibridge.example.yaml)
+- Configuration: [`unibridge.example.yaml`](unibridge.example.yaml); targets: [`docs/deploy.md`](docs/deploy.md#targets)
 - Deploy with a container or a Debian package: [`docs/deploy.md`](docs/deploy.md)
 - Make a release: [`docs/releasing.md`](docs/releasing.md)
 - Dev controller and e2e test: [`docs/dev-controller.md`](docs/dev-controller.md)

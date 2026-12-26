@@ -55,7 +55,7 @@ interface. The switch must be reachable from the host network. In a container us
 
 `address` is the IPv4 address of the switch (or a host name that resolves to one).
 
-Example:
+Example (config file; unibridge imports it at the first start, see [deploy.md](../deploy.md#targets)):
 
 ```yaml
 targets:

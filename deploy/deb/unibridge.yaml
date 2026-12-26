@@ -26,6 +26,8 @@ log:
   format: text             # text is easy to read in journalctl; json is for a log collector
   level: info              # debug, info, warn or error (default info)
 
+# unibridge imports the targets into its database at the first start, one time. After that the database owns them: change
+# them in the admin UI, and remove this block from the file. unibridge ignores a block that stays.
 targets:
   - name: office-sw
     driver: tplink-ess     # TP-Link TL-SG108E (V6) via ESCP

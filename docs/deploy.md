@@ -6,8 +6,59 @@ You can run unibridge in two ways:
 - As a systemd service, from the [Debian package](#debian-package). Use it, for example, on a Raspberry Pi 3
   with a 64-bit OS.
 
-The next four sections apply to both. Before you upgrade the UniFi Network version of the console, read
+The next five sections apply to both. Before you upgrade the UniFi Network version of the console, read
 [upgrade-unifi.md](upgrade-unifi.md).
+
+## Targets
+
+unibridge keeps the targets (the switches and their units) in its database. An admin changes them in the admin UI or with
+the admin API, and unibridge restarts only the units of that target. You do not need to restart unibridge.
+
+The config file keeps the settings that unibridge needs to start: `controller`, `admin`, `database`, `events`, `debug`
+and `log`.
+
+### Import from the config file
+
+At the first start with an empty database, unibridge imports the `targets` of `unibridge.yaml`, one time. If one target
+cannot start (for example a variable is not set), the start fails and nothing is imported.
+
+The import keeps these references: `username_env`, `password_env`, and an option with a secret name such as `token` whose
+value is only `${VAR}`. The variable must stay in the environment of unibridge. unibridge stores all other values as they
+are at the import, also the values of other `${VAR}`. It stores other secret values encrypted.
+
+After the import, unibridge ignores the block and writes a warning at each start. Remove the block from the file. Until
+you do that, the file must still be valid: a `${VAR}` without a value in the block stops the start.
+
+`unibridge config check` checks only the file. It does not check the targets in the database. Problems of those targets
+are in the log and in the admin UI.
+
+### Upgrade from a version with targets in the file
+
+1. Back up the database.
+2. Keep your `unibridge.yaml` and environment as they are, then upgrade and start unibridge. It imports the targets.
+   The adoption of the units stays.
+3. Make sure that the log has no `target cannot start` error. Then remove the `targets` block from the file.
+
+If you go back to an older version, it uses the targets of the YAML file again. Changes that you made in the admin UI are
+not in the file. Keep a copy of the block until you are sure that you do not go back.
+
+### Stored secrets
+
+A password or a token that you enter in the admin UI (or that the import found as a value in the file) is stored
+encrypted in the database. The key is in the file `<database path>.key`, for example `/data/unibridge.db.key`.
+unibridge creates it with mode 0600 when it stores the first secret. The API never returns a secret value.
+
+Know these risks:
+
+- A person who can read the database and the key file can read the passwords. The encryption protects a copy of the
+  database without the key, for example a backup.
+- A backup does not have the key. Copy the key file too and keep it apart from the backup, or enter the secrets again
+  after a restore. Without the correct key, the targets with stored secrets do not start until you enter them again.
+- An admin of the UI can change the address of a target and so send the stored password to another host. Make only
+  people admins who can know the device passwords. An environment variable does not prevent this: an admin can also use
+  its name for another target.
+
+If you do not want stored secrets, use environment variables.
 
 ## Why host networking
 
@@ -74,7 +125,7 @@ Only a crash of the Go runtime writes other text, because it does not use the lo
 The logs mask secrets as `[redacted]` in both formats and at all levels: the device passwords, the tokens and the inform
 keys, also in a reply or an error of the controller or of a driver. unibridge finds them in two ways:
 
-- It knows the values: the passwords of `password_env`, the options with a secret name such as `token`, and the
+- It knows the values: the device passwords (stored or from `password_env`), the secret options such as `token`, and the
   environment variables with a name that ends in `PASS`, `PASSWORD`, `PASSPHRASE`, `TOKEN`, `SECRET`, `KEY` or `PSK`.
   A value with fewer than 8 characters is masked only as a whole word. A value with fewer than 4 characters is not
   masked, so do not use such a short one. Also do not use a password that is a usual name, such as `password`: it is
@@ -109,7 +160,8 @@ Image: `ghcr.io/dusansimic/unibridge`. These tags exist:
    - `controller.inform_url`: the inform URL of the controller. The host must be an IP address.
    - `database.path`: keep `/data/unibridge.db`.
    - `admin.listen`: keep `127.0.0.1:8088` unless you know why not.
-   - `targets`: one entry per real switch. Credentials are names of environment variables.
+   - `targets`: one entry per real switch. Credentials are names of environment variables. unibridge imports this block
+     at the first start, see [Targets](#targets).
 3. Put the credentials in `unibridge.env` and run `chmod 600 unibridge.env`.
 4. Set the image tag in `compose.yaml`. The file uses `:stable`. This tag does not exist before the first
    stable release. Until then, use a fixed tag (for example `0.1.0-alpha.1`) or `latest`.
@@ -160,7 +212,9 @@ docker compose exec unibridge /unibridge db backup --config /etc/unibridge/unibr
 Copy the file out of the volume (`docker cp` or a bind mount) and keep it off the host. To restore: stop the
 service, put the file in the volume as `unibridge.db`, remove `unibridge.db-wal` and `unibridge.db-shm`, start.
 
-The database holds the unit identities and inform keys. Without it, the controller sees every unit as a new
+The backup does not have the key file of the [stored secrets](#stored-secrets). Copy `unibridge.db.key` too, if it exists.
+
+The database holds the targets, the unit identities and inform keys. Without it, the controller sees every unit as a new
 device and you must forget and adopt them again.
 
 ### Rootless podman
@@ -201,7 +255,8 @@ sudo apt install ./unibridge_${V}_linux_${A}.deb
 
 3. Edit the config with `sudoedit /etc/unibridge/unibridge.yaml`:
    - `controller.inform_url`: the inform URL of the controller. The host must be an IP address.
-   - `targets`: one entry per real switch. Set `address` to the address of the switch.
+   - `targets`: one entry per real switch. Set `address` to the address of the switch. unibridge imports this block at
+     the first start, see [Targets](#targets).
 4. Put the credentials in the env file with `sudoedit /etc/unibridge/unibridge.env`. The variable names must
    match `username_env` and `password_env` in the config.
 5. Check the config:
@@ -258,7 +313,8 @@ sudo apt install ./unibridge_${V}_linux_${A}.deb
 The `&&` stops the sequence when a command fails. Correct the problem before you continue. If you do the update
 again, set `BACKUP` to a new file name. Write down the name: you need it to go back.
 
-Then look at the web UI. The backup file holds the unit identities and inform keys. Keep a copy off the host.
+Then look at the web UI. The backup file holds the targets, the unit identities and inform keys. Keep a copy off the host.
+It does not have the key file of the [stored secrets](#stored-secrets).
 
 ### Go back
 
