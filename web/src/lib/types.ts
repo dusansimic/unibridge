@@ -200,3 +200,19 @@ export interface ConfigOptionsView {
   models: ModelOptionView[];
   gateRules: GateRule[];
 }
+
+/** The connection to the API of the UniFi Network application. */
+export interface ControllerView {
+  url: string;
+  site: string;
+  /** Pinned certificate; empty when the system CAs check it. */
+  fingerprint: string;
+  /** Name of the environment variable of the key; empty for a stored key. */
+  keyEnv: string;
+  keyStored: boolean;
+  etag: string;
+  updatedBy: string;
+  updatedAt: Date | null;
+  /** Why the connection cannot be used; empty when it is fine. */
+  problem: string;
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dusansimic/unibridge/internal/admin"
+	"github.com/dusansimic/unibridge/internal/controller"
 	"github.com/dusansimic/unibridge/internal/core"
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/secretbox"
@@ -34,10 +35,12 @@ func cmdRun(ctx context.Context, args []string) error {
 	}
 	defer func() { _ = st.Close() }()
 
+	box := secretbox.New(cfg.Database.Path + ".key")
+
 	// The database owns the targets. The targets of the file are imported at the first start.
 	manager := targets.New(targets.Options{
 		Store:      st,
-		Box:        secretbox.New(cfg.Database.Path + ".key"),
+		Box:        box,
 		Lookup:     os.LookupEnv,
 		AddSecrets: logs.AddSecrets,
 		Logger:     slog.Default(),
@@ -53,6 +56,16 @@ func cmdRun(ctx context.Context, args []string) error {
 		return fmt.Errorf("start runtime: %w", err)
 	}
 	manager.Start(eng)
+	// The connection to the controller API is optional. Load only masks its key in the logs.
+	unifi := controller.New(controller.Options{
+		Store:      st,
+		Box:        box,
+		Lookup:     os.LookupEnv,
+		AddSecrets: logs.AddSecrets,
+		Publish:    eng.Publish,
+		Logger:     slog.Default(),
+	})
+	unifi.Load(ctx)
 	engDone := make(chan error, 1)
 	go func() { engDone <- eng.Run(ctx) }()
 	defer func() { _ = eng.Close() }()
@@ -61,6 +74,7 @@ func cmdRun(ctx context.Context, args []string) error {
 		Store:         st,
 		Runtime:       eng,
 		Config:        manager,
+		Controller:    unifi,
 		SessionTTL:    cfg.Admin.SessionTTL,
 		IdleTTL:       cfg.Admin.IdleTTL,
 		SecureCookies: cfg.Admin.SecureCookies,

@@ -3781,6 +3781,644 @@ func (x *ModelOption) GetPortCount() int32 {
 	return 0
 }
 
+// The connection to the API of the UniFi Network application. unibridge has none by default.
+type ControllerApi struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Address of the UniFi OS console, for example "https://192.0.2.1". Only https, without a path.
+	Url string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	// Short name of the UniFi site, "default" when empty.
+	Site string `protobuf:"bytes,2,opt,name=site,proto3" json:"site,omitempty"`
+	// SHA-256 fingerprint of the certificate of the console, 64 hex characters. With a fingerprint, unibridge accepts
+	// only this certificate. Empty: the certificate must be valid for the CAs of the system.
+	Fingerprint   string  `protobuf:"bytes,3,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	ApiKey        *Secret `protobuf:"bytes,4,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ControllerApi) Reset() {
+	*x = ControllerApi{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ControllerApi) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ControllerApi) ProtoMessage() {}
+
+func (x *ControllerApi) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ControllerApi.ProtoReflect.Descriptor instead.
+func (*ControllerApi) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *ControllerApi) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ControllerApi) GetSite() string {
+	if x != nil {
+		return x.Site
+	}
+	return ""
+}
+
+func (x *ControllerApi) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+func (x *ControllerApi) GetApiKey() *Secret {
+	if x != nil {
+		return x.ApiKey
+	}
+	return nil
+}
+
+type ControllerConnection struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Api   *ControllerApi         `protobuf:"bytes,1,opt,name=api,proto3" json:"api,omitempty"`
+	// Changes with each write. SaveController and DeleteController need the current one.
+	Etag      string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	UpdatedBy string                 `protobuf:"bytes,4,opt,name=updated_by,json=updatedBy,proto3" json:"updated_by,omitempty"`
+	// Why the connection cannot be used, for example a missing environment variable. Empty when it is fine.
+	Problem       string `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ControllerConnection) Reset() {
+	*x = ControllerConnection{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ControllerConnection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ControllerConnection) ProtoMessage() {}
+
+func (x *ControllerConnection) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ControllerConnection.ProtoReflect.Descriptor instead.
+func (*ControllerConnection) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *ControllerConnection) GetApi() *ControllerApi {
+	if x != nil {
+		return x.Api
+	}
+	return nil
+}
+
+func (x *ControllerConnection) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+func (x *ControllerConnection) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+func (x *ControllerConnection) GetUpdatedBy() string {
+	if x != nil {
+		return x.UpdatedBy
+	}
+	return ""
+}
+
+func (x *ControllerConnection) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+type GetControllerRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetControllerRequest) Reset() {
+	*x = GetControllerRequest{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetControllerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetControllerRequest) ProtoMessage() {}
+
+func (x *GetControllerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetControllerRequest.ProtoReflect.Descriptor instead.
+func (*GetControllerRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{64}
+}
+
+type GetControllerResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Not set when there is no connection.
+	Controller    *ControllerConnection `protobuf:"bytes,1,opt,name=controller,proto3" json:"controller,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetControllerResponse) Reset() {
+	*x = GetControllerResponse{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetControllerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetControllerResponse) ProtoMessage() {}
+
+func (x *GetControllerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetControllerResponse.ProtoReflect.Descriptor instead.
+func (*GetControllerResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *GetControllerResponse) GetController() *ControllerConnection {
+	if x != nil {
+		return x.Controller
+	}
+	return nil
+}
+
+type SaveControllerRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// api_key.stored = true keeps the stored key. Not possible when url or fingerprint changes: enter the key again.
+	Api *ControllerApi `protobuf:"bytes,1,opt,name=api,proto3" json:"api,omitempty"`
+	// Empty when there is no connection yet.
+	Etag          string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveControllerRequest) Reset() {
+	*x = SaveControllerRequest{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveControllerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveControllerRequest) ProtoMessage() {}
+
+func (x *SaveControllerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveControllerRequest.ProtoReflect.Descriptor instead.
+func (*SaveControllerRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *SaveControllerRequest) GetApi() *ControllerApi {
+	if x != nil {
+		return x.Api
+	}
+	return nil
+}
+
+func (x *SaveControllerRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type SaveControllerResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Controller    *ControllerConnection  `protobuf:"bytes,1,opt,name=controller,proto3" json:"controller,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveControllerResponse) Reset() {
+	*x = SaveControllerResponse{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveControllerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveControllerResponse) ProtoMessage() {}
+
+func (x *SaveControllerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveControllerResponse.ProtoReflect.Descriptor instead.
+func (*SaveControllerResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *SaveControllerResponse) GetController() *ControllerConnection {
+	if x != nil {
+		return x.Controller
+	}
+	return nil
+}
+
+type DeleteControllerRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Etag          string                 `protobuf:"bytes,1,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteControllerRequest) Reset() {
+	*x = DeleteControllerRequest{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteControllerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteControllerRequest) ProtoMessage() {}
+
+func (x *DeleteControllerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteControllerRequest.ProtoReflect.Descriptor instead.
+func (*DeleteControllerRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *DeleteControllerRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type DeleteControllerResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteControllerResponse) Reset() {
+	*x = DeleteControllerResponse{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteControllerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteControllerResponse) ProtoMessage() {}
+
+func (x *DeleteControllerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteControllerResponse.ProtoReflect.Descriptor instead.
+func (*DeleteControllerResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{69}
+}
+
+type TestControllerRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As in SaveControllerRequest.
+	Api           *ControllerApi `protobuf:"bytes,1,opt,name=api,proto3" json:"api,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestControllerRequest) Reset() {
+	*x = TestControllerRequest{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestControllerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestControllerRequest) ProtoMessage() {}
+
+func (x *TestControllerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestControllerRequest.ProtoReflect.Descriptor instead.
+func (*TestControllerRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *TestControllerRequest) GetApi() *ControllerApi {
+	if x != nil {
+		return x.Api
+	}
+	return nil
+}
+
+type TestControllerResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Version of the Network application.
+	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	// Name of the site as UniFi shows it.
+	SiteName      string `protobuf:"bytes,2,opt,name=site_name,json=siteName,proto3" json:"site_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestControllerResponse) Reset() {
+	*x = TestControllerResponse{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestControllerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestControllerResponse) ProtoMessage() {}
+
+func (x *TestControllerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestControllerResponse.ProtoReflect.Descriptor instead.
+func (*TestControllerResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *TestControllerResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *TestControllerResponse) GetSiteName() string {
+	if x != nil {
+		return x.SiteName
+	}
+	return ""
+}
+
+type GetControllerCertificateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetControllerCertificateRequest) Reset() {
+	*x = GetControllerCertificateRequest{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetControllerCertificateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetControllerCertificateRequest) ProtoMessage() {}
+
+func (x *GetControllerCertificateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetControllerCertificateRequest.ProtoReflect.Descriptor instead.
+func (*GetControllerCertificateRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *GetControllerCertificateRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+type GetControllerCertificateResponse struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Fingerprint string                 `protobuf:"bytes,1,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	Subject     string                 `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
+	Issuer      string                 `protobuf:"bytes,3,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	NotBefore   *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
+	NotAfter    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
+	// The certificate is valid for the CAs of the system and for this address, so a fingerprint is not necessary.
+	Trusted       bool `protobuf:"varint,6,opt,name=trusted,proto3" json:"trusted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetControllerCertificateResponse) Reset() {
+	*x = GetControllerCertificateResponse{}
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetControllerCertificateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetControllerCertificateResponse) ProtoMessage() {}
+
+func (x *GetControllerCertificateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_admin_v1_admin_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetControllerCertificateResponse.ProtoReflect.Descriptor instead.
+func (*GetControllerCertificateResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_admin_v1_admin_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *GetControllerCertificateResponse) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+func (x *GetControllerCertificateResponse) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *GetControllerCertificateResponse) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *GetControllerCertificateResponse) GetNotBefore() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NotBefore
+	}
+	return nil
+}
+
+func (x *GetControllerCertificateResponse) GetNotAfter() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NotAfter
+	}
+	return nil
+}
+
+func (x *GetControllerCertificateResponse) GetTrusted() bool {
+	if x != nil {
+		return x.Trusted
+	}
+	return false
+}
+
 var File_unibridge_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_unibridge_admin_v1_admin_proto_rawDesc = "" +
@@ -4033,7 +4671,50 @@ const file_unibridge_admin_v1_admin_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x18\n" +
 	"\adisplay\x18\x02 \x01(\tR\adisplay\x12\x1d\n" +
 	"\n" +
-	"port_count\x18\x03 \x01(\x05R\tportCount*w\n" +
+	"port_count\x18\x03 \x01(\x05R\tportCount\"\x8c\x01\n" +
+	"\rControllerApi\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
+	"\x04site\x18\x02 \x01(\tR\x04site\x12 \n" +
+	"\vfingerprint\x18\x03 \x01(\tR\vfingerprint\x123\n" +
+	"\aapi_key\x18\x04 \x01(\v2\x1a.unibridge.admin.v1.SecretR\x06apiKey\"\xd3\x01\n" +
+	"\x14ControllerConnection\x123\n" +
+	"\x03api\x18\x01 \x01(\v2!.unibridge.admin.v1.ControllerApiR\x03api\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\x129\n" +
+	"\n" +
+	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1d\n" +
+	"\n" +
+	"updated_by\x18\x04 \x01(\tR\tupdatedBy\x12\x18\n" +
+	"\aproblem\x18\x05 \x01(\tR\aproblem\"\x16\n" +
+	"\x14GetControllerRequest\"a\n" +
+	"\x15GetControllerResponse\x12H\n" +
+	"\n" +
+	"controller\x18\x01 \x01(\v2(.unibridge.admin.v1.ControllerConnectionR\n" +
+	"controller\"`\n" +
+	"\x15SaveControllerRequest\x123\n" +
+	"\x03api\x18\x01 \x01(\v2!.unibridge.admin.v1.ControllerApiR\x03api\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\"b\n" +
+	"\x16SaveControllerResponse\x12H\n" +
+	"\n" +
+	"controller\x18\x01 \x01(\v2(.unibridge.admin.v1.ControllerConnectionR\n" +
+	"controller\"-\n" +
+	"\x17DeleteControllerRequest\x12\x12\n" +
+	"\x04etag\x18\x01 \x01(\tR\x04etag\"\x1a\n" +
+	"\x18DeleteControllerResponse\"L\n" +
+	"\x15TestControllerRequest\x123\n" +
+	"\x03api\x18\x01 \x01(\v2!.unibridge.admin.v1.ControllerApiR\x03api\"O\n" +
+	"\x16TestControllerResponse\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1b\n" +
+	"\tsite_name\x18\x02 \x01(\tR\bsiteName\"3\n" +
+	"\x1fGetControllerCertificateRequest\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"\x84\x02\n" +
+	" GetControllerCertificateResponse\x12 \n" +
+	"\vfingerprint\x18\x01 \x01(\tR\vfingerprint\x12\x18\n" +
+	"\asubject\x18\x02 \x01(\tR\asubject\x12\x16\n" +
+	"\x06issuer\x18\x03 \x01(\tR\x06issuer\x129\n" +
+	"\n" +
+	"not_before\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tnotBefore\x127\n" +
+	"\tnot_after\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bnotAfter\x12\x18\n" +
+	"\atrusted\x18\x06 \x01(\bR\atrusted*w\n" +
 	"\n" +
 	"UnitHealth\x12\x1b\n" +
 	"\x17UNIT_HEALTH_UNSPECIFIED\x10\x00\x12\x18\n" +
@@ -4098,7 +4779,13 @@ const file_unibridge_admin_v1_admin_proto_rawDesc = "" +
 	"\fCreateTarget\x12'.unibridge.admin.v1.CreateTargetRequest\x1a(.unibridge.admin.v1.CreateTargetResponse\x12a\n" +
 	"\fUpdateTarget\x12'.unibridge.admin.v1.UpdateTargetRequest\x1a(.unibridge.admin.v1.UpdateTargetResponse\x12a\n" +
 	"\fDeleteTarget\x12'.unibridge.admin.v1.DeleteTargetRequest\x1a(.unibridge.admin.v1.DeleteTargetResponse\x12m\n" +
-	"\x10GetConfigOptions\x12+.unibridge.admin.v1.GetConfigOptionsRequest\x1a,.unibridge.admin.v1.GetConfigOptionsResponseBIZGgithub.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1;adminv1b\x06proto3"
+	"\x10GetConfigOptions\x12+.unibridge.admin.v1.GetConfigOptionsRequest\x1a,.unibridge.admin.v1.GetConfigOptionsResponse2\xc2\x04\n" +
+	"\x11ControllerService\x12d\n" +
+	"\rGetController\x12(.unibridge.admin.v1.GetControllerRequest\x1a).unibridge.admin.v1.GetControllerResponse\x12g\n" +
+	"\x0eSaveController\x12).unibridge.admin.v1.SaveControllerRequest\x1a*.unibridge.admin.v1.SaveControllerResponse\x12m\n" +
+	"\x10DeleteController\x12+.unibridge.admin.v1.DeleteControllerRequest\x1a,.unibridge.admin.v1.DeleteControllerResponse\x12g\n" +
+	"\x0eTestController\x12).unibridge.admin.v1.TestControllerRequest\x1a*.unibridge.admin.v1.TestControllerResponse\x12\x85\x01\n" +
+	"\x18GetControllerCertificate\x123.unibridge.admin.v1.GetControllerCertificateRequest\x1a4.unibridge.admin.v1.GetControllerCertificateResponseBIZGgithub.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1;adminv1b\x06proto3"
 
 var (
 	file_unibridge_admin_v1_admin_proto_rawDescOnce sync.Once
@@ -4113,91 +4800,103 @@ func file_unibridge_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_unibridge_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_unibridge_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
+var file_unibridge_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 77)
 var file_unibridge_admin_v1_admin_proto_goTypes = []any{
-	(UnitHealth)(0),                   // 0: unibridge.admin.v1.UnitHealth
-	(InformState)(0),                  // 1: unibridge.admin.v1.InformState
-	(PlanStatus)(0),                   // 2: unibridge.admin.v1.PlanStatus
-	(FileTargets)(0),                  // 3: unibridge.admin.v1.FileTargets
-	(SafetyChangeKind)(0),             // 4: unibridge.admin.v1.SafetyChangeKind
-	(*User)(nil),                      // 5: unibridge.admin.v1.User
-	(*Session)(nil),                   // 6: unibridge.admin.v1.Session
-	(*LoginRequest)(nil),              // 7: unibridge.admin.v1.LoginRequest
-	(*LoginResponse)(nil),             // 8: unibridge.admin.v1.LoginResponse
-	(*LogoutRequest)(nil),             // 9: unibridge.admin.v1.LogoutRequest
-	(*LogoutResponse)(nil),            // 10: unibridge.admin.v1.LogoutResponse
-	(*MeRequest)(nil),                 // 11: unibridge.admin.v1.MeRequest
-	(*MeResponse)(nil),                // 12: unibridge.admin.v1.MeResponse
-	(*ListUsersRequest)(nil),          // 13: unibridge.admin.v1.ListUsersRequest
-	(*ListUsersResponse)(nil),         // 14: unibridge.admin.v1.ListUsersResponse
-	(*CreateUserRequest)(nil),         // 15: unibridge.admin.v1.CreateUserRequest
-	(*CreateUserResponse)(nil),        // 16: unibridge.admin.v1.CreateUserResponse
-	(*DeleteUserRequest)(nil),         // 17: unibridge.admin.v1.DeleteUserRequest
-	(*DeleteUserResponse)(nil),        // 18: unibridge.admin.v1.DeleteUserResponse
-	(*ChangePasswordRequest)(nil),     // 19: unibridge.admin.v1.ChangePasswordRequest
-	(*ChangePasswordResponse)(nil),    // 20: unibridge.admin.v1.ChangePasswordResponse
-	(*ListSessionsRequest)(nil),       // 21: unibridge.admin.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),      // 22: unibridge.admin.v1.ListSessionsResponse
-	(*RevokeSessionRequest)(nil),      // 23: unibridge.admin.v1.RevokeSessionRequest
-	(*RevokeSessionResponse)(nil),     // 24: unibridge.admin.v1.RevokeSessionResponse
-	(*PortMap)(nil),                   // 25: unibridge.admin.v1.PortMap
-	(*Unit)(nil),                      // 26: unibridge.admin.v1.Unit
-	(*UnhandledKey)(nil),              // 27: unibridge.admin.v1.UnhandledKey
-	(*ListUnitsRequest)(nil),          // 28: unibridge.admin.v1.ListUnitsRequest
-	(*ListUnitsResponse)(nil),         // 29: unibridge.admin.v1.ListUnitsResponse
-	(*GetUnitRequest)(nil),            // 30: unibridge.admin.v1.GetUnitRequest
-	(*GetUnitResponse)(nil),           // 31: unibridge.admin.v1.GetUnitResponse
-	(*ListUnhandledKeysRequest)(nil),  // 32: unibridge.admin.v1.ListUnhandledKeysRequest
-	(*ListUnhandledKeysResponse)(nil), // 33: unibridge.admin.v1.ListUnhandledKeysResponse
-	(*CommitError)(nil),               // 34: unibridge.admin.v1.CommitError
-	(*Plan)(nil),                      // 35: unibridge.admin.v1.Plan
-	(*ListPlansRequest)(nil),          // 36: unibridge.admin.v1.ListPlansRequest
-	(*ListPlansResponse)(nil),         // 37: unibridge.admin.v1.ListPlansResponse
-	(*GetPlanRequest)(nil),            // 38: unibridge.admin.v1.GetPlanRequest
-	(*GetPlanResponse)(nil),           // 39: unibridge.admin.v1.GetPlanResponse
-	(*ApprovePlanRequest)(nil),        // 40: unibridge.admin.v1.ApprovePlanRequest
-	(*ApprovePlanResponse)(nil),       // 41: unibridge.admin.v1.ApprovePlanResponse
-	(*Event)(nil),                     // 42: unibridge.admin.v1.Event
-	(*ListEventsRequest)(nil),         // 43: unibridge.admin.v1.ListEventsRequest
-	(*ListEventsResponse)(nil),        // 44: unibridge.admin.v1.ListEventsResponse
-	(*WatchEventsRequest)(nil),        // 45: unibridge.admin.v1.WatchEventsRequest
-	(*WatchEventsResponse)(nil),       // 46: unibridge.admin.v1.WatchEventsResponse
-	(*Secret)(nil),                    // 47: unibridge.admin.v1.Secret
-	(*PortSpec)(nil),                  // 48: unibridge.admin.v1.PortSpec
-	(*GateSpec)(nil),                  // 49: unibridge.admin.v1.GateSpec
-	(*UnitSpec)(nil),                  // 50: unibridge.admin.v1.UnitSpec
-	(*TargetSpec)(nil),                // 51: unibridge.admin.v1.TargetSpec
-	(*Target)(nil),                    // 52: unibridge.admin.v1.Target
-	(*SafetyChange)(nil),              // 53: unibridge.admin.v1.SafetyChange
-	(*ConfirmationRequired)(nil),      // 54: unibridge.admin.v1.ConfirmationRequired
-	(*ListTargetsRequest)(nil),        // 55: unibridge.admin.v1.ListTargetsRequest
-	(*ListTargetsResponse)(nil),       // 56: unibridge.admin.v1.ListTargetsResponse
-	(*CreateTargetRequest)(nil),       // 57: unibridge.admin.v1.CreateTargetRequest
-	(*CreateTargetResponse)(nil),      // 58: unibridge.admin.v1.CreateTargetResponse
-	(*UpdateTargetRequest)(nil),       // 59: unibridge.admin.v1.UpdateTargetRequest
-	(*UpdateTargetResponse)(nil),      // 60: unibridge.admin.v1.UpdateTargetResponse
-	(*DeleteTargetRequest)(nil),       // 61: unibridge.admin.v1.DeleteTargetRequest
-	(*DeleteTargetResponse)(nil),      // 62: unibridge.admin.v1.DeleteTargetResponse
-	(*GetConfigOptionsRequest)(nil),   // 63: unibridge.admin.v1.GetConfigOptionsRequest
-	(*GetConfigOptionsResponse)(nil),  // 64: unibridge.admin.v1.GetConfigOptionsResponse
-	(*DriverOption)(nil),              // 65: unibridge.admin.v1.DriverOption
-	(*ModelOption)(nil),               // 66: unibridge.admin.v1.ModelOption
-	nil,                               // 67: unibridge.admin.v1.PortSpec.MapEntry
-	nil,                               // 68: unibridge.admin.v1.TargetSpec.OptionsEntry
-	nil,                               // 69: unibridge.admin.v1.TargetSpec.SecretOptionsEntry
-	(*timestamppb.Timestamp)(nil),     // 70: google.protobuf.Timestamp
-	(*v1.SwitchInfo)(nil),             // 71: unibridge.model.v1.SwitchInfo
-	(*v1.SwitchSnapshot)(nil),         // 72: unibridge.model.v1.SwitchSnapshot
-	(*v1.Change)(nil),                 // 73: unibridge.model.v1.Change
-	(*v1.ApplyResult)(nil),            // 74: unibridge.model.v1.ApplyResult
-	(*structpb.Struct)(nil),           // 75: google.protobuf.Struct
-	(*durationpb.Duration)(nil),       // 76: google.protobuf.Duration
+	(UnitHealth)(0),                          // 0: unibridge.admin.v1.UnitHealth
+	(InformState)(0),                         // 1: unibridge.admin.v1.InformState
+	(PlanStatus)(0),                          // 2: unibridge.admin.v1.PlanStatus
+	(FileTargets)(0),                         // 3: unibridge.admin.v1.FileTargets
+	(SafetyChangeKind)(0),                    // 4: unibridge.admin.v1.SafetyChangeKind
+	(*User)(nil),                             // 5: unibridge.admin.v1.User
+	(*Session)(nil),                          // 6: unibridge.admin.v1.Session
+	(*LoginRequest)(nil),                     // 7: unibridge.admin.v1.LoginRequest
+	(*LoginResponse)(nil),                    // 8: unibridge.admin.v1.LoginResponse
+	(*LogoutRequest)(nil),                    // 9: unibridge.admin.v1.LogoutRequest
+	(*LogoutResponse)(nil),                   // 10: unibridge.admin.v1.LogoutResponse
+	(*MeRequest)(nil),                        // 11: unibridge.admin.v1.MeRequest
+	(*MeResponse)(nil),                       // 12: unibridge.admin.v1.MeResponse
+	(*ListUsersRequest)(nil),                 // 13: unibridge.admin.v1.ListUsersRequest
+	(*ListUsersResponse)(nil),                // 14: unibridge.admin.v1.ListUsersResponse
+	(*CreateUserRequest)(nil),                // 15: unibridge.admin.v1.CreateUserRequest
+	(*CreateUserResponse)(nil),               // 16: unibridge.admin.v1.CreateUserResponse
+	(*DeleteUserRequest)(nil),                // 17: unibridge.admin.v1.DeleteUserRequest
+	(*DeleteUserResponse)(nil),               // 18: unibridge.admin.v1.DeleteUserResponse
+	(*ChangePasswordRequest)(nil),            // 19: unibridge.admin.v1.ChangePasswordRequest
+	(*ChangePasswordResponse)(nil),           // 20: unibridge.admin.v1.ChangePasswordResponse
+	(*ListSessionsRequest)(nil),              // 21: unibridge.admin.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),             // 22: unibridge.admin.v1.ListSessionsResponse
+	(*RevokeSessionRequest)(nil),             // 23: unibridge.admin.v1.RevokeSessionRequest
+	(*RevokeSessionResponse)(nil),            // 24: unibridge.admin.v1.RevokeSessionResponse
+	(*PortMap)(nil),                          // 25: unibridge.admin.v1.PortMap
+	(*Unit)(nil),                             // 26: unibridge.admin.v1.Unit
+	(*UnhandledKey)(nil),                     // 27: unibridge.admin.v1.UnhandledKey
+	(*ListUnitsRequest)(nil),                 // 28: unibridge.admin.v1.ListUnitsRequest
+	(*ListUnitsResponse)(nil),                // 29: unibridge.admin.v1.ListUnitsResponse
+	(*GetUnitRequest)(nil),                   // 30: unibridge.admin.v1.GetUnitRequest
+	(*GetUnitResponse)(nil),                  // 31: unibridge.admin.v1.GetUnitResponse
+	(*ListUnhandledKeysRequest)(nil),         // 32: unibridge.admin.v1.ListUnhandledKeysRequest
+	(*ListUnhandledKeysResponse)(nil),        // 33: unibridge.admin.v1.ListUnhandledKeysResponse
+	(*CommitError)(nil),                      // 34: unibridge.admin.v1.CommitError
+	(*Plan)(nil),                             // 35: unibridge.admin.v1.Plan
+	(*ListPlansRequest)(nil),                 // 36: unibridge.admin.v1.ListPlansRequest
+	(*ListPlansResponse)(nil),                // 37: unibridge.admin.v1.ListPlansResponse
+	(*GetPlanRequest)(nil),                   // 38: unibridge.admin.v1.GetPlanRequest
+	(*GetPlanResponse)(nil),                  // 39: unibridge.admin.v1.GetPlanResponse
+	(*ApprovePlanRequest)(nil),               // 40: unibridge.admin.v1.ApprovePlanRequest
+	(*ApprovePlanResponse)(nil),              // 41: unibridge.admin.v1.ApprovePlanResponse
+	(*Event)(nil),                            // 42: unibridge.admin.v1.Event
+	(*ListEventsRequest)(nil),                // 43: unibridge.admin.v1.ListEventsRequest
+	(*ListEventsResponse)(nil),               // 44: unibridge.admin.v1.ListEventsResponse
+	(*WatchEventsRequest)(nil),               // 45: unibridge.admin.v1.WatchEventsRequest
+	(*WatchEventsResponse)(nil),              // 46: unibridge.admin.v1.WatchEventsResponse
+	(*Secret)(nil),                           // 47: unibridge.admin.v1.Secret
+	(*PortSpec)(nil),                         // 48: unibridge.admin.v1.PortSpec
+	(*GateSpec)(nil),                         // 49: unibridge.admin.v1.GateSpec
+	(*UnitSpec)(nil),                         // 50: unibridge.admin.v1.UnitSpec
+	(*TargetSpec)(nil),                       // 51: unibridge.admin.v1.TargetSpec
+	(*Target)(nil),                           // 52: unibridge.admin.v1.Target
+	(*SafetyChange)(nil),                     // 53: unibridge.admin.v1.SafetyChange
+	(*ConfirmationRequired)(nil),             // 54: unibridge.admin.v1.ConfirmationRequired
+	(*ListTargetsRequest)(nil),               // 55: unibridge.admin.v1.ListTargetsRequest
+	(*ListTargetsResponse)(nil),              // 56: unibridge.admin.v1.ListTargetsResponse
+	(*CreateTargetRequest)(nil),              // 57: unibridge.admin.v1.CreateTargetRequest
+	(*CreateTargetResponse)(nil),             // 58: unibridge.admin.v1.CreateTargetResponse
+	(*UpdateTargetRequest)(nil),              // 59: unibridge.admin.v1.UpdateTargetRequest
+	(*UpdateTargetResponse)(nil),             // 60: unibridge.admin.v1.UpdateTargetResponse
+	(*DeleteTargetRequest)(nil),              // 61: unibridge.admin.v1.DeleteTargetRequest
+	(*DeleteTargetResponse)(nil),             // 62: unibridge.admin.v1.DeleteTargetResponse
+	(*GetConfigOptionsRequest)(nil),          // 63: unibridge.admin.v1.GetConfigOptionsRequest
+	(*GetConfigOptionsResponse)(nil),         // 64: unibridge.admin.v1.GetConfigOptionsResponse
+	(*DriverOption)(nil),                     // 65: unibridge.admin.v1.DriverOption
+	(*ModelOption)(nil),                      // 66: unibridge.admin.v1.ModelOption
+	(*ControllerApi)(nil),                    // 67: unibridge.admin.v1.ControllerApi
+	(*ControllerConnection)(nil),             // 68: unibridge.admin.v1.ControllerConnection
+	(*GetControllerRequest)(nil),             // 69: unibridge.admin.v1.GetControllerRequest
+	(*GetControllerResponse)(nil),            // 70: unibridge.admin.v1.GetControllerResponse
+	(*SaveControllerRequest)(nil),            // 71: unibridge.admin.v1.SaveControllerRequest
+	(*SaveControllerResponse)(nil),           // 72: unibridge.admin.v1.SaveControllerResponse
+	(*DeleteControllerRequest)(nil),          // 73: unibridge.admin.v1.DeleteControllerRequest
+	(*DeleteControllerResponse)(nil),         // 74: unibridge.admin.v1.DeleteControllerResponse
+	(*TestControllerRequest)(nil),            // 75: unibridge.admin.v1.TestControllerRequest
+	(*TestControllerResponse)(nil),           // 76: unibridge.admin.v1.TestControllerResponse
+	(*GetControllerCertificateRequest)(nil),  // 77: unibridge.admin.v1.GetControllerCertificateRequest
+	(*GetControllerCertificateResponse)(nil), // 78: unibridge.admin.v1.GetControllerCertificateResponse
+	nil,                                      // 79: unibridge.admin.v1.PortSpec.MapEntry
+	nil,                                      // 80: unibridge.admin.v1.TargetSpec.OptionsEntry
+	nil,                                      // 81: unibridge.admin.v1.TargetSpec.SecretOptionsEntry
+	(*timestamppb.Timestamp)(nil),            // 82: google.protobuf.Timestamp
+	(*v1.SwitchInfo)(nil),                    // 83: unibridge.model.v1.SwitchInfo
+	(*v1.SwitchSnapshot)(nil),                // 84: unibridge.model.v1.SwitchSnapshot
+	(*v1.Change)(nil),                        // 85: unibridge.model.v1.Change
+	(*v1.ApplyResult)(nil),                   // 86: unibridge.model.v1.ApplyResult
+	(*structpb.Struct)(nil),                  // 87: google.protobuf.Struct
+	(*durationpb.Duration)(nil),              // 88: google.protobuf.Duration
 }
 var file_unibridge_admin_v1_admin_proto_depIdxs = []int32{
-	70, // 0: unibridge.admin.v1.User.created_at:type_name -> google.protobuf.Timestamp
-	70, // 1: unibridge.admin.v1.Session.created_at:type_name -> google.protobuf.Timestamp
-	70, // 2: unibridge.admin.v1.Session.last_seen_at:type_name -> google.protobuf.Timestamp
-	70, // 3: unibridge.admin.v1.Session.expires_at:type_name -> google.protobuf.Timestamp
+	82, // 0: unibridge.admin.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	82, // 1: unibridge.admin.v1.Session.created_at:type_name -> google.protobuf.Timestamp
+	82, // 2: unibridge.admin.v1.Session.last_seen_at:type_name -> google.protobuf.Timestamp
+	82, // 3: unibridge.admin.v1.Session.expires_at:type_name -> google.protobuf.Timestamp
 	5,  // 4: unibridge.admin.v1.LoginResponse.user:type_name -> unibridge.admin.v1.User
 	5,  // 5: unibridge.admin.v1.MeResponse.user:type_name -> unibridge.admin.v1.User
 	5,  // 6: unibridge.admin.v1.ListUsersResponse.users:type_name -> unibridge.admin.v1.User
@@ -4205,40 +4904,40 @@ var file_unibridge_admin_v1_admin_proto_depIdxs = []int32{
 	6,  // 8: unibridge.admin.v1.ListSessionsResponse.sessions:type_name -> unibridge.admin.v1.Session
 	0,  // 9: unibridge.admin.v1.Unit.health:type_name -> unibridge.admin.v1.UnitHealth
 	1,  // 10: unibridge.admin.v1.Unit.inform_state:type_name -> unibridge.admin.v1.InformState
-	70, // 11: unibridge.admin.v1.Unit.last_inform:type_name -> google.protobuf.Timestamp
-	70, // 12: unibridge.admin.v1.Unit.last_collect:type_name -> google.protobuf.Timestamp
-	71, // 13: unibridge.admin.v1.Unit.switch_info:type_name -> unibridge.model.v1.SwitchInfo
-	72, // 14: unibridge.admin.v1.Unit.snapshot:type_name -> unibridge.model.v1.SwitchSnapshot
+	82, // 11: unibridge.admin.v1.Unit.last_inform:type_name -> google.protobuf.Timestamp
+	82, // 12: unibridge.admin.v1.Unit.last_collect:type_name -> google.protobuf.Timestamp
+	83, // 13: unibridge.admin.v1.Unit.switch_info:type_name -> unibridge.model.v1.SwitchInfo
+	84, // 14: unibridge.admin.v1.Unit.snapshot:type_name -> unibridge.model.v1.SwitchSnapshot
 	25, // 15: unibridge.admin.v1.Unit.port_map:type_name -> unibridge.admin.v1.PortMap
-	70, // 16: unibridge.admin.v1.UnhandledKey.first_seen:type_name -> google.protobuf.Timestamp
-	70, // 17: unibridge.admin.v1.UnhandledKey.last_seen:type_name -> google.protobuf.Timestamp
+	82, // 16: unibridge.admin.v1.UnhandledKey.first_seen:type_name -> google.protobuf.Timestamp
+	82, // 17: unibridge.admin.v1.UnhandledKey.last_seen:type_name -> google.protobuf.Timestamp
 	26, // 18: unibridge.admin.v1.ListUnitsResponse.units:type_name -> unibridge.admin.v1.Unit
 	26, // 19: unibridge.admin.v1.GetUnitResponse.unit:type_name -> unibridge.admin.v1.Unit
 	27, // 20: unibridge.admin.v1.ListUnhandledKeysResponse.keys:type_name -> unibridge.admin.v1.UnhandledKey
 	2,  // 21: unibridge.admin.v1.Plan.status:type_name -> unibridge.admin.v1.PlanStatus
-	73, // 22: unibridge.admin.v1.Plan.changes:type_name -> unibridge.model.v1.Change
+	85, // 22: unibridge.admin.v1.Plan.changes:type_name -> unibridge.model.v1.Change
 	34, // 23: unibridge.admin.v1.Plan.commit_errors:type_name -> unibridge.admin.v1.CommitError
-	70, // 24: unibridge.admin.v1.Plan.created_at:type_name -> google.protobuf.Timestamp
-	70, // 25: unibridge.admin.v1.Plan.decided_at:type_name -> google.protobuf.Timestamp
-	74, // 26: unibridge.admin.v1.Plan.result:type_name -> unibridge.model.v1.ApplyResult
+	82, // 24: unibridge.admin.v1.Plan.created_at:type_name -> google.protobuf.Timestamp
+	82, // 25: unibridge.admin.v1.Plan.decided_at:type_name -> google.protobuf.Timestamp
+	86, // 26: unibridge.admin.v1.Plan.result:type_name -> unibridge.model.v1.ApplyResult
 	2,  // 27: unibridge.admin.v1.ListPlansRequest.status:type_name -> unibridge.admin.v1.PlanStatus
 	35, // 28: unibridge.admin.v1.ListPlansResponse.plans:type_name -> unibridge.admin.v1.Plan
 	35, // 29: unibridge.admin.v1.GetPlanResponse.plan:type_name -> unibridge.admin.v1.Plan
 	35, // 30: unibridge.admin.v1.ApprovePlanResponse.plan:type_name -> unibridge.admin.v1.Plan
-	75, // 31: unibridge.admin.v1.Event.data:type_name -> google.protobuf.Struct
-	70, // 32: unibridge.admin.v1.Event.at:type_name -> google.protobuf.Timestamp
+	87, // 31: unibridge.admin.v1.Event.data:type_name -> google.protobuf.Struct
+	82, // 32: unibridge.admin.v1.Event.at:type_name -> google.protobuf.Timestamp
 	42, // 33: unibridge.admin.v1.ListEventsResponse.events:type_name -> unibridge.admin.v1.Event
 	42, // 34: unibridge.admin.v1.WatchEventsResponse.event:type_name -> unibridge.admin.v1.Event
-	67, // 35: unibridge.admin.v1.PortSpec.map:type_name -> unibridge.admin.v1.PortSpec.MapEntry
+	79, // 35: unibridge.admin.v1.PortSpec.map:type_name -> unibridge.admin.v1.PortSpec.MapEntry
 	48, // 36: unibridge.admin.v1.UnitSpec.ports:type_name -> unibridge.admin.v1.PortSpec
 	49, // 37: unibridge.admin.v1.UnitSpec.gate:type_name -> unibridge.admin.v1.GateSpec
 	47, // 38: unibridge.admin.v1.TargetSpec.password:type_name -> unibridge.admin.v1.Secret
-	68, // 39: unibridge.admin.v1.TargetSpec.options:type_name -> unibridge.admin.v1.TargetSpec.OptionsEntry
-	69, // 40: unibridge.admin.v1.TargetSpec.secret_options:type_name -> unibridge.admin.v1.TargetSpec.SecretOptionsEntry
-	76, // 41: unibridge.admin.v1.TargetSpec.poll:type_name -> google.protobuf.Duration
+	80, // 39: unibridge.admin.v1.TargetSpec.options:type_name -> unibridge.admin.v1.TargetSpec.OptionsEntry
+	81, // 40: unibridge.admin.v1.TargetSpec.secret_options:type_name -> unibridge.admin.v1.TargetSpec.SecretOptionsEntry
+	88, // 41: unibridge.admin.v1.TargetSpec.poll:type_name -> google.protobuf.Duration
 	50, // 42: unibridge.admin.v1.TargetSpec.units:type_name -> unibridge.admin.v1.UnitSpec
 	51, // 43: unibridge.admin.v1.Target.spec:type_name -> unibridge.admin.v1.TargetSpec
-	70, // 44: unibridge.admin.v1.Target.updated_at:type_name -> google.protobuf.Timestamp
+	82, // 44: unibridge.admin.v1.Target.updated_at:type_name -> google.protobuf.Timestamp
 	4,  // 45: unibridge.admin.v1.SafetyChange.kind:type_name -> unibridge.admin.v1.SafetyChangeKind
 	53, // 46: unibridge.admin.v1.ConfirmationRequired.changes:type_name -> unibridge.admin.v1.SafetyChange
 	52, // 47: unibridge.admin.v1.ListTargetsResponse.targets:type_name -> unibridge.admin.v1.Target
@@ -4249,56 +4948,75 @@ var file_unibridge_admin_v1_admin_proto_depIdxs = []int32{
 	52, // 52: unibridge.admin.v1.UpdateTargetResponse.target:type_name -> unibridge.admin.v1.Target
 	65, // 53: unibridge.admin.v1.GetConfigOptionsResponse.drivers:type_name -> unibridge.admin.v1.DriverOption
 	66, // 54: unibridge.admin.v1.GetConfigOptionsResponse.models:type_name -> unibridge.admin.v1.ModelOption
-	47, // 55: unibridge.admin.v1.TargetSpec.SecretOptionsEntry.value:type_name -> unibridge.admin.v1.Secret
-	7,  // 56: unibridge.admin.v1.AuthService.Login:input_type -> unibridge.admin.v1.LoginRequest
-	9,  // 57: unibridge.admin.v1.AuthService.Logout:input_type -> unibridge.admin.v1.LogoutRequest
-	11, // 58: unibridge.admin.v1.AuthService.Me:input_type -> unibridge.admin.v1.MeRequest
-	13, // 59: unibridge.admin.v1.UserService.ListUsers:input_type -> unibridge.admin.v1.ListUsersRequest
-	15, // 60: unibridge.admin.v1.UserService.CreateUser:input_type -> unibridge.admin.v1.CreateUserRequest
-	17, // 61: unibridge.admin.v1.UserService.DeleteUser:input_type -> unibridge.admin.v1.DeleteUserRequest
-	19, // 62: unibridge.admin.v1.UserService.ChangePassword:input_type -> unibridge.admin.v1.ChangePasswordRequest
-	21, // 63: unibridge.admin.v1.UserService.ListSessions:input_type -> unibridge.admin.v1.ListSessionsRequest
-	23, // 64: unibridge.admin.v1.UserService.RevokeSession:input_type -> unibridge.admin.v1.RevokeSessionRequest
-	28, // 65: unibridge.admin.v1.UnitService.ListUnits:input_type -> unibridge.admin.v1.ListUnitsRequest
-	30, // 66: unibridge.admin.v1.UnitService.GetUnit:input_type -> unibridge.admin.v1.GetUnitRequest
-	32, // 67: unibridge.admin.v1.UnitService.ListUnhandledKeys:input_type -> unibridge.admin.v1.ListUnhandledKeysRequest
-	36, // 68: unibridge.admin.v1.PlanService.ListPlans:input_type -> unibridge.admin.v1.ListPlansRequest
-	38, // 69: unibridge.admin.v1.PlanService.GetPlan:input_type -> unibridge.admin.v1.GetPlanRequest
-	40, // 70: unibridge.admin.v1.PlanService.ApprovePlan:input_type -> unibridge.admin.v1.ApprovePlanRequest
-	43, // 71: unibridge.admin.v1.EventService.ListEvents:input_type -> unibridge.admin.v1.ListEventsRequest
-	45, // 72: unibridge.admin.v1.EventService.WatchEvents:input_type -> unibridge.admin.v1.WatchEventsRequest
-	55, // 73: unibridge.admin.v1.ConfigService.ListTargets:input_type -> unibridge.admin.v1.ListTargetsRequest
-	57, // 74: unibridge.admin.v1.ConfigService.CreateTarget:input_type -> unibridge.admin.v1.CreateTargetRequest
-	59, // 75: unibridge.admin.v1.ConfigService.UpdateTarget:input_type -> unibridge.admin.v1.UpdateTargetRequest
-	61, // 76: unibridge.admin.v1.ConfigService.DeleteTarget:input_type -> unibridge.admin.v1.DeleteTargetRequest
-	63, // 77: unibridge.admin.v1.ConfigService.GetConfigOptions:input_type -> unibridge.admin.v1.GetConfigOptionsRequest
-	8,  // 78: unibridge.admin.v1.AuthService.Login:output_type -> unibridge.admin.v1.LoginResponse
-	10, // 79: unibridge.admin.v1.AuthService.Logout:output_type -> unibridge.admin.v1.LogoutResponse
-	12, // 80: unibridge.admin.v1.AuthService.Me:output_type -> unibridge.admin.v1.MeResponse
-	14, // 81: unibridge.admin.v1.UserService.ListUsers:output_type -> unibridge.admin.v1.ListUsersResponse
-	16, // 82: unibridge.admin.v1.UserService.CreateUser:output_type -> unibridge.admin.v1.CreateUserResponse
-	18, // 83: unibridge.admin.v1.UserService.DeleteUser:output_type -> unibridge.admin.v1.DeleteUserResponse
-	20, // 84: unibridge.admin.v1.UserService.ChangePassword:output_type -> unibridge.admin.v1.ChangePasswordResponse
-	22, // 85: unibridge.admin.v1.UserService.ListSessions:output_type -> unibridge.admin.v1.ListSessionsResponse
-	24, // 86: unibridge.admin.v1.UserService.RevokeSession:output_type -> unibridge.admin.v1.RevokeSessionResponse
-	29, // 87: unibridge.admin.v1.UnitService.ListUnits:output_type -> unibridge.admin.v1.ListUnitsResponse
-	31, // 88: unibridge.admin.v1.UnitService.GetUnit:output_type -> unibridge.admin.v1.GetUnitResponse
-	33, // 89: unibridge.admin.v1.UnitService.ListUnhandledKeys:output_type -> unibridge.admin.v1.ListUnhandledKeysResponse
-	37, // 90: unibridge.admin.v1.PlanService.ListPlans:output_type -> unibridge.admin.v1.ListPlansResponse
-	39, // 91: unibridge.admin.v1.PlanService.GetPlan:output_type -> unibridge.admin.v1.GetPlanResponse
-	41, // 92: unibridge.admin.v1.PlanService.ApprovePlan:output_type -> unibridge.admin.v1.ApprovePlanResponse
-	44, // 93: unibridge.admin.v1.EventService.ListEvents:output_type -> unibridge.admin.v1.ListEventsResponse
-	46, // 94: unibridge.admin.v1.EventService.WatchEvents:output_type -> unibridge.admin.v1.WatchEventsResponse
-	56, // 95: unibridge.admin.v1.ConfigService.ListTargets:output_type -> unibridge.admin.v1.ListTargetsResponse
-	58, // 96: unibridge.admin.v1.ConfigService.CreateTarget:output_type -> unibridge.admin.v1.CreateTargetResponse
-	60, // 97: unibridge.admin.v1.ConfigService.UpdateTarget:output_type -> unibridge.admin.v1.UpdateTargetResponse
-	62, // 98: unibridge.admin.v1.ConfigService.DeleteTarget:output_type -> unibridge.admin.v1.DeleteTargetResponse
-	64, // 99: unibridge.admin.v1.ConfigService.GetConfigOptions:output_type -> unibridge.admin.v1.GetConfigOptionsResponse
-	78, // [78:100] is the sub-list for method output_type
-	56, // [56:78] is the sub-list for method input_type
-	56, // [56:56] is the sub-list for extension type_name
-	56, // [56:56] is the sub-list for extension extendee
-	0,  // [0:56] is the sub-list for field type_name
+	47, // 55: unibridge.admin.v1.ControllerApi.api_key:type_name -> unibridge.admin.v1.Secret
+	67, // 56: unibridge.admin.v1.ControllerConnection.api:type_name -> unibridge.admin.v1.ControllerApi
+	82, // 57: unibridge.admin.v1.ControllerConnection.updated_at:type_name -> google.protobuf.Timestamp
+	68, // 58: unibridge.admin.v1.GetControllerResponse.controller:type_name -> unibridge.admin.v1.ControllerConnection
+	67, // 59: unibridge.admin.v1.SaveControllerRequest.api:type_name -> unibridge.admin.v1.ControllerApi
+	68, // 60: unibridge.admin.v1.SaveControllerResponse.controller:type_name -> unibridge.admin.v1.ControllerConnection
+	67, // 61: unibridge.admin.v1.TestControllerRequest.api:type_name -> unibridge.admin.v1.ControllerApi
+	82, // 62: unibridge.admin.v1.GetControllerCertificateResponse.not_before:type_name -> google.protobuf.Timestamp
+	82, // 63: unibridge.admin.v1.GetControllerCertificateResponse.not_after:type_name -> google.protobuf.Timestamp
+	47, // 64: unibridge.admin.v1.TargetSpec.SecretOptionsEntry.value:type_name -> unibridge.admin.v1.Secret
+	7,  // 65: unibridge.admin.v1.AuthService.Login:input_type -> unibridge.admin.v1.LoginRequest
+	9,  // 66: unibridge.admin.v1.AuthService.Logout:input_type -> unibridge.admin.v1.LogoutRequest
+	11, // 67: unibridge.admin.v1.AuthService.Me:input_type -> unibridge.admin.v1.MeRequest
+	13, // 68: unibridge.admin.v1.UserService.ListUsers:input_type -> unibridge.admin.v1.ListUsersRequest
+	15, // 69: unibridge.admin.v1.UserService.CreateUser:input_type -> unibridge.admin.v1.CreateUserRequest
+	17, // 70: unibridge.admin.v1.UserService.DeleteUser:input_type -> unibridge.admin.v1.DeleteUserRequest
+	19, // 71: unibridge.admin.v1.UserService.ChangePassword:input_type -> unibridge.admin.v1.ChangePasswordRequest
+	21, // 72: unibridge.admin.v1.UserService.ListSessions:input_type -> unibridge.admin.v1.ListSessionsRequest
+	23, // 73: unibridge.admin.v1.UserService.RevokeSession:input_type -> unibridge.admin.v1.RevokeSessionRequest
+	28, // 74: unibridge.admin.v1.UnitService.ListUnits:input_type -> unibridge.admin.v1.ListUnitsRequest
+	30, // 75: unibridge.admin.v1.UnitService.GetUnit:input_type -> unibridge.admin.v1.GetUnitRequest
+	32, // 76: unibridge.admin.v1.UnitService.ListUnhandledKeys:input_type -> unibridge.admin.v1.ListUnhandledKeysRequest
+	36, // 77: unibridge.admin.v1.PlanService.ListPlans:input_type -> unibridge.admin.v1.ListPlansRequest
+	38, // 78: unibridge.admin.v1.PlanService.GetPlan:input_type -> unibridge.admin.v1.GetPlanRequest
+	40, // 79: unibridge.admin.v1.PlanService.ApprovePlan:input_type -> unibridge.admin.v1.ApprovePlanRequest
+	43, // 80: unibridge.admin.v1.EventService.ListEvents:input_type -> unibridge.admin.v1.ListEventsRequest
+	45, // 81: unibridge.admin.v1.EventService.WatchEvents:input_type -> unibridge.admin.v1.WatchEventsRequest
+	55, // 82: unibridge.admin.v1.ConfigService.ListTargets:input_type -> unibridge.admin.v1.ListTargetsRequest
+	57, // 83: unibridge.admin.v1.ConfigService.CreateTarget:input_type -> unibridge.admin.v1.CreateTargetRequest
+	59, // 84: unibridge.admin.v1.ConfigService.UpdateTarget:input_type -> unibridge.admin.v1.UpdateTargetRequest
+	61, // 85: unibridge.admin.v1.ConfigService.DeleteTarget:input_type -> unibridge.admin.v1.DeleteTargetRequest
+	63, // 86: unibridge.admin.v1.ConfigService.GetConfigOptions:input_type -> unibridge.admin.v1.GetConfigOptionsRequest
+	69, // 87: unibridge.admin.v1.ControllerService.GetController:input_type -> unibridge.admin.v1.GetControllerRequest
+	71, // 88: unibridge.admin.v1.ControllerService.SaveController:input_type -> unibridge.admin.v1.SaveControllerRequest
+	73, // 89: unibridge.admin.v1.ControllerService.DeleteController:input_type -> unibridge.admin.v1.DeleteControllerRequest
+	75, // 90: unibridge.admin.v1.ControllerService.TestController:input_type -> unibridge.admin.v1.TestControllerRequest
+	77, // 91: unibridge.admin.v1.ControllerService.GetControllerCertificate:input_type -> unibridge.admin.v1.GetControllerCertificateRequest
+	8,  // 92: unibridge.admin.v1.AuthService.Login:output_type -> unibridge.admin.v1.LoginResponse
+	10, // 93: unibridge.admin.v1.AuthService.Logout:output_type -> unibridge.admin.v1.LogoutResponse
+	12, // 94: unibridge.admin.v1.AuthService.Me:output_type -> unibridge.admin.v1.MeResponse
+	14, // 95: unibridge.admin.v1.UserService.ListUsers:output_type -> unibridge.admin.v1.ListUsersResponse
+	16, // 96: unibridge.admin.v1.UserService.CreateUser:output_type -> unibridge.admin.v1.CreateUserResponse
+	18, // 97: unibridge.admin.v1.UserService.DeleteUser:output_type -> unibridge.admin.v1.DeleteUserResponse
+	20, // 98: unibridge.admin.v1.UserService.ChangePassword:output_type -> unibridge.admin.v1.ChangePasswordResponse
+	22, // 99: unibridge.admin.v1.UserService.ListSessions:output_type -> unibridge.admin.v1.ListSessionsResponse
+	24, // 100: unibridge.admin.v1.UserService.RevokeSession:output_type -> unibridge.admin.v1.RevokeSessionResponse
+	29, // 101: unibridge.admin.v1.UnitService.ListUnits:output_type -> unibridge.admin.v1.ListUnitsResponse
+	31, // 102: unibridge.admin.v1.UnitService.GetUnit:output_type -> unibridge.admin.v1.GetUnitResponse
+	33, // 103: unibridge.admin.v1.UnitService.ListUnhandledKeys:output_type -> unibridge.admin.v1.ListUnhandledKeysResponse
+	37, // 104: unibridge.admin.v1.PlanService.ListPlans:output_type -> unibridge.admin.v1.ListPlansResponse
+	39, // 105: unibridge.admin.v1.PlanService.GetPlan:output_type -> unibridge.admin.v1.GetPlanResponse
+	41, // 106: unibridge.admin.v1.PlanService.ApprovePlan:output_type -> unibridge.admin.v1.ApprovePlanResponse
+	44, // 107: unibridge.admin.v1.EventService.ListEvents:output_type -> unibridge.admin.v1.ListEventsResponse
+	46, // 108: unibridge.admin.v1.EventService.WatchEvents:output_type -> unibridge.admin.v1.WatchEventsResponse
+	56, // 109: unibridge.admin.v1.ConfigService.ListTargets:output_type -> unibridge.admin.v1.ListTargetsResponse
+	58, // 110: unibridge.admin.v1.ConfigService.CreateTarget:output_type -> unibridge.admin.v1.CreateTargetResponse
+	60, // 111: unibridge.admin.v1.ConfigService.UpdateTarget:output_type -> unibridge.admin.v1.UpdateTargetResponse
+	62, // 112: unibridge.admin.v1.ConfigService.DeleteTarget:output_type -> unibridge.admin.v1.DeleteTargetResponse
+	64, // 113: unibridge.admin.v1.ConfigService.GetConfigOptions:output_type -> unibridge.admin.v1.GetConfigOptionsResponse
+	70, // 114: unibridge.admin.v1.ControllerService.GetController:output_type -> unibridge.admin.v1.GetControllerResponse
+	72, // 115: unibridge.admin.v1.ControllerService.SaveController:output_type -> unibridge.admin.v1.SaveControllerResponse
+	74, // 116: unibridge.admin.v1.ControllerService.DeleteController:output_type -> unibridge.admin.v1.DeleteControllerResponse
+	76, // 117: unibridge.admin.v1.ControllerService.TestController:output_type -> unibridge.admin.v1.TestControllerResponse
+	78, // 118: unibridge.admin.v1.ControllerService.GetControllerCertificate:output_type -> unibridge.admin.v1.GetControllerCertificateResponse
+	92, // [92:119] is the sub-list for method output_type
+	65, // [65:92] is the sub-list for method input_type
+	65, // [65:65] is the sub-list for extension type_name
+	65, // [65:65] is the sub-list for extension extendee
+	0,  // [0:65] is the sub-list for field type_name
 }
 
 func init() { file_unibridge_admin_v1_admin_proto_init() }
@@ -4313,9 +5031,9 @@ func file_unibridge_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_unibridge_admin_v1_admin_proto_rawDesc), len(file_unibridge_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   65,
+			NumMessages:   77,
 			NumExtensions: 0,
-			NumServices:   6,
+			NumServices:   7,
 		},
 		GoTypes:           file_unibridge_admin_v1_admin_proto_goTypes,
 		DependencyIndexes: file_unibridge_admin_v1_admin_proto_depIdxs,

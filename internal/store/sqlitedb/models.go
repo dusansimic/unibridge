@@ -8,6 +8,18 @@ import (
 	"database/sql"
 )
 
+type ControllerApi struct {
+	ID          int64
+	Etag        string
+	Url         string
+	Site        string
+	Fingerprint string
+	KeyEnv      string
+	KeySealed   string
+	UpdatedAt   int64
+	UpdatedBy   string
+}
+
 type Event struct {
 	ID      int64
 	UnitID  string

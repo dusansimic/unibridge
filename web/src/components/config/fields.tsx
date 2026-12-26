@@ -1,12 +1,36 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Small controls of the target form.
+// Small controls of the config forms.
 import { KeyRound } from "lucide-react";
 import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { SecretForm, SecretMode } from "@/lib/config-form";
 import { cn } from "@/lib/utils";
+
+/** A card of a form with its heading. */
+export function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>{title}</h2>
+        </CardTitle>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      </CardHeader>
+      <CardContent className="space-y-1">{children}</CardContent>
+    </Card>
+  );
+}
 
 export function FieldMessage({ id, error }: { id: string; error?: string }) {
   return (
@@ -93,8 +117,11 @@ export function SecretField({
   onChange,
   onBlur,
   error,
+  help,
 }: {
   id: string;
+  /** Text below the control. */
+  help?: React.ReactNode;
   /** Visible label and accessible name, for example "Password". */
   label: string;
   /** For the sentences, for example "password". */
@@ -110,6 +137,7 @@ export function SecretField({
   const typing = value.mode === "stored" && (!value.hasStored || value.replacing);
   const set = (change: Partial<SecretForm>) => onChange({ ...value, ...change });
   const restore = () => set({ mode: "stored", replacing: false, value: "" });
+  const describedBy = `${help ? `${id}-help ` : ""}${id}-error`;
   return (
     <div className="space-y-1.5">
       <div className="space-y-1">
@@ -138,7 +166,7 @@ export function SecretField({
           className="font-mono"
           value={value.env}
           aria-invalid={!!error}
-          aria-describedby={`${id}-error`}
+          aria-describedby={describedBy}
           onBlur={onBlur}
           onChange={(e) => set({ env: e.target.value })}
         />
@@ -182,7 +210,7 @@ export function SecretField({
             className="min-w-40 flex-1"
             value={value.value}
             aria-invalid={!!error}
-            aria-describedby={`${id}-error`}
+            aria-describedby={describedBy}
             onBlur={onBlur}
             onChange={(e) => set({ value: e.target.value })}
           />
@@ -201,6 +229,11 @@ export function SecretField({
       )}
       {value.hasStored && value.mode === "env" && (
         <Unsaved onUndo={restore}>the variable replaces the stored {noun}.</Unsaved>
+      )}
+      {help && (
+        <p id={`${id}-help`} className="text-xs text-muted-foreground">
+          {help}
+        </p>
       )}
       <FieldMessage id={`${id}-error`} error={error} />
     </div>

@@ -459,3 +459,87 @@ message ModelOption {
   string display = 2;
   int32 port_count = 3;
 }
+
+// The connection to the API of the UniFi Network application. unibridge has none by default.
+message ControllerApi {
+  // Address of the UniFi OS console, for example "https://192.0.2.1". Only https, without a path.
+  string url = 1;
+  // Short name of the UniFi site, "default" when empty.
+  string site = 2;
+  // SHA-256 fingerprint of the certificate of the console, 64 hex characters. With a fingerprint, unibridge accepts
+  // only this certificate. Empty: the certificate must be valid for the CAs of the system.
+  string fingerprint = 3;
+  Secret api_key = 4;
+}
+
+message ControllerConnection {
+  ControllerApi api = 1;
+  // Changes with each write. SaveController and DeleteController need the current one.
+  string etag = 2;
+  google.protobuf.Timestamp updated_at = 3;
+  string updated_by = 4;
+  // Why the connection cannot be used, for example a missing environment variable. Empty when it is fine.
+  string problem = 5;
+}
+
+// All methods are for admins only.
+service ControllerService {
+  rpc GetController(GetControllerRequest) returns (GetControllerResponse);
+  // Creates or replaces the connection. It does not connect to the console.
+  rpc SaveController(SaveControllerRequest) returns (SaveControllerResponse);
+  rpc DeleteController(DeleteControllerRequest) returns (DeleteControllerResponse);
+  // Connects with these values, also before they are saved. It only reads.
+  rpc TestController(TestControllerRequest) returns (TestControllerResponse);
+  // Reads the certificate of a console. It does not send the API key.
+  rpc GetControllerCertificate(GetControllerCertificateRequest) returns (GetControllerCertificateResponse);
+}
+
+message GetControllerRequest {}
+
+message GetControllerResponse {
+  // Not set when there is no connection.
+  ControllerConnection controller = 1;
+}
+
+message SaveControllerRequest {
+  // api_key.stored = true keeps the stored key. Not possible when url or fingerprint changes: enter the key again.
+  ControllerApi api = 1;
+  // Empty when there is no connection yet.
+  string etag = 2;
+}
+
+message SaveControllerResponse {
+  ControllerConnection controller = 1;
+}
+
+message DeleteControllerRequest {
+  string etag = 1;
+}
+
+message DeleteControllerResponse {}
+
+message TestControllerRequest {
+  // As in SaveControllerRequest.
+  ControllerApi api = 1;
+}
+
+message TestControllerResponse {
+  // Version of the Network application.
+  string version = 1;
+  // Name of the site as UniFi shows it.
+  string site_name = 2;
+}
+
+message GetControllerCertificateRequest {
+  string url = 1;
+}
+
+message GetControllerCertificateResponse {
+  string fingerprint = 1;
+  string subject = 2;
+  string issuer = 3;
+  google.protobuf.Timestamp not_before = 4;
+  google.protobuf.Timestamp not_after = 5;
+  // The certificate is valid for the CAs of the system and for this address, so a fingerprint is not necessary.
+  bool trusted = 6;
+}

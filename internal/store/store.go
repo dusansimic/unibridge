@@ -138,6 +138,19 @@ type TargetImport struct {
 	FileHash string
 }
 
+// Controller is the stored connection to the API of the UniFi Network application.
+type Controller struct {
+	// ETag changes with each write.
+	ETag        string
+	URL         string
+	Site        string
+	Fingerprint string // "" when the certificate is checked with the CAs of the system
+	KeyEnv      string // the variable with the API key, "" when the key is stored
+	KeySealed   string // the sealed API key, "" when KeyEnv is set
+	UpdatedAt   time.Time
+	UpdatedBy   string
+}
+
 // UnitReset changes unit state in the same transaction as a target write. Unit ids without a row are ignored.
 type UnitReset struct {
 	FirstPush []string // unit ids: clear first_push_done, so the gate holds the next push
@@ -226,6 +239,19 @@ type TargetStore interface {
 	ResetAdoption(ctx context.Context, unitID string) error
 }
 
+// ControllerStore manages the one connection to the controller API.
+type ControllerStore interface {
+	// GetController returns false when there is no connection.
+	GetController(ctx context.Context) (Controller, bool, error)
+	// SaveController creates (expect == "") or replaces (expect is the current etag) the connection, and returns the
+	// stored row. A create gives ErrStale when there is a connection already. A replace gives ErrNotFound when there is
+	// none and ErrStale when the etag differs. evs are written in the same transaction and get their ID and time.
+	SaveController(ctx context.Context, c Controller, expect string, evs ...*Event) (Controller, error)
+	// DeleteController removes the connection and writes evs in the same transaction. It gives ErrNotFound and ErrStale
+	// as SaveController does.
+	DeleteController(ctx context.Context, expect string, evs ...*Event) error
+}
+
 // Store is the full persistence interface.
 type Store interface {
 	UserStore
@@ -235,6 +261,7 @@ type Store interface {
 	EventStore
 	UnhandledKeyStore
 	TargetStore
+	ControllerStore
 
 	// Backup writes a consistent copy of the database to dest, which must not exist.
 	Backup(ctx context.Context, dest string) error

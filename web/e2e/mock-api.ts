@@ -4,6 +4,7 @@
 // strings, enums are full names, timestamps are RFC 3339 strings.
 import type { Page, Route } from "@playwright/test";
 import { configCall, makeTargets, type ConfigState } from "./mock-config";
+import { controllerCall, type MockController } from "./mock-controller";
 
 type Json = Record<string, unknown>;
 
@@ -341,6 +342,8 @@ export interface MockApi {
     sessions: Json[];
     events: Json[];
     config: ConfigState;
+    /** The connection to the controller API; null: none, the default. */
+    controller: MockController | null;
   };
   /** Block logins as after too many failures; `retryAfter` is the Retry-After header in seconds. */
   throttleLogin(retryAfter?: number): void;
@@ -421,6 +424,7 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
       ],
       events: makeEvents(),
       config: { targets: makeTargets(NOW), fileTargets: "FILE_TARGETS_NONE" },
+      controller: null,
     },
     delayMethod(method, ms) {
       delays.set(method, ms);
@@ -492,9 +496,13 @@ export async function installMockApi(page: Page, opts: MockOptions = {}): Promis
     const s = api.state;
     const ok = (json: unknown = {}) => route.fulfill({ json: json as object });
 
-    if (service === "ConfigService") {
+    if (service === "ConfigService" || service === "ControllerService") {
       if (!isAdmin) return connectError(route, 403, "permission_denied", "admin only");
-      const reply = configCall(s.config, method, body, String(me["username"]));
+      const user = String(me["username"]);
+      const reply =
+        service === "ConfigService"
+          ? configCall(s.config, method, body, user)
+          : controllerCall(s, method, body, user);
       if (!("ok" in reply)) {
         const { status, ...error } = reply;
         return route.fulfill({ status, json: error });

@@ -5,6 +5,7 @@ import {
   InformState as PbInformState,
   PlanStatus as PbPlanStatus,
   UnitHealth as PbUnitHealth,
+  type ControllerConnection as PbController,
   type Event as PbEvent,
   type GetConfigOptionsResponse as PbConfigOptions,
   type Plan as PbPlan,
@@ -24,6 +25,7 @@ import type {
   ChangeKind,
   ChangeView,
   ConfigOptionsView,
+  ControllerView,
   EventView,
   InformState,
   PlanStatus,
@@ -340,5 +342,19 @@ export function mapConfigOptions(r: PbConfigOptions): ConfigOptionsView {
     drivers: r.drivers.map((d) => ({ name: d.name, description: d.description })),
     models: r.models.map((m) => ({ model: m.model, display: m.display, portCount: m.portCount })),
     gateRules: [...r.gateRules],
+  };
+}
+
+export function mapController(c: PbController): ControllerView {
+  return {
+    url: c.api?.url ?? "",
+    site: c.api?.site ?? "",
+    fingerprint: c.api?.fingerprint ?? "",
+    keyEnv: c.api?.apiKey?.env ?? "",
+    keyStored: c.api?.apiKey?.stored ?? false,
+    etag: c.etag,
+    updatedBy: c.updatedBy,
+    updatedAt: toDate(c.updatedAt),
+    problem: c.problem,
   };
 }
