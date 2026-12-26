@@ -3,10 +3,12 @@ import { Activity, Clock, Cpu, ExternalLink, Network, Settings2 } from "lucide-r
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useUnit } from "@/api/hooks";
+import { ClientTable } from "@/components/client-table";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
 import { PageHeader } from "@/components/page-header";
 import { PortLegend, PortStrip, portDescription } from "@/components/port-strip";
+import { RadioCards } from "@/components/radios";
 import { RelativeTime } from "@/components/relative-time";
 import { SeedCard } from "@/components/seed/seed-card";
 import { StatCard } from "@/components/stat-card";
@@ -26,30 +28,20 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VlanMatrix } from "@/components/vlan-matrix";
+import { WlanTable } from "@/components/wlan-table";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { configPath } from "@/lib/config-paths";
+import { DASH, fmtBytes, fmtCount } from "@/lib/format";
 import { ConnectError, Code } from "@connectrpc/connect";
 import type { PortStatsView, UnitView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 
-const TABS = ["ports", "vlans", "caps", "raw"] as const;
-type Tab = (typeof TABS)[number];
-
-function fmtCount(n: number): string {
-  return n.toLocaleString("en-US");
-}
-
-function fmtBytes(n: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
-  let v = n;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${i === 0 ? v : v.toFixed(1)} ${units[i]}`;
-}
+// The first tab of each list is the default. A tab of the other kind in the URL falls back to it.
+const TABS = {
+  switch: ["ports", "vlans", "caps", "raw"],
+  wireless: ["wlans", "clients", "caps", "raw"],
+} as const;
 
 function fmtSpeed(p: PortStatsView): string {
   if (!p.linkUp) return "down";
@@ -63,7 +55,6 @@ function vlanList(v: number[]): string {
 function PortsTable({ unit }: { unit: UnitView }) {
   const stats = unit.portStats ?? [];
   const bytes = unit.capabilities["byte_counters"] === true;
-  const dash = "\u2014";
   if (stats.length === 0) {
     return <EmptyState title="No port data yet" description="The unit has not reported ports." />;
   }
@@ -112,9 +103,9 @@ function PortsTable({ unit }: { unit: UnitView }) {
                 </span>
               </TableCell>
               <TableCell className="whitespace-nowrap tabular-nums">
-                {p.linkUp ? fmtSpeed(p) : dash}
+                {p.linkUp ? fmtSpeed(p) : DASH}
               </TableCell>
-              <TableCell>{p.linkUp ? (p.fullDuplex ? "Full" : "Half") : dash}</TableCell>
+              <TableCell>{p.linkUp ? (p.fullDuplex ? "Full" : "Half") : DASH}</TableCell>
               <TableCell>
                 {p.enabled ? (
                   "Yes"
@@ -124,7 +115,7 @@ function PortsTable({ unit }: { unit: UnitView }) {
                   </Badge>
                 )}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{p.pvid || dash}</TableCell>
+              <TableCell className="text-right tabular-nums">{p.pvid || DASH}</TableCell>
               <TableCell className="tabular-nums">{vlanList(p.untagged)}</TableCell>
               <TableCell className="tabular-nums">{vlanList(p.tagged)}</TableCell>
               <TableCell className="text-right tabular-nums">{fmtCount(p.rxPackets)}</TableCell>
@@ -133,13 +124,13 @@ function PortsTable({ unit }: { unit: UnitView }) {
                 className="text-right whitespace-nowrap tabular-nums"
                 data-testid={`rx-bytes-${p.index}`}
               >
-                {bytes ? fmtBytes(p.rxBytes) : dash}
+                {bytes ? fmtBytes(p.rxBytes) : DASH}
               </TableCell>
               <TableCell
                 className="text-right whitespace-nowrap tabular-nums"
                 data-testid={`tx-bytes-${p.index}`}
               >
-                {bytes ? fmtBytes(p.txBytes) : dash}
+                {bytes ? fmtBytes(p.txBytes) : DASH}
               </TableCell>
               <TableCell
                 className={cn(
@@ -171,7 +162,7 @@ function CapabilityChips({ caps }: { caps: UnitView["capabilities"] }) {
       data-testid="capabilities"
     >
       {entries.map(([k, v]) => {
-        const on = typeof v === "number" ? v > 0 : v;
+        const on = typeof v === "number" ? v > 0 : typeof v === "string" ? v !== "not known" : v;
         return (
           <li
             key={k}
@@ -180,8 +171,8 @@ function CapabilityChips({ caps }: { caps: UnitView["capabilities"] }) {
             className="flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-1.5"
           >
             <span className="font-mono text-xs">{k}</span>
-            {typeof v === "number" ? (
-              <span className="text-xs font-semibold tabular-nums">{v}</span>
+            {typeof v !== "boolean" ? (
+              <span className="text-right text-xs font-semibold break-words tabular-nums">{v}</span>
             ) : (
               <Badge
                 variant="outline"
@@ -202,9 +193,13 @@ function CapabilityChips({ caps }: { caps: UnitView["capabilities"] }) {
   );
 }
 
+const NOT_READ = "unibridge has not read this device yet.";
+
 function RawTab({ unit }: { unit: UnitView }) {
+  const wifi = unit.wireless;
   const raw = {
     id: unit.id,
+    kind: unit.kind,
     target: unit.target,
     driver: unit.driver,
     model: unit.model,
@@ -217,7 +212,14 @@ function RawTab({ unit }: { unit: UnitView }) {
     last_collect: unit.lastCollect?.toISOString() ?? null,
     snapshot_at: unit.snapshotAt?.toISOString() ?? null,
     held_plan_id: unit.heldPlanId || null,
-    port_map: unit.portMap ?? null,
+    ...(wifi
+      ? {
+          country: wifi.country || null,
+          radios: wifi.radios.map((r) => ({ index: r.index, name: r.name, band: r.band })),
+          wlans: wifi.known ? wifi.wlans.length : null,
+          clients: wifi.known ? wifi.clients.length : null,
+        }
+      : { port_map: unit.portMap ?? null }),
     controller_url: unit.controllerUrl ?? null,
     last_error: unit.lastError || null,
   };
@@ -254,7 +256,7 @@ export function UnitDetailPage() {
   const [params, setParams] = useSearchParams();
   const rawTab = params.get("tab");
   const admin = useAuthStore((s) => s.user?.isAdmin ?? false);
-  const tab: Tab = TABS.find((t) => t === rawTab) ?? "ports";
+
   useDocumentTitle(unit?.name ?? "Unit");
 
   if (q.isPending) return <DetailSkeleton />;
@@ -276,6 +278,9 @@ export function UnitDetailPage() {
     return <ErrorAlert error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />;
   }
   const sel = unit.ports.find((p) => p.index === selected);
+  const wifi = unit.wireless;
+  const tabs = TABS[unit.kind];
+  const tab = tabs.find((t) => t === rawTab) ?? tabs[0];
 
   return (
     <>
@@ -357,47 +362,95 @@ export function UnitDetailPage() {
           icon={Cpu}
         />
       </div>
-      <Card className="mb-4 gap-3 py-4">
-        <CardHeader className="px-4">
-          <CardTitle className="text-sm">Front panel</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 px-4">
-          {unit.ports.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No port data yet.</p>
-          ) : (
-            <PortStrip
-              ports={unit.ports}
-              stats={unit.portStats}
-              onSelect={(p) => setSelected(p.index)}
-              selected={selected}
-            />
-          )}
-          <PortLegend />
-          <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">
-            {sel ? portDescription(sel) : "Select a port to see details."}
-          </p>
-        </CardContent>
-      </Card>
+      {wifi ? (
+        <Card className="mb-4 gap-3 py-4">
+          <CardHeader className="px-4">
+            <CardTitle className="text-sm">
+              Radios
+              {wifi.country && (
+                <span className="ml-2 font-normal text-muted-foreground">
+                  Country {wifi.country}
+                </span>
+              )}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-4">
+            <RadioCards radios={wifi.radios} />
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="mb-4 gap-3 py-4">
+          <CardHeader className="px-4">
+            <CardTitle className="text-sm">Front panel</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 px-4">
+            {unit.ports.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No port data yet.</p>
+            ) : (
+              <PortStrip
+                ports={unit.ports}
+                stats={unit.portStats}
+                onSelect={(p) => setSelected(p.index)}
+                selected={selected}
+              />
+            )}
+            <PortLegend />
+            <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">
+              {sel ? portDescription(sel) : "Select a port to see details."}
+            </p>
+          </CardContent>
+        </Card>
+      )}
       <Tabs
         value={tab}
-        onValueChange={(v) => setParams(v === "ports" ? {} : { tab: v }, { replace: true })}
+        onValueChange={(v) => setParams(v === tabs[0] ? {} : { tab: v }, { replace: true })}
       >
         <TabsList className="max-w-full overflow-x-auto">
-          <TabsTrigger value="ports">Ports</TabsTrigger>
-          <TabsTrigger value="vlans">VLANs</TabsTrigger>
+          {wifi ? (
+            <>
+              <TabsTrigger value="wlans">WLANs</TabsTrigger>
+              <TabsTrigger value="clients">Clients</TabsTrigger>
+            </>
+          ) : (
+            <>
+              <TabsTrigger value="ports">Ports</TabsTrigger>
+              <TabsTrigger value="vlans">VLANs</TabsTrigger>
+            </>
+          )}
           <TabsTrigger value="caps">Capabilities</TabsTrigger>
           <TabsTrigger value="raw">Raw</TabsTrigger>
         </TabsList>
-        <TabsContent value="ports" className="mt-3">
-          <PortsTable unit={unit} />
-        </TabsContent>
-        <TabsContent value="vlans" className="mt-3">
-          {unit.vlans.length === 0 ? (
-            <EmptyState title="No VLAN data" description="The device has not reported VLANs." />
-          ) : (
-            <VlanMatrix ports={unit.membership} vlans={unit.vlans} />
-          )}
-        </TabsContent>
+        {wifi ? (
+          <>
+            <TabsContent value="wlans" className="mt-3">
+              {wifi.known ? (
+                <WlanTable wlans={wifi.wlans} counters={wifi.counters} />
+              ) : (
+                <EmptyState title="No WLAN data yet" description={NOT_READ} />
+              )}
+            </TabsContent>
+            <TabsContent value="clients" className="mt-3">
+              {wifi.known ? (
+                <ClientTable clients={wifi.clients} counters={wifi.counters} />
+              ) : (
+                <EmptyState title="No client data yet" description={NOT_READ} />
+              )}
+            </TabsContent>
+          </>
+        ) : (
+          <>
+            <TabsContent value="ports" className="mt-3">
+              <PortsTable unit={unit} />
+            </TabsContent>
+            <TabsContent value="vlans" className="mt-3">
+              {unit.vlans.length === 0 ? (
+                <EmptyState title="No VLAN data" description="The device has not reported VLANs." />
+              ) : (
+                <VlanMatrix ports={unit.membership} vlans={unit.vlans} />
+              )}
+            </TabsContent>
+          </>
+        )}
         <TabsContent value="caps" className="mt-3">
           <CapabilityChips caps={unit.capabilities} />
         </TabsContent>

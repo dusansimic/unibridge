@@ -33,14 +33,8 @@ func securityOf(value string) modelv1.WlanSecurity {
 	return modelv1.WlanSecurity_WLAN_SECURITY_UNSPECIFIED
 }
 
-// uciBool reads a boolean of UCI.
-func uciBool(v string) bool {
-	switch v {
-	case "1", "on", "true", "yes", "enabled":
-		return true
-	}
-	return false
-}
+// uciBool reads a boolean as netifd does: a WLAN with disabled='yes' runs.
+func uciBool(v string) bool { return v == "1" || v == "true" }
 
 func uciNumber(b bool) string {
 	if b {
@@ -109,7 +103,7 @@ func (t *Target) wlan(s *section, key diff.WlanKey) *modelv1.WlanConfig {
 			w.Vlan, known = vlan, true
 		}
 	}
-	ok := known && s.get("mode") == "ap" && s.get("device") == t.radios[key.Radio-1] && !uciBool(s.get("disabled")) &&
+	ok := known && s.get("mode") == "ap" && slices.Equal(s.devices(), t.radios[key.Radio-1:key.Radio]) && !uciBool(s.get("disabled")) &&
 		(w.Security == modelv1.WlanSecurity_WLAN_SECURITY_OPEN) == (len(s.opts["key"]) == 0)
 	for opt, values := range s.opts {
 		ok = ok && len(values) == 1 &&

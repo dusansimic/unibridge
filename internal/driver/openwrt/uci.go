@@ -25,6 +25,9 @@ func (s *section) get(opt string) string {
 	return s.opts[opt][0]
 }
 
+// devices are the radios of a wifi-iface section. netifd takes a list, and also one text with spaces.
+func (s *section) devices() []string { return strings.Fields(strings.Join(s.opts["device"], " ")) }
+
 // set writes one value, or removes the option when the value is empty.
 func (s *section) set(opt, value string) {
 	if value == "" {

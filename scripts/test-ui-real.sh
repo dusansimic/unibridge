@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Run the Playwright suite against the built binary (dist/unibridge) instead of the mock API.
 # Starts the fake controller and unibridge with config/dev.yaml (sim targets only) on an empty database,
-# waits until both first pushes are held, and runs the tests. Extra arguments go to Playwright.
+# waits until the three first pushes are held, and runs the tests. Extra arguments go to Playwright.
 # On failure the server logs are copied into web/test-results/.
 set -euo pipefail
 : "${UB_CTRL_PORT:?run through mise}"
@@ -34,9 +34,9 @@ pids+=($!)
 "$bin" run --config config/dev.yaml --log-format text --log-level info > "$work/unibridge.log" 2>&1 &
 pids+=($!)
 
-echo "waiting for the held first-push plans of both sim units"
+echo "waiting for the held first-push plans of the three sim units"
 deadline=$((SECONDS + 90))
-until [ "$(grep -c 'kind=plan.held' "$work/unibridge.log")" -ge 2 ]; do
+until [ "$(grep -c 'kind=plan.held' "$work/unibridge.log")" -ge 3 ]; do
   for pid in "${pids[@]}"; do
     kill -0 "$pid" 2> /dev/null || { echo "a server stopped early (is the port in use?)" >&2; exit 1; }
   done

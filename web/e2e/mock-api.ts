@@ -98,6 +98,162 @@ const US8_VLANS = [
   { id: 30, name: "Cameras" },
 ];
 
+const HOME = "65000000000000000000a001";
+const WORK = "65000000000000000000a002";
+const VISITORS = "65000000000000000000a003";
+
+/** A simulated access point: WPA2 on both radios, an open WLAN, WPA3 in a VLAN, and one WLAN of somebody else. */
+function accessPoint(): Json {
+  const radio = (index: number, band: string, widths: number[], maxTx: number) => ({
+    index,
+    name: `radio${index - 1}`,
+    band,
+    widthsMhz: widths,
+    minTxPowerDbm: 1,
+    maxTxPowerDbm: maxTx,
+    nss: 2,
+  });
+  const wlan = (r: number, id: string, ssid: string, security: string, extra: Json = {}) => ({
+    radio: r,
+    id,
+    ssid,
+    security: `WLAN_SECURITY_${security}`,
+    ...extra,
+  });
+  const state = (r: number, id: string, ssid: string, rx: number, tx: number) => ({
+    radio: r,
+    id,
+    ssid,
+    bssid: `02:3a:5e:10:0${r}:${id.slice(-2)}`,
+    up: true,
+    rxBytes: String(rx),
+    txBytes: String(tx),
+  });
+  const client = (mac: string, r: number, wlanId: string, signal: number, seconds: number) => ({
+    mac,
+    radio: r,
+    wlanId,
+    signalDbm: signal,
+    noiseDbm: -95,
+    rxBytes: String(seconds * 4100),
+    txBytes: String(seconds * 18_300),
+    rxRateKbps: r === 1 ? 144_400 : 433_300,
+    txRateKbps: r === 1 ? 144_400 : 866_700,
+    connectedSeconds: String(seconds),
+    authorized: true,
+  });
+  return {
+    id: "lab-ap/1",
+    name: "lab-ap",
+    target: "lab-ap",
+    driver: "sim",
+    model: "UAL6",
+    modelDisplay: "UniFi U6 Lite",
+    kind: "UNIT_KIND_ACCESS_POINT",
+    mac: "02:3a:5e:10:00:01",
+    serial: "023A5E100001",
+    health: "UNIT_HEALTH_HEALTHY",
+    informState: "INFORM_STATE_CONNECTED",
+    adopted: true,
+    lastInform: iso(4),
+    lastCollect: iso(6),
+    lastError: "",
+    heldPlanId: "42",
+    controllerUrl: "http://192.0.2.10:8080/inform",
+    wirelessInfo: {
+      radios: [
+        radio(1, "WIFI_BAND_2G4", [20, 40], 20),
+        radio(2, "WIFI_BAND_5G", [20, 40, 80, 160], 23),
+      ],
+      caps: {
+        maxWlansPerRadio: 8,
+        wpa3: true,
+        vlan: true,
+        hidden: true,
+        clientIsolation: true,
+        channel: true,
+        width: true,
+        txPower: true,
+        radioEnable: true,
+        country: true,
+        clientCounters: true,
+        vlanIds: [0, 20],
+      },
+    },
+    wireless: {
+      at: iso(6),
+      radios: [
+        {
+          index: 1,
+          up: true,
+          channel: 6,
+          widthMhz: 20,
+          txPowerDbm: 20,
+          noiseDbm: -95,
+          utilizationPercent: 17,
+        },
+        { index: 2, up: true, channel: 36, widthMhz: 80, txPowerDbm: 23, utilizationPercent: 4 },
+      ],
+      config: {
+        country: "US",
+        radios: [
+          { radio: 1, enabled: true, channel: 0, widthMhz: 20, txPowerDbm: 0 },
+          { radio: 2, enabled: true, channel: 36, widthMhz: 80, txPowerDbm: 0 },
+        ],
+        wlans: [
+          wlan(1, HOME, "Demo-Home", "WPA2_PSK"),
+          wlan(1, VISITORS, "Demo Visitors", "OPEN", { clientIsolation: true }),
+          wlan(2, HOME, "Demo-Home", "WPA2_PSK"),
+          wlan(2, WORK, "Demo-Work", "WPA3_SAE", { vlan: 20, hidden: true }),
+        ],
+      },
+      wlans: [
+        { radio: 1, ssid: "printer-setup", bssid: "02:3a:5e:10:01:ff", up: true },
+        state(1, HOME, "Demo-Home", 18_400_000, 221_000_000),
+        state(1, VISITORS, "Demo Visitors", 120_000, 900_000),
+        state(2, HOME, "Demo-Home", 92_000_000, 1_410_000_000),
+        state(2, WORK, "Demo-Work", 5_100_000, 33_000_000),
+      ],
+      clients: [
+        client("02:3a:5e:c1:00:02", 2, HOME, -48, 7450),
+        client("02:3a:5e:c1:00:01", 1, HOME, -63, 940),
+        client("02:3a:5e:c1:00:03", 2, WORK, -71, 93_600),
+        client("02:3a:5e:c1:00:04", 1, VISITORS, -82, 35),
+      ],
+    },
+  };
+}
+
+function wifiChange(
+  kind: string,
+  radio: number,
+  wlan: string,
+  field: string,
+  oldValue: string,
+  newValue: string,
+  tags: string[] = [],
+): Json {
+  return { kind: `CHANGE_KIND_${kind}`, radio, wlan, field, oldValue, newValue, tags };
+}
+
+const WIFI_CHANGES = [
+  wifiChange("WIFI_COUNTRY", 0, "", "country", "US", "DE", ["mgmt-path"]),
+  wifiChange("RADIO_CHANNEL", 1, "", "channel", "auto", "11"),
+  wifiChange("RADIO_TX_POWER", 2, "", "tx_power_dbm", "auto", "17"),
+  wifiChange("WLAN_DELETE", 2, WORK, "wlan", '"Demo-Work" WPA3, VLAN 20, hidden', ""),
+  wifiChange("WLAN_SECURITY", 1, HOME, "security", "WPA2", "WPA2/WPA3", ["mgmt-path"]),
+  wifiChange("WLAN_PASSPHRASE", 1, HOME, "passphrase", "", "", ["mgmt-path"]),
+  wifiChange("WLAN_SSID", 2, HOME, "ssid", "Demo-Home", "Demo Home 5G"),
+  wifiChange(
+    "WLAN_CREATE",
+    1,
+    "65000000000000000000a004",
+    "wlan",
+    "",
+    '"Demo Lobby" open, client isolation',
+  ),
+];
+
 function makeUnits(): Json[] {
   return [
     {
@@ -197,6 +353,7 @@ function makeUnits(): Json[] {
       heldPlanId: "0",
       controllerUrl: "",
     },
+    accessPoint(),
   ];
 }
 
@@ -223,6 +380,16 @@ const HELD_CHANGES = [
 
 function makePlans(): Json[] {
   return [
+    {
+      id: "42",
+      unitId: "lab-ap/1",
+      cfgversion: "d81e4a0b6c5f2397",
+      status: "PLAN_STATUS_HELD",
+      changes: WIFI_CHANGES,
+      gateReasons: ["country", "mgmt-path"],
+      commitErrors: [],
+      createdAt: iso(100),
+    },
     {
       id: "41",
       unitId: "lab-8/0",

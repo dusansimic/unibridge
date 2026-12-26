@@ -32,8 +32,8 @@ function UnitsSummary({ units }: { units: UnitView[] }) {
       />
       <StatCard
         label="Ports up"
-        value={`${s.portsUp} / ${s.portsTotal}`}
-        hint="Link up and enabled"
+        value={s.switches > 0 ? `${s.portsUp} / ${s.portsTotal}` : "\u2014"}
+        hint={s.switches > 0 ? "Link up and enabled" : "No switches"}
         icon={Cable}
         data-testid="stat-ports"
       />

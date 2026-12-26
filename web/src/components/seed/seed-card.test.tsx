@@ -17,6 +17,7 @@ it.each([
   ["a switch that is not adopted", { adopted: false }, false],
   ["a switch after its first push", { firstPushDone: true }, false],
   ["an access point", { portMap: { uplink: 0, protected: [], profilePortCount: 0 } }, false],
+  ["an access point without ports", { kind: "wireless", portMap: undefined }, false],
 ])("%s", (_, change, shown) => {
   const unit = { id: "lab/0", adopted: true, firstPushDone: false, portMap, ...change } as UnitView;
   render(<SeedCard unit={unit} />, { wrapper: MemoryRouter });

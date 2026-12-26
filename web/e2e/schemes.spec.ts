@@ -30,6 +30,12 @@ for (const scheme of schemes) {
         await page.goto("/units/lab-8%2F0");
         await expect(page.getByTestId("port-strip")).toBeVisible();
         await noHorizontalOverflow(page);
+        await page.goto("/units/lab-ap%2F1");
+        await expect(page.getByTestId("wlan-table")).toBeVisible();
+        await noHorizontalOverflow(page);
+        await page.goto("/plans/42");
+        await expect(page.getByTestId("plan-diff-row").first()).toBeVisible();
+        await noHorizontalOverflow(page);
       }
       await context.close();
     });

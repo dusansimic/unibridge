@@ -14,7 +14,7 @@ unibridge is not affiliated with, endorsed by or sponsored by Ubiquiti Inc., TP-
 "UniFi" and "Ubiquiti" are trademarks of Ubiquiti Inc. "TP-Link" is a trademark of TP-Link Corporation Limited.
 "MikroTik" and "RouterOS" are trademarks of SIA Mikrotikls.
 
-## Quick start (demo with simulated switches)
+## Quick start (demo with simulated devices)
 
 All tools come from [mise](https://mise.jdx.dev). No real switch and no real controller is needed.
 
@@ -31,7 +31,7 @@ The demo uses `config/dev.yaml`:
 mise exec -- dist/unibridge user create --config config/dev.yaml --username admin --admin
 ```
 
-Start the fake controller and two simulated switches:
+Start the fake controller, two simulated switches and a simulated access point:
 
 ```sh
 mise run dev:demo
@@ -39,14 +39,14 @@ mise run dev:demo
 
 Open the admin UI at the address that the task prints (`http://127.0.0.1:<port>`, the port depends on the
 worktree path, see `scripts/ports.sh`). Log in, then look at the unit list. The fake controller adopts the
-units and pushes a demo config. The first push is held: open the plan and approve it.
+units and pushes a demo config. The first push of each unit is held: open the plan and approve it.
 
 For UI development run `mise run web:dev` (Vite dev server with a proxy to the admin API).
 `mise tasks` lists all tasks. Common ones are `lint`, `test`, `build`, `build:all`, `e2e`.
 
 The Playwright tests need a browser: `mise exec -- pnpm --dir web exec playwright install chromium`. Then
 `mise run test:ui` runs them with a mock API, and `mise run test:ui:real` runs them against the built binary with
-simulated switches. CI runs both.
+simulated devices. CI runs both.
 
 ## Feature status
 

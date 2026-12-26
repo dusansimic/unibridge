@@ -14,7 +14,7 @@ import type { ModelOptionView } from "@/lib/types";
 const RULE_TEXT: Record<string, string> = {
   "first-push": "The first config after adoption, or after an edit of the ports or the device.",
   "wide-change": "A plan that changes more ports than the maximum.",
-  "mgmt-path": "A plan that touches the management VLAN path.",
+  "mgmt-path": "A plan that can cut the management path of the device.",
   "vlan-removal": "A plan that removes a VLAN that a port uses.",
 };
 

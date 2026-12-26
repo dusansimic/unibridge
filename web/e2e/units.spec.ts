@@ -18,7 +18,9 @@ test("units page lists units with port strips", async ({ page }) => {
   await expect(strips.nth(1).locator("[data-testid^=port-]")).toHaveCount(5);
   await expect(page.getByTestId("units-summary")).toBeVisible();
   await expect(page.getByTestId("stat-online")).toContainText("Units online");
-  await expect(page.getByTestId("stat-held")).toContainText("1");
+  await expect(page.getByTestId("stat-held")).toContainText("2");
+  // The access point has no ports: only the 8 and 5 ports of the switches count.
+  await expect(page.getByTestId("stat-ports")).toContainText("/ 13");
   await expect(page.getByTestId("stat-unhealthy")).toContainText("Unhealthy");
 });
 
@@ -40,6 +42,29 @@ test("a failing API shows an error and retry recovers", async ({ page }) => {
   api.failMethod("ListUnits", null);
   await alert.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByTestId("unit-grid")).toBeVisible();
+});
+
+test("an access point card shows radios, WLANs and clients, not ports", async ({ page }) => {
+  test.skip(REAL, "uses mock data");
+  await openSignedIn(page, "/units");
+  const summary = page.getByTestId("wireless-summary");
+  await expect(summary).toHaveCount(1);
+  const radios = summary.getByRole("listitem");
+  await expect(radios).toHaveCount(2);
+  await expect(radios.first()).toContainText("2.4 GHz");
+  await expect(radios.first()).toContainText("Channel 6");
+  await expect(radios.first()).toContainText("Up");
+  await expect(summary).toContainText("3 WLANs \u00b7 1 not managed \u00b7 4 clients");
+  await page.getByRole("link", { name: "lab-ap" }).click();
+  await expect(page).toHaveURL(/\/units\/lab-ap%2F1$/);
+});
+
+test("with only access points there are no ports to count", async ({ page }) => {
+  test.skip(REAL, "uses the mock API");
+  const api = await installMockApi(page, { loggedIn: true });
+  api.state.units = api.state.units.filter((u) => u["kind"] === "UNIT_KIND_ACCESS_POINT");
+  await page.goto("/units");
+  await expect(page.getByTestId("stat-ports")).toContainText("No switches");
 });
 
 test("clicking a unit opens its detail page", async ({ page }) => {

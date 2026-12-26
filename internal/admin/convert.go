@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/dusansimic/unibridge/internal/core"
 	adminv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 	"github.com/dusansimic/unibridge/internal/redact"
 	"github.com/dusansimic/unibridge/internal/store"
 )
@@ -55,18 +57,38 @@ func informToProto(i core.InformState) adminv1.InformState {
 }
 
 func unitToProto(u core.UnitStatus) *adminv1.Unit {
-	return &adminv1.Unit{
+	p := &adminv1.Unit{
 		Id: u.ID, Name: u.Name, Target: u.Target, Driver: u.Driver, Model: u.Model,
 		ModelDisplay: u.ModelDisplay, Mac: u.MAC, Serial: u.Serial,
 		Health: healthToProto(u.Health), InformState: informToProto(u.Inform), Adopted: u.Adopted,
 		LastInform: ts(u.LastInform), LastCollect: ts(u.LastCollect), LastError: u.LastError,
-		SwitchInfo: u.SwitchInfo, Snapshot: u.Snapshot,
-		PortMap: &adminv1.PortMap{
-			Uplink: u.PortMap.Uplink, Protected: append([]int32(nil), u.PortMap.Protected...),
-			ProfilePortCount: u.PortMap.ProfilePorts,
-		},
 		HeldPlanId: u.HeldPlanID, ControllerUrl: u.ControllerURL, FirstPushDone: u.FirstPushDone,
 	}
+	if u.Kind == core.KindWireless {
+		p.Kind = adminv1.UnitKind_UNIT_KIND_ACCESS_POINT
+		p.WirelessInfo, p.Wireless = u.WirelessInfo, withoutPassphrases(u.Wireless)
+		return p
+	}
+	p.Kind = adminv1.UnitKind_UNIT_KIND_SWITCH
+	p.SwitchInfo, p.Snapshot = u.SwitchInfo, u.Snapshot
+	p.PortMap = &adminv1.PortMap{
+		Uplink: u.PortMap.Uplink, Protected: append([]int32(nil), u.PortMap.Protected...),
+		ProfilePortCount: u.PortMap.ProfilePorts,
+	}
+	return p
+}
+
+// withoutPassphrases returns a copy of snap with no passphrase. A snapshot of the core must not have one, but a driver
+// with a bug must not make the admin API show it. The core shares snap, so it does not change.
+func withoutPassphrases(snap *modelv1.WirelessSnapshot) *modelv1.WirelessSnapshot {
+	if snap == nil {
+		return nil
+	}
+	out := proto.CloneOf(snap)
+	for _, w := range out.GetConfig().GetWlans() {
+		w.Passphrase = ""
+	}
+	return out
 }
 
 var planStatusToProto = map[store.PlanStatus]adminv1.PlanStatus{

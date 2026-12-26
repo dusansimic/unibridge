@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-2-Clause
-# Development config: two simulated switches. Values come from mise (scripts/ports.sh).
+# Development config: two simulated switches and a simulated access point. Values come from mise (scripts/ports.sh).
 controller:
   inform_url: http://127.0.0.1:${UB_CTRL_PORT}/inform
 
@@ -37,3 +37,14 @@ targets:
         mac: auto
         serial: auto
         ports: { uplink: 1, protected: [1] }
+
+  - name: lab-ap
+    driver: sim
+    options:
+      radios: "2g,5g"
+    poll: 5s
+    units:
+      - index: 1
+        model: UAL6
+        mac: auto
+        serial: auto

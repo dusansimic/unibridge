@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   ControllerService,
   SeedService,
+  UnitKind,
   UnitService,
   type ApplySeedRequest,
   type PlanSeedRequest,
@@ -24,12 +25,12 @@ beforeEach(() => {
 });
 
 /** The answers to PlanSeed wait until the test lets them go, in any order. */
-function setup() {
+function setup(kind = UnitKind.SWITCH) {
   const plans: { request: PlanSeedRequest; answer: () => void }[] = [];
   const applies: ApplySeedRequest[] = [];
   const transport = createRouterTransport(({ service }) => {
     service(UnitService, {
-      getUnit: () => ({ unit: { id: "lab/0", name: "lab", adopted: true } }),
+      getUnit: () => ({ unit: { id: "lab/0", name: "lab", kind, adopted: true } }),
     });
     service(ControllerService, {
       getController: () => ({ controller: { api: { url: "https://192.0.2.1" }, etag: "1" } }),
@@ -80,6 +81,13 @@ const planFor = (plans: ReturnType<typeof setup>["plans"], vlans: number[]) =>
   plans.findLast((p) => p.request.createVlans.join() === vlans.join())!;
 
 describe("SeedPage", () => {
+  it("offers no copy for an access point", async () => {
+    const { plans } = setup(UnitKind.ACCESS_POINT);
+    expect(await screen.findByText("Not possible for an access point")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Write to UniFi..." })).toBeNull();
+    expect(plans).toHaveLength(0);
+  });
+
   it("writes only the plan of the selection on the screen", async () => {
     const { plans, applies } = setup();
     await waitFor(() => expect(plans.length).toBeGreaterThan(0));

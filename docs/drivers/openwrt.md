@@ -200,7 +200,8 @@ can have 8 WLANs of unibridge. Some hardware can run fewer, see [Apply and rollb
 
 - **Do not edit the `ub_*` sections.** unibridge writes the full section: an option that you add goes away with the next
   apply, and the plan shows the WLAN as changed.
-- Your own WLANs are never changed. A running one is in the status of unibridge without an id and without clients.
+- Your own WLANs are never changed. One that is not disabled is in the status of unibridge without an
+  id and without clients, also when its radio is off.
 - A WLAN of your own with the **same SSID** as one of UniFi is a second access point with that name. Clients can
   connect to each of them. Disable or delete yours. The default WLAN `OpenWrt` of a new device has no key: disable or delete it.
 - `uci commit` writes the file `/etc/config/wireless` again **without its comments**. Keep your notes in another place.
@@ -224,7 +225,8 @@ start can stop the others, and the driver does not put a changed WLAN back.
 
 **Change `mgmt_wlan` after you rename such a WLAN in UniFi.** When an SSID of the list is not on an enabled WLAN of a
 radio that is on, the way is not known: the rules of "no option" are valid, and the agent logs a warning. A WLAN that
-gets an SSID of the list is held too, because clients can move to it.
+gets an SSID of the list is held too, because clients can move to it. The driver reads this from the config: a radio that
+is on but does not start still counts.
 
 In all three cases, a radio with an enabled `sta`, `mesh` or `adhoc` section (the uplink of a repeater or mesh node) has
 management traffic: its settings, each new or changed WLAN on it, and the country are held.
@@ -249,7 +251,9 @@ On other radios a new WLAN is not held: when it stops the other WLANs of its rad
    change of a WLAN is not rolled back: the old WLAN can be open when UniFi says otherwise.
 6. **A new WLAN that stops the other WLANs of its radio** (for example, the hardware cannot run so many) is removed, and
    the change gets an error.
-7. **A WLAN that runs without a key** although it needs one is disabled at once.
+7. **A WLAN that runs without a key** although it needs one is disabled at once. When that fails, the driver
+   tries again until the time of the apply (50 seconds) is over. The change gets an error that says whether the WLAN
+   stopped.
 
 The corrections in 5, 6 and 7 write the config again. This saves also the changes of another program that appear during
 the apply. So do not change the Wi-Fi config of the device while an apply runs.

@@ -277,7 +277,7 @@ func TestShippedConfigs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
-		if f == "../../config/dev.yaml" && (len(c.Targets) != 2 || c.Targets[1].Units[0].Model != "USMINI") {
+		if f == "../../config/dev.yaml" && (len(c.Targets) != 3 || c.Targets[1].Units[0].Model != "USMINI" || c.Targets[2].Units[0].Model != "UAL6") {
 			t.Errorf("dev.yaml unexpected: %+v", c.Targets)
 		}
 	}

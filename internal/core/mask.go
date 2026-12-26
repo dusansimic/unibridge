@@ -90,12 +90,16 @@ func (t *targetRT) mask(s string) string {
 	return s
 }
 
-// maskChanges returns copies of the changes without secrets: they are stored and shown.
+// maskChanges returns copies of the changes without secrets: they are stored and shown. A change of a passphrase has no
+// values: the mask knows only the keys of the pushes, and not an older one that is on the device.
 func (t *targetRT) maskChanges(changes []*modelv1.Change) []*modelv1.Change {
 	out := make([]*modelv1.Change, len(changes))
 	for i, c := range changes {
 		c = proto.CloneOf(c)
 		c.Field, c.OldValue, c.NewValue = t.mask(c.Field), t.mask(c.OldValue), t.mask(c.NewValue)
+		if c.Kind == modelv1.ChangeKind_CHANGE_KIND_WLAN_PASSPHRASE {
+			c.OldValue, c.NewValue = "", ""
+		}
 		for j, tag := range c.Tags {
 			c.Tags[j] = t.mask(tag)
 		}

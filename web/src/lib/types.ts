@@ -25,12 +25,32 @@ export type ChangeKind =
   | "LAG"
   | "SYSTEM_MGMT_VLAN"
   | "SYSTEM_OTHER"
-  | "PORT_NAME";
+  | "PORT_NAME"
+  | "WLAN_CREATE"
+  | "WLAN_DELETE"
+  | "WLAN_SSID"
+  | "WLAN_SECURITY"
+  | "WLAN_PASSPHRASE"
+  | "WLAN_VLAN"
+  | "WLAN_OPTION"
+  | "RADIO_ENABLE"
+  | "RADIO_CHANNEL"
+  | "RADIO_WIDTH"
+  | "RADIO_TX_POWER"
+  | "WIFI_COUNTRY"
+  /** A kind that this UI does not know, for example from a newer server. */
+  | "UNKNOWN";
 
 export interface ChangeView {
   kind: ChangeKind;
   /** Device port index; 0 for changes that do not belong to a port. */
   port: number;
+  /** Device radio number; 0 or absent for changes that do not belong to a radio. */
+  radio?: number;
+  /** WLAN id of a WLAN change. */
+  wlan?: string;
+  /** The number of the kind, for UNKNOWN. */
+  kindNumber?: number;
   vlan: number;
   field: string;
   oldValue: string;
@@ -92,6 +112,84 @@ export interface PortMembership {
   tagged: number[];
 }
 
+export type UnitKindView = "switch" | "wireless";
+
+export interface RadioView {
+  /** Device radio number; the first radio is 1. */
+  index: number;
+  /** Name on the device; "" when not known. */
+  name: string;
+  /** "2.4 GHz", "5 GHz", "6 GHz", or "" when not known. */
+  band: string;
+  /** null when the radio has no state yet. */
+  up: boolean | null;
+  /** State values; 0 means not known. */
+  channel: number;
+  widthMhz: number;
+  txPowerDbm: number;
+  noiseDbm: number;
+  utilization: number | null;
+  /** The config leaves the channel or the TX power to the device. */
+  channelAuto: boolean;
+  txPowerAuto: boolean;
+}
+
+export type WlanSecurityView = "open" | "wpa2" | "wpa2-wpa3" | "wpa3" | "unknown";
+
+export interface WlanRadioView {
+  radio: number;
+  band: string;
+  /** null when the device reports no state for the WLAN on this radio. */
+  up: boolean | null;
+  rxBytes: number;
+  txBytes: number;
+  clients: number;
+}
+
+/** One WLAN with equal settings on one or more radios. It never has a password. */
+export interface WlanView {
+  key: string;
+  /** Empty: unibridge did not make this WLAN, and its settings are not known. */
+  id: string;
+  ssid: string;
+  security: WlanSecurityView;
+  /** 0 means untagged, null not known. */
+  vlan: number | null;
+  hidden: boolean;
+  clientIsolation: boolean;
+  radios: WlanRadioView[];
+}
+
+export interface ClientView {
+  mac: string;
+  radio: number;
+  band: string;
+  wlanId: string;
+  /** null when it is not known which WLAN the client uses. */
+  ssid: string | null;
+  /** 0 means not known. */
+  signalDbm: number;
+  rxRateKbps: number;
+  txRateKbps: number;
+  rxBytes: number;
+  txBytes: number;
+  /** 0 means not known. */
+  connectedSeconds: number;
+}
+
+export interface WirelessView {
+  /** False until unibridge has read the device: then the lists are empty because nothing is known. */
+  known: boolean;
+  /** ISO 3166 alpha-2; "" when not known. */
+  country: string;
+  radios: RadioView[];
+  wlans: WlanView[];
+  /** Sorted by WLAN, then MAC. */
+  clients: ClientView[];
+  /** The device counts the traffic of WLANs and clients. */
+  counters: boolean;
+}
+
 export interface UnitView {
   id: string;
   name: string;
@@ -108,10 +206,13 @@ export interface UnitView {
   lastCollect: Date | null;
   lastError: string;
   heldPlanId: number;
+  kind: UnitKindView;
+  /** Only for a wireless unit. Such a unit has no ports and VLANs. */
+  wireless?: WirelessView;
   ports: PortView[];
   vlans: VlanView[];
   membership: PortMembership[];
-  capabilities: Record<string, boolean | number>;
+  capabilities: Record<string, boolean | number | string>;
   /** Per-port counters and membership. Absent in demo fixtures. */
   portStats?: PortStatsView[];
   controllerUrl?: string;

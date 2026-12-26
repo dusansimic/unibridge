@@ -15,8 +15,7 @@ The type of the model decides the kind of a unit: a switch model (`usw`) or an a
 - unibridge presents the 2.4 GHz and 5 GHz radios that both the model and the device have. It does not support 6 GHz.
 - A UniFi radio stands for the first radio of the device in the same band. unibridge does not manage the other radios of
   the device, and says so in the log.
-- An access point unit has no `ports` settings. The configuration pages of the web UI hide them for such a model. The unit
-  page does not show radios, WLANs and clients yet.
+- An access point unit has no `ports` settings. The configuration pages of the web UI hide them for such a model.
 - When you change the model of a unit between a switch and an access point, the controller sees a new device. unibridge
   resets the adoption. Remove the old device in the controller, then adopt the new one.
 - A switch model on a unit without the switch facet, or an access point model on a unit without the wireless facet, stays
@@ -42,6 +41,23 @@ targets:
         mac: auto
         serial: auto
 ```
+
+## What the web UI shows
+
+- **Units**: a card of an access point shows each radio (band, channel, up or down), the number of WLANs and the number
+  of clients. The "Ports up" number counts switches only.
+- **Unit page**: in place of the front panel, the radios with channel, width, TX power, noise and utilization. "auto"
+  says that the device chooses the value, a dash says that the value is not known. The tabs are:
+  - **WLANs**: name, security, radios, clients, VLAN, hidden, client isolation and traffic. A WLAN that unibridge did not
+    make shows as "Not managed by unibridge", without settings. A WLAN with other settings on one radio has its own row.
+  - **Clients**: MAC, WLAN, band, signal, rates, traffic and connected time.
+  - **Capabilities** and **Raw**.
+- **Plans**: the changes by radio, with a mark on each WLAN that becomes open. A held plan has the mark also on
+  a change of an open WLAN, and on a radio with an open WLAN that goes on. A password change shows as "Password changed":
+  no password is in the web UI or in the admin API.
+
+To try it without a device, run `mise run dev:demo`: the target `lab-ap` of `config/dev.yaml` is a simulated access
+point, and the fake controller pushes WLANs to it. A development database from before needs `mise run db:reset` first.
 
 ## What works
 

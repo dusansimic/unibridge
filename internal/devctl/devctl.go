@@ -5,8 +5,8 @@
 //
 // It handles POST /inform for many devices. Each device is adopted after two informs on
 // the default key (reply: setparam with a fresh authkey and AES-GCM). After adoption it
-// pushes the scenario system_cfg once and re-sends it until the device reports the
-// pushed cfgversion, as a real controller does. GET /devctl/state shows the devices.
+// pushes the scenario system_cfg once (an access point can have its own) and re-sends it
+// until the device reports the pushed cfgversion, as a real controller does. GET /devctl/state shows the devices.
 package devctl
 
 import (
@@ -83,6 +83,7 @@ type Server struct {
 	mu      sync.Mutex
 	devices map[string]*device
 	cfg     string // scenario system_cfg after comment stripping; "" = no push
+	apCfg   string // the same for an access point; "" = cfg
 }
 
 // New creates a fake controller.
@@ -99,7 +100,7 @@ func New(o Options) (*Server, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	cfg := o.SystemCfg
+	cfg, apCfg := o.SystemCfg, ""
 	if cfg == "" {
 		name := o.Scenario
 		if name == "" {
@@ -110,8 +111,11 @@ func New(o Options) (*Server, error) {
 			return nil, fmt.Errorf("devctl: unknown scenario %q (built-in: %s)", name, strings.Join(Scenarios(), ", "))
 		}
 		cfg = string(b)
+		if ap, err := fs.ReadFile(devctldata.FS, name+".ap"); err == nil {
+			apCfg = string(ap)
+		}
 	}
-	return &Server{o: o, log: o.Logger, devices: map[string]*device{}, cfg: stripComments(cfg)}, nil
+	return &Server{o: o, log: o.Logger, devices: map[string]*device{}, cfg: stripComments(cfg), apCfg: stripComments(apCfg)}, nil
 }
 
 // Scenarios lists the built-in scenario names.
@@ -365,7 +369,12 @@ func (s *Server) answer(d *device, usedKey string, payload []byte, r *http.Reque
 		if pt, ok := f["port_table"].([]any); ok {
 			ports = len(pt)
 		}
-		d.push = filterPorts(s.cfg, ports)
+		// Only an access point reports radios.
+		if radios, ok := f["radio_table"].([]any); ok && len(radios) > 0 && s.apCfg != "" {
+			d.push = s.apCfg
+		} else {
+			d.push = filterPorts(s.cfg, ports)
+		}
 		d.pushVersion = randHex(8)
 		d.PushedVersion = d.pushVersion
 	}

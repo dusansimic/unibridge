@@ -25,9 +25,10 @@ export function PlanDetailPage() {
   const validId = Number.isInteger(planId) && planId > 0;
   const q = usePlan(validId ? planId : 0);
   const plan = q.data;
+  // For the names of radios and WLANs, the marks of open networks and the card of the seed.
+  const unit = useUnit(plan?.unitId ?? "").data;
+  const wireless = unit?.wireless;
   const [confirming, setConfirming] = useState(false);
-  // Only for the card of the seed.
-  const unit = useUnit(plan?.status === "held" ? plan.unitId : "").data;
   useDocumentTitle(validId ? `Plan #${planId}` : "Plan");
 
   const notFound =
@@ -92,7 +93,12 @@ export function PlanDetailPage() {
       />
       {/* An open dialog stays: the reload after an approval must not remove it before its message. */}
       {(plan.status === "held" || confirming) && (
-        <ApprovePlanDialog plan={plan} open={confirming} onOpenChange={setConfirming} />
+        <ApprovePlanDialog
+          plan={plan}
+          wireless={wireless}
+          open={confirming}
+          onOpenChange={setConfirming}
+        />
       )}
       <div className="space-y-4">
         {plan.gateReasons.length > 0 && (
@@ -160,7 +166,12 @@ export function PlanDetailPage() {
             <CardTitle className="text-sm">Changes ({plan.changes.length})</CardTitle>
           </CardHeader>
           <CardContent className="px-4">
-            <PlanDiff changes={plan.changes} results={plan.results} />
+            <PlanDiff
+              changes={plan.changes}
+              results={plan.results}
+              wireless={wireless}
+              held={plan.status === "held"}
+            />
           </CardContent>
         </Card>
         <p className="text-xs text-muted-foreground">

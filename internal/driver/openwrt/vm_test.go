@@ -466,6 +466,29 @@ uci commit wireless; ubus call network reload`)
 		if !runs() {
 			t.Error("the foreign WLAN does not run")
 		}
+		// netifd does not report it when the radio is off, but it starts again with the radio.
+		// netifd takes two radios as one text, and disabled='yes' does not disable a WLAN.
+		m.run(`uci set wireless.two=wifi-iface; uci set wireless.two.device='radio0 radio1'; uci set wireless.two.network=lan
+uci set wireless.two.mode=ap; uci set wireless.two.ssid=two; uci set wireless.two.encryption=none; uci set wireless.two.disabled=yes
+uci set wireless.radio0.disabled=1; uci commit wireless; ubus call network reload`)
+		eventually(t, "the foreign WLAN of a radio that is off", 30*time.Second, func() bool {
+			snap := s.snapshot(t)
+			off := func(ssid string) bool {
+				return slices.ContainsFunc(snap.GetWlans(), func(w *modelv1.WlanState) bool {
+					return w.GetSsid() == ssid && w.GetId() == "" && w.GetRadio() == 1 && !w.GetUp()
+				})
+			}
+			return !snap.GetRadios()[0].GetUp() && off("mine") && off("two")
+		})
+		m.run("uci set wireless.radio0.disabled=0; uci commit wireless; ubus call network reload")
+		eventually(t, "the foreign WLAN", 30*time.Second, runs)
+		eventually(t, "the WLAN on two radios", 30*time.Second, func() bool {
+			return slices.ContainsFunc(s.snapshot(t).GetWlans(), func(w *modelv1.WlanState) bool {
+				return w.GetSsid() == "two" && w.GetRadio() == 1 && w.GetUp()
+			})
+		})
+		m.run("uci delete wireless.two; uci commit wireless; ubus call network reload")
+		s.allUp(t, "w2")
 	})
 
 	// The driver does not manage radio1 here, but the country is written to all radios. JP does not allow channel 165.
