@@ -425,7 +425,7 @@ func TestMirrorPortGetsNoVLANs(t *testing.T) {
 		if m := p.Switch.GetMirror(); m.GetDestination() != 3 || !slices.Equal(m.GetSources(), []int32{4}) || len(p.Rejected) != 0 {
 			t.Fatalf("mirror %v, rejected %v", m, p.Rejected)
 		}
-		if pc := portOf(t, p.Switch, 3); pc.GetNoVlan() != noVLAN || !membershipUnset(pc) || !pc.GetEnabled() {
+		if pc := portOf(t, p.Switch, 3); pc.GetNoVlan() != noVLAN || !membershipUnset(pc) || pc.GetEnabled() != noVLAN {
 			t.Fatalf("port_no_vlan=%v: %+v", noVLAN, pc)
 		}
 		if pc := portOf(t, p.Switch, 4); !pc.GetTagAll() {

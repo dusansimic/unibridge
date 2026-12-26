@@ -323,6 +323,19 @@ func TestDeletedVLANLeavesUnmanagedPort(t *testing.T) {
 	}
 }
 
+// A port in no VLAN has no PVID, also when the PVID was a VLAN that the port was not in.
+func TestDeletedVLANLeavesNoPVID(t *testing.T) {
+	s := newSim(t, nil)
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 20}}, Ports: []*modelv1.PortConfig{{Index: 3, Tagged: []int32{20}}}})
+	if pc := s.Config().Ports[2]; pc.GetPvid() != 1 {
+		t.Fatalf("the test needs the old PVID 1: %v", pc)
+	}
+	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}}, Ports: []*modelv1.PortConfig{{Index: 3}}})
+	if pc := s.Config().Ports[2]; !pc.NoVlan || pc.Pvid != nil {
+		t.Fatalf("port 3 must be in no VLAN and have no PVID: %v", pc)
+	}
+}
+
 func TestVLANOfAProtectedPortIsNotDeleted(t *testing.T) {
 	s := newSim(t, nil)
 	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 20}, {Id: 30}}, Ports: []*modelv1.PortConfig{

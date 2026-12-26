@@ -180,6 +180,8 @@ The desired config of a port has one of these forms. A port must never carry a V
   port that is not managed.
 - UniFi sends the same push for a disabled port and for a port that blocks all VLANs. Such a port has `enabled: false`, and
   also `no_vlan` with the capability.
+- `enabled` that is not set means that the port stays as it is: never enable it. Core sends this for a port that keeps VLANs
+  that UniFi blocks. Core also reads `enabled` and the VLANs of each port in `CollectPorts` to report such a port.
 - The destination port of a mirror session also has `no_vlan` with the capability. The port must still send the copies of
   frames. If the device cannot do that for a port in no VLAN, do not set the capability.
 - Report the VLANs of each port in `CollectPorts`. The safety gate reads them when a plan disables a port or makes it a

@@ -123,6 +123,7 @@ no error for it. Change that port by hand if it must lose the VLAN.
 
 A port of a refused LAG or mirror session keeps its VLANs too, also a removed one. Then the removal gets an error, and each
 later push gets it again and waits for approval (`vlan-removal`). Remove the LAG or the mirror session in UniFi to end this.
+A push does not enable such a port when it is disabled.
 
 An apply writes only to a port that a change in the plan names, and a restore after a reboot only to a port in the state file. The driver writes
 the new VLAN before it removes the old one, disables ports first and enables ports last. After the writes it reads the bridge again: a

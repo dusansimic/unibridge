@@ -156,6 +156,13 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 	}
 	out := &planned{ps: &planSet{caps: u.caps()}, rejected: slices.Clone(parsed.Rejected), unhandled: parsed.Unhandled}
 	if parsed.Switch != nil {
+		if class.NeedsCurrentPorts(parsed.Switch, uc) {
+			snap, err := u.readPorts(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("read the ports: %w", u.t.maskErr(err))
+			}
+			out.rejected = append(out.rejected, class.KeepClosed(parsed.Switch, snap, uc)...)
+		}
 		pctx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
 		p, err := u.sw.PlanPorts(pctx, u.index, parsed.Switch)
 		cancel()
@@ -214,16 +221,11 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 	return out, nil
 }
 
-// currentPorts reads the ports from the device. The last snapshot can be older than the last apply. After an error it
-// returns nil, and the gate holds the plan.
-func (u *unitRT) currentPorts(ctx context.Context) []*modelv1.PortConfig {
+// readPorts reads the ports from the device. The last snapshot can be older than the last apply.
+func (u *unitRT) readPorts(ctx context.Context) (*modelv1.SwitchSnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, u.e.tun.collectTimeout)
 	defer cancel()
-	snap, err := u.sw.CollectPorts(ctx, u.index)
-	if err != nil {
-		u.log.Warn("reading the ports for the safety gate failed", "error", u.t.maskErr(err))
-	}
-	return snap.GetConfig().GetPorts()
+	return u.sw.CollectPorts(ctx, u.index)
 }
 
 // planSystem asks the driver for a plan of the settings in desired. It leaves out the ones that the driver refuses and
@@ -408,7 +410,11 @@ func (u *unitRT) checkGate(ctx context.Context, ps *planSet) (hold bool, reasons
 	u.mu.RUnlock()
 	in := gate.Input{Switch: ps.sw, Wireless: ps.wl, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN}
 	if gate.ClosesPort(ps.sw) {
-		in.Ports = u.currentPorts(ctx)
+		if snap, err := u.readPorts(ctx); err != nil { // the ports stay unknown: the gate holds the plan
+			u.log.Warn("reading the ports for the safety gate failed", "error", u.t.maskErr(err))
+		} else {
+			in.Ports = snap.GetConfig().GetPorts()
+		}
 	}
 	dec := gate.Evaluate(u.gateCfg, in)
 	reasons = make([]string, 0, len(dec.Reasons))
