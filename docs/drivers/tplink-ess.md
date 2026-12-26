@@ -154,17 +154,24 @@ The switch takes a LAG only when its ports fit together. If not, it refuses the 
   refuses all port settings of the push.
 
 The VLANs of the ports are meant for the LAG: with "Allow All", each port has all networks of UniFi. So the driver makes
-the LAG first, reads it back, and changes the VLANs only when the LAG is in effect. When it is not, the ports of the LAG
-keep their VLANs, a port that is disabled stays disabled, and each of these changes gets an error with the reason. The
-rest of the push is applied.
+the LAG first, reads it back, and changes the VLANs only when the LAG is in effect. When it is not:
+
+- The ports of the LAG keep their VLANs, a port that is disabled stays disabled, and each of these changes gets an error
+  with the reason. The rest of the push is applied.
+- Each later push tries again. When a change of these ports needs approval, for example a change in VLAN 1 (`mgmt-path`),
+  each later push waits for it too, until the LAG is correct.
+- When only the ports of the LAG would be in VLAN 1, one other port stays in VLAN 1, with an error: this VLAN must always
+  have a port.
+- The ports can also keep a VLAN that the push deletes. When the table (32 VLANs) is then too small for the new VLANs, the
+  driver changes nothing else, and each change gets an error.
 
 A disabled port that must be enabled in a LAG:
 
 - When all ports of the LAG are disabled, the driver makes the LAG, sets the VLANs and then enables the ports.
 - When another port is enabled, the driver must enable the port before it makes the LAG. It does this only when UniFi
   allows each VLAN that the port has now. If the port has another VLAN, for example of a deleted network, the LAG is
-  refused. Enable the port as a normal port first, then add it to the LAG. When the switch refuses the LAG after that, the
-  driver disables the port again.
+  refused. Enable the port as a normal port first, then add it to the LAG. When the switch refuses the LAG after that, or
+  when the driver cannot set the VLANs of the port, the driver disables the port again.
 
 For a short time, the ports of a new LAG have their old VLANs, which can be different. In the list of refusals that escp-go
 measured, there is none for 802.1Q VLANs. Not measured on a real TL-SG108E (issue #13):

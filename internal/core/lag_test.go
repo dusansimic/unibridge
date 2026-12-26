@@ -166,7 +166,7 @@ func (d noLAGVLANs) SwitchInfo(ctx context.Context, unit int32) (*modelv1.Switch
 }
 
 // An old driver server can give the VLANs to the ports of a LAG that it refuses. So the ports keep their VLANs, with an error.
-func TestAllowAllLAGWithOldRemoteDriver(t *testing.T) {
+func TestLAGWithOldRemoteDriver(t *testing.T) {
 	h := newHarness(t)
 	dev, err := sim.New(driver.TargetConfig{
 		Name: "lab", ProtectedPorts: []int32{1}, Options: map[string]string{"ports": "8", "seed": "1", "link_flap": "0"},
@@ -179,6 +179,10 @@ func TestAllowAllLAGWithOldRemoteDriver(t *testing.T) {
 	h.waitConnected()
 	h.pushAndApprove("v1", demoCfg(t))
 	h.wantUnchanged("v2", lagPort(lagPort(demoCfg(t), 3, 1), 4, 1)+vlan30, "switch.port.3.vlan", dev.Config)
+	limited := strings.Join([]string{
+		"switch.vlan.1.port.3.mode=exclude", "switch.vlan.2.port.3.mode=untagged", "switch.vlan.1.port.4.mode=exclude", "switch.vlan.2.port.4.mode=untagged",
+	}, "\n") + "\n"
+	h.wantUnchanged("v3", withoutLines(withoutLines(lagPort(lagPort(demoCfg(t), 3, 1), 4, 1), 3), 4)+limited, "switch.port.4.vlan", dev.Config)
 	if len(dev.Config().GetLags()) != 1 {
 		t.Fatal("the LAG must be made")
 	}

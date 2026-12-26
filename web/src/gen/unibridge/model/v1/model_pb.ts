@@ -191,8 +191,8 @@ export type Capabilities = Message<"unibridge.model.v1.Capabilities"> & {
 
   /**
    * The driver changes the VLANs of the ports of a LAG only after the LAG is in effect. When the LAG is refused, the ports keep
-   * their VLANs and are not enabled. When it is false, core does not manage the VLANs of a LAG with "Allow All", and reports
-   * a commit error for each port of it.
+   * their VLANs and are not enabled. When it is false, core does not manage the VLANs of the ports of a LAG, and
+   * reports a commit error for each of them.
    *
    * @generated from field: bool lag_vlans = 17;
    */

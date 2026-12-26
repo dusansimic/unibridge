@@ -16,7 +16,7 @@ import (
 // disabled, and it has a commit error that says so.
 func TestPushNeverOpensAPortWithBlockedVLANs(t *testing.T) {
 	const refused = "refused"
-	const oldDriver = "old driver" // it cannot set the VLANs of a LAG with "Allow All"
+	const oldDriver = "old driver" // it cannot set the VLANs of a LAG
 	modes := []struct {
 		name, kind string // of the setting: "", "aggregate", "mirror", oldDriver or refused
 		lines      []string
@@ -123,7 +123,7 @@ func TestPushNeverOpensAPortWithBlockedVLANs(t *testing.T) {
 						if !reported || len(errs) != 1 {
 							t.Errorf("%s: the port stays closed, errors %v", name, errs)
 						}
-						if !extra && mode.kind != refused && vl.name != "only refused" && (mode.kind != oldDriver || vl.modes != nil) {
+						if !extra && mode.kind != refused && vl.name != "only refused" && mode.kind != oldDriver {
 							t.Errorf("%s: a normal enable must work: %v", name, p.Rejected)
 						}
 					}

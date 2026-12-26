@@ -212,9 +212,8 @@ func (t *Target) makeLAGs(ctx context.Context, steps []step) (map[model.LAGID]st
 			}
 			if p, _ := st.port(e.enables); p.Enabled {
 				closed = true
-				off := model.PortConfig{ID: p.ID, Speed: p.ConfiguredSpeed, FlowControl: p.ConfiguredFlowControl}
-				if err := t.c.SetPort(ctx, off); err != nil {
-					failed[g] += fmt.Sprintf(" (port %d is enabled, and it was not possible to disable it again: %v)", p.ID, err)
+				if err := t.closePort(ctx, st, p.ID); err != nil {
+					failed[g] += fmt.Sprintf(" (%v)", err)
 				}
 			}
 		}
@@ -225,4 +224,18 @@ func (t *Target) makeLAGs(ctx context.Context, steps []step) (map[model.LAGID]st
 		}
 	}
 	return failed, st, nil
+}
+
+// closePort disables a port again that was enabled for its LAG. st is from after that write. It works also in an interrupted
+// apply.
+func (t *Target) closePort(ctx context.Context, st *state, p model.PortID) error {
+	cp, ok := st.port(p)
+	if !ok || !cp.Enabled {
+		return nil
+	}
+	off := model.PortConfig{ID: p, Speed: cp.ConfiguredSpeed, FlowControl: cp.ConfiguredFlowControl}
+	if err := t.c.SetPort(context.WithoutCancel(ctx), off); err != nil {
+		return fmt.Errorf("port %d is enabled, and it was not possible to disable it again: %w", p, err)
+	}
+	return nil
 }

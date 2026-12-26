@@ -390,6 +390,11 @@ func TestAcceptedLAG(t *testing.T) {
 		},
 		{"no VLANs in the push", func(c *modelv1.Capabilities) { c.PortTaggedOnly = true }, lag, unset, unset, nil},
 		{"driver without lag_vlans", func(c *modelv1.Capabilities) { c.LagVlans = false }, slices.Concat(vlans, lag), unset, unset, []string{"switch.port.3.vlan", "switch.port.4.vlan"}},
+		{
+			"driver without lag_vlans, lines", func(c *modelv1.Capabilities) { c.LagVlans = false },
+			slices.Concat(vlans, lag, []string{"switch.vlan.1.port.3.mode=exclude", "switch.vlan.2.port.3.mode=untagged"}), unset, unset,
+			[]string{"switch.port.3.vlan", "switch.port.4.vlan"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			uc := ctx8()

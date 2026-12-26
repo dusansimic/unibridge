@@ -411,6 +411,10 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 		default:
 			s.col.reject(key("vlan"), "blocking all VLANs on a port is not supported by this device; the port keeps its VLANs")
 		}
+	case mode == modeLAG && !caps.GetLagVlans() && (explicit || len(lines) == 0 && f["status"] != "disabled"):
+		// The driver would change the VLANs of the port also when the device refuses the aggregate.
+		s.col.reject(key("vlan"), "the driver cannot set the VLANs of an aggregate; the port keeps its VLANs, update the driver server")
+		keepVLANs(pc)
 	case explicit:
 		pc.Untagged, pc.Tagged = untagged, tagged
 		pc.Pvid = s.choosePVID(untagged, pvid)
@@ -424,10 +428,6 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 		if pc.NoVlan = caps.GetPortNoVlan(); !pc.NoVlan {
 			keepClosed(pc)
 		}
-	case mode == modeLAG && !caps.GetLagVlans():
-		// The driver would give the port all VLANs also when the device refuses the aggregate.
-		s.col.reject(key("vlan"), "the driver cannot set the VLANs of an aggregate that allows all VLANs; the port keeps its VLANs, update the driver server")
-		keepVLANs(pc)
 	case mode == modeLAG && len(table.ids) == 0:
 		keepVLANs(pc) // "Allow All" of a push without a VLAN says nothing about the VLANs that the port has now
 	default:

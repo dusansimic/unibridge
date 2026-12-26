@@ -87,9 +87,13 @@ func createDesc(v model.VLANID) string { return fmt.Sprintf("create VLAN %d", v)
 func membershipKeys(ports model.PortSet) []key {
 	var out []key
 	for _, p := range ports.Ports() {
-		out = append(out, key{modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, int32(p)})
+		out = append(out, membershipKey(p))
 	}
 	return out
+}
+
+func membershipKey(p model.PortID) key {
+	return key{modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, int32(p)}
 }
 
 func pvidKey(p model.PortID) key { return key{modelv1.ChangeKind_CHANGE_KIND_PORT_PVID, int32(p)} }

@@ -13,6 +13,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/davidlukac/escp-go/model"
+
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
 
@@ -107,6 +109,15 @@ func TestFailedWriteOfALAG(t *testing.T) {
 							if was, is := tc.from.GetPorts()[p-1], cfg.GetPorts()[p-1]; !was.GetEnabled() && is.GetEnabled() && f != refusedOn {
 								t.Errorf("%s: port %d is open without its LAG", where, p)
 							}
+						}
+					}
+					for i, was := range tc.from.GetPorts() {
+						is, want := cfg.GetPorts()[i], tc.to.GetPorts()[i]
+						if was.GetEnabled() || !is.GetEnabled() || f == refusedOn { // refusedOn: the port cannot be disabled again
+							continue
+						}
+						if is.GetPvid() != want.GetPvid() || !slices.Equal(is.GetUntagged(), want.GetUntagged()) || !slices.Equal(is.GetTagged(), want.GetTagged()) {
+							t.Errorf("%s: port %d was disabled, and it is open without its VLANs: %v", where, i+1, is)
 						}
 					}
 					left := r.openChanges(tc.to)
@@ -289,6 +300,85 @@ func TestMirrorIsRemovedBeforeALAG(t *testing.T) {
 	to := withLAGs(config(vlanList(1, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4)
 	if plan, res := r.apply(r.table(), to, none, 0); len(failedChanges(plan, res)) != 0 {
 		t.Fatalf("errors: %v", failedChanges(plan, res))
+	}
+}
+
+// The ports of a refused LAG keep a VLAN that other ports need too: the rest of the push must work all the same.
+func TestRestOfThePushWithoutTheLAG(t *testing.T) {
+	refusedLAG := func(cfg *modelv1.SwitchConfig) *modelv1.SwitchConfig {
+		cfg = withLAGs(cfg, nil, 3, 4)
+		cfg.Ports[3].SpeedMbps = i32(100) // the switch refuses the LAG
+		return cfg
+	}
+	others := func(cfg *modelv1.SwitchConfig, vlan int32) *modelv1.SwitchConfig {
+		for _, p := range []int32{2, 5, 6, 7, 8} {
+			cfg.Ports[p-1] = access(p, vlan)
+		}
+		return cfg
+	}
+	t.Run("only the LAG would be in VLAN 1", func(t *testing.T) {
+		t.Parallel()
+		r := newOrderRig(t, nil, "2s")
+		r.reset(withLAGs(others(config(vlanList(1, 20), access(1, 1), access(3, 20), access(4, 20)), 20), nil))
+		to := refusedLAG(others(config(vlanList(1, 20, 30), access(1, 20), access(3, 1, 20), access(4, 1, 20)), 30))
+		plan, res := r.apply(r.table(), to, none, 0)
+		cfg, failed := r.config(), failedChanges(plan, res)
+		if p := cfg.GetPorts(); p[0].GetPvid() != 1 || p[1].GetPvid() != 30 || p[2].GetPvid() != 20 || len(cfg.GetLags()) != 0 {
+			t.Fatalf("config %v, errors %v", cfg, failed)
+		}
+		for _, key := range []string{"CHANGE_KIND_PORT_MEMBERSHIP port=1 vlan=0", "CHANGE_KIND_PORT_PVID port=1 vlan=0", "CHANGE_KIND_LAG port=3 vlan=0"} {
+			if !strings.Contains(failed[key], "auto-negotiation") {
+				t.Errorf("%s: error %q does not have the reason", key, failed[key])
+			}
+		}
+		if failed["CHANGE_KIND_PORT_MEMBERSHIP port=6 vlan=0"] != "" {
+			t.Errorf("errors: %v", failed)
+		}
+	})
+	t.Run("the LAG has the PVID of a deleted VLAN", func(t *testing.T) {
+		t.Parallel()
+		r := newOrderRig(t, nil, "2s")
+		r.reset(withLAGs(config(vlanList(1, 20), access(3, 20, 1), access(4, 20, 1)), nil))
+		to := refusedLAG(config(vlanList(1, 30), access(3, 1, 30), access(4, 1, 30)))
+		plan, res := r.apply(r.table(), to, none, 0)
+		cfg, failed := r.config(), failedChanges(plan, res)
+		if pc := cfg.GetPorts()[2]; pc.GetPvid() != 20 || !slices.Equal(pc.GetUntagged(), []int32{20}) || failed["CHANGE_KIND_VLAN_DELETE port=0 vlan=20"] == "" {
+			t.Errorf("port 3 %v, errors %v", pc, failed)
+		}
+	})
+}
+
+// The table is full, because the ports of the refused LAG keep a VLAN that the push deletes. The error must have the reason.
+func TestFullTableWithoutTheLAG(t *testing.T) {
+	r := newOrderRig(t, nil, "2s")
+	r.max = 3
+	r.reset(withLAGs(config(vlanList(1, 20, 40), access(3, 40), access(4, 40), access(5, 20)), nil))
+	r.seed(r.table())
+	to := withLAGs(config(vlanList(1, 20, 30), access(3, 1), access(4, 1), access(5, 20), access(6, 30)), nil, 3, 4)
+	to.Ports[3].SpeedMbps = i32(100)
+	plan, res := r.apply(r.table(), to, none, 0)
+	failed := failedChanges(plan, res)
+	if e := failed["CHANGE_KIND_PORT_MEMBERSHIP port=6 vlan=0"]; !strings.Contains(e, "at most 3 VLANs") || !strings.Contains(e, "auto-negotiation") {
+		t.Errorf("errors: %v", failed)
+	}
+}
+
+// The LAG disappears while the driver writes the VLANs. The result must have an error for it.
+func TestLAGGoesAwayInTheApply(t *testing.T) {
+	r := newOrderRig(t, nil, "2s")
+	r.reset(withLAGs(config(vlanList(1, 20), access(3, 20), access(4, 1)), nil))
+	to := withLAGs(config(vlanList(1, 20), access(3, 20), access(4, 20)), nil, 3, 4)
+	gone := false
+	r.onWrite = func(op model.Operation) {
+		if op.Name == model.MethodSetPVIDs && !gone {
+			gone = true
+			r.sw.EnableRows(tlvLAG, append([]byte{1}, model.PortSet(0).Mask()...), append([]byte{2}, model.PortSet(0).Mask()...))
+			r.to.Lags = nil // the rules for the ports of the LAG are not true any more
+		}
+	}
+	plan, res := r.apply(r.table(), proto.CloneOf(to), none, 0)
+	if e := failedChanges(plan, res)["CHANGE_KIND_LAG port=3 vlan=0"]; !gone || e == "" {
+		t.Errorf("gone %v, errors %v, writes %q", gone, failedChanges(plan, res), r.log)
 	}
 }
 

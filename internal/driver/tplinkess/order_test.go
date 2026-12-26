@@ -72,6 +72,8 @@ type orderRig struct {
 	log    []string
 	cancel context.CancelFunc
 
+	onWrite func(model.Operation) // called before each write, or nil
+
 	mu       sync.Mutex
 	armed    fault // for the relay: act on the second request from now and its retries (the first one checks the session)
 	requests int
@@ -225,6 +227,9 @@ func (r *orderRig) beforeWrite(ctx context.Context, sw model.Reader, op model.Op
 	r.lags = lags
 	r.mu.Unlock()
 	r.writes++
+	if r.onWrite != nil {
+		r.onWrite(op)
+	}
 	name := fmt.Sprintf("%s vlan=%d ports=%s", op.Name, op.Replaces.Dot1QVLAN, op.Ports)
 	r.log = append(r.log, name)
 	if op.Name == model.MethodSetDot1QVLAN && q.CheckRoom(op.Replaces.Dot1QVLAN) != nil {

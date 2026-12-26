@@ -209,9 +209,9 @@ the refusal only at the write. So `Apply` must do this:
    of the plan go on. The same is true when `Plan` finds that the LAG cannot work.
 
 `diff.Switch` puts the change of a LAG before the changes of the ports, and `diff.LAGID` gives its id. Set the capability
-`lag_vlans` when the driver does this. Without it, core does not send the VLANs of an "Allow All" LAG: its ports keep their
-VLANs, and each one gets a commit error. So a driver server that is older than `lag_vlans` never gives a VLAN to the ports of
-such a LAG.
+`lag_vlans` when the driver does this. Without it, core does not send the VLANs of a LAG: its ports keep their VLANs, and
+each one gets a commit error. So a driver server that is older than `lag_vlans` never gives a VLAN to a port of a LAG that
+it refuses. Update it together with unibridge.
 
 ### Protected ports
 

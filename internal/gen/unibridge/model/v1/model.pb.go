@@ -484,8 +484,8 @@ type Capabilities struct {
 	// reports a commit error for the port, except when the push disables it.
 	PortTaggedOnly bool `protobuf:"varint,16,opt,name=port_tagged_only,json=portTaggedOnly,proto3" json:"port_tagged_only,omitempty"`
 	// The driver changes the VLANs of the ports of a LAG only after the LAG is in effect. When the LAG is refused, the ports keep
-	// their VLANs and are not enabled. When it is false, core does not manage the VLANs of a LAG with "Allow All", and reports
-	// a commit error for each port of it.
+	// their VLANs and are not enabled. When it is false, core does not manage the VLANs of the ports of a LAG, and
+	// reports a commit error for each of them.
 	LagVlans      bool `protobuf:"varint,17,opt,name=lag_vlans,json=lagVlans,proto3" json:"lag_vlans,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

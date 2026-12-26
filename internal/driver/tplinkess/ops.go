@@ -5,6 +5,7 @@ package tplinkess
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/davidlukac/escp-go"
@@ -115,6 +116,11 @@ func portSetOf(ports []int32, all model.PortSet, what string) (model.PortSet, er
 // that moment, so writeVLANs finds them. failed has the LAGs that could not be made, with the reason: their ports stay as
 // they are.
 func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortSet, failed map[model.LAGID]string) (*built, error) {
+	return buildStepsHolding(st, des, sc, prot, failed, nil)
+}
+
+// buildStepsHolding is buildSteps with ports that stay as they are, with the reason.
+func buildStepsHolding(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortSet, failed map[model.LAGID]string, hold map[model.PortID]string) (*built, error) {
 	out := &built{refused: map[key]string{}, keeps: map[key]bool{}}
 	all := st.allPorts()
 	refuse := func(k key, why string) { out.refused[k] = why }
@@ -141,6 +147,13 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 		refuse(lagKey(g), why.reason)
 		out.keeps[lagKey(g)] = !why.protected
 	}
+	noLAG := "" // why a port of a LAG keeps its VLANs
+	for _, p := range st.allPorts().Ports() {
+		if why, ok := lags.keep[p]; ok && noLAG == "" {
+			noLAG = fmt.Sprintf("port %d keeps its VLANs: %s", p, why)
+		}
+	}
+	maps.Copy(lags.keep, hold)
 	// keep refuses a change that a port must not get before its LAG is in effect.
 	keep := func(k key, p model.PortID) bool {
 		why, ok := lags.keep[p]
@@ -263,6 +276,11 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 	for vid, r := range next {
 		if r.members().IsEmpty() {
 			if vid == defaultVLAN {
+				if leaving := cur[vid]; hold == nil && noLAG != "" && leaving != nil && !leaving.members().IsEmpty() {
+					// The refused LAG would be in VLAN 1. One port stays there, so that the other changes are possible.
+					p := leaving.members().Ports()[0]
+					return buildStepsHolding(st, des, sc, prot, failed, map[model.PortID]string{p: "VLAN 1 must have a member port, and " + noLAG})
+				}
 				return nil, fmt.Errorf("VLAN 1 would have no member ports; it cannot be deleted, so at least one port must stay in it")
 			}
 			if cur[vid] != nil {
@@ -290,7 +308,11 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 			}
 		}
 		if total > maxV {
-			return nil, fmt.Errorf("the 802.1Q table holds at most %d VLANs and the plan needs %d", maxV, total)
+			err := fmt.Errorf("the 802.1Q table holds at most %d VLANs and the plan needs %d", maxV, total)
+			if noLAG != "" {
+				err = fmt.Errorf("%w (%s)", err, noLAG)
+			}
+			return nil, err
 		}
 	}
 	finalExists := func(vid model.VLANID) bool {

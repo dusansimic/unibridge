@@ -154,7 +154,7 @@ var (
 			`aggregate port without a valid aggregate id`,
 			`an aggregate needs at least two ports`,
 			`an aggregate with a protected port is not applied`,
-			`the driver cannot set the VLANs of an aggregate that allows all VLANs; the port keeps its VLANs, update the driver server`,
+			`the driver cannot set the VLANs of an aggregate; the port keeps its VLANs, update the driver server`,
 			`a mirror session with a protected port is not applied`,
 			`blocking all VLANs on a port is not supported by this device; the port keeps its VLANs( \(a disabled port stays disabled\), disable it instead)?`,
 			`removing VLAN 1 from a port is not supported by this device; the port keeps it( \(a disabled port stays disabled\), disable the port instead)?`,

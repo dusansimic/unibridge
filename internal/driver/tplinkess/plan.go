@@ -197,12 +197,24 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 		return failAll(err)
 	}
 	var noLAG map[model.LAGID]string
+	var opened []model.PortID // ports that had to be enabled before their LAG, so before their VLANs
 	if len(b.lags) > 0 {
+		for _, s := range b.lags {
+			if s.enables != 0 {
+				opened = append(opened, s.enables)
+			}
+		}
 		if noLAG, st, err = t.makeLAGs(ctx, b.lags); err != nil {
 			return failAll(fmt.Errorf("read switch after the LAG writes: %w", err))
 		}
 		if b, err = buildSteps(st, desired, sc, t.protected, noLAG); err != nil {
-			return failAll(fmt.Errorf("after the LAG writes: %w", err))
+			err = fmt.Errorf("after the LAG writes: %w", err)
+			for _, p := range opened {
+				if cerr := t.closePort(ctx, st, p); cerr != nil {
+					err = fmt.Errorf("%w; %w", err, cerr)
+				}
+			}
+			return failAll(err)
 		}
 	}
 	vres := t.writeVLANs(ctx, b.vlans, st.dot1q)
@@ -212,12 +224,26 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 			failures[k] = err
 		}
 	}
+	// notSet tells that a port still has VLANs that it must lose, or not all its new ones.
+	notSet := func(p model.PortID) bool {
+		m, v := membershipKey(p), pvidKey(p)
+		return waiting[m] || waiting[v] || vres.stop != nil && (sc[m] || sc[v])
+	}
+	stillOpen := map[key]error{}
+	for _, p := range opened {
+		if !notSet(p) {
+			continue
+		}
+		if err := t.closePort(ctx, st, p); err != nil {
+			stillOpen[membershipKey(p)], stillOpen[pvidKey(p)] = err, err
+			continue
+		}
+		fail(key{modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE, int32(p)}, fmt.Errorf("port %d is disabled again, because its VLANs are not set", p))
+	}
 	for _, s := range b.steps {
-		m := key{modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, int32(s.enables)}
 		if cerr := ctx.Err(); cerr != nil {
 			fail(s.key, fmt.Errorf("%s: skipped: %w", s.desc, cerr))
-		} else if p := pvidKey(s.enables); s.enables != 0 && (waiting[m] || waiting[p] || vres.stop != nil && (sc[m] || sc[p])) {
-			// The port still has VLANs that it must lose, or not all its new ones.
+		} else if s.enables != 0 && notSet(s.enables) {
 			fail(s.key, fmt.Errorf("%s: skipped: the port stays disabled, because its VLANs are not set", s.desc))
 		} else if err := s.run(ctx, t.c); err != nil {
 			fail(s.key, fmt.Errorf("%s: %w", s.desc, err))
@@ -243,6 +269,9 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 		table := tableOf(st2.dot1q)
 		for k := range b.vlans.pending(table) {
 			failures[k] = errors.New(b.vlans.explain(k, table, vres))
+			if err := stillOpen[k]; err != nil {
+				failures[k] = fmt.Errorf("%w (%w)", failures[k], err)
+			}
 		}
 	}
 	if verifyErr != nil {
