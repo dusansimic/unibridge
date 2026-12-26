@@ -3,6 +3,7 @@
 package mikrotik
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -315,14 +316,28 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot map[int32]b
 	for _, n := range sc.numbers(portEnable) {
 		k := key{portEnable, n}
 		dp, pc := st.ports[n-1], desired[n]
+		// A port whose VLANs are not right yet must not come up: it could be in a VLAN that UniFi blocks.
+		var needs []key
+		vlansRefused := ""
+		if pc.GetEnabled() {
+			for _, vk := range []key{{portPVID, n}, {portVLANs, n}} {
+				if sc[vk] {
+					needs = append(needs, vk)
+					vlansRefused = cmp.Or(vlansRefused, out.refused[vk].why)
+				}
+			}
+		}
 		switch {
 		case prot[n]:
 			refuse(true, protMsg(n), k)
 		case pc == nil || pc.Enabled == nil:
 			refuse(false, fmt.Sprintf("the plan has no desired state for port %d", n), k)
-		case (dp.Disabled != "true") != pc.GetEnabled():
+		case (dp.Disabled != "true") == pc.GetEnabled():
+		case vlansRefused != "":
+			refuse(false, fmt.Sprintf("port %d is not enabled: %s", n, vlansRefused), k)
+		default:
 			out.steps = append(out.steps, step{
-				phase: phaseEnable, keys: []key{k}, desc: fmt.Sprintf("enable or disable port %d", n),
+				phase: phaseEnable, keys: []key{k}, needs: needs, desc: fmt.Sprintf("enable or disable port %d", n),
 				req: request{method: "PATCH", menu: menuEthernet, id: dp.ID, body: map[string]string{"disabled": strconv.FormatBool(!pc.GetEnabled())}},
 			})
 		}

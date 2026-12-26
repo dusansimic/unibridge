@@ -768,6 +768,23 @@ func refused(err error) bool {
 	return ok
 }
 
+// A port with refused VLAN changes is not enabled.
+func TestNoEnableWithRefusedVLANs(t *testing.T) {
+	d := layout(t)
+	d.Patch(menuEthernet, "name", "ether2", map[string]string{"disabled": "true"})
+	tg := open(t, config(d))
+	pc := port(2, 20, ids(10), nil) // the PVID is not an untagged VLAN
+	pc.Enabled = proto.Bool(true)
+	p := plan(t, tg, desired(ids(1, 10, 20), pc))
+	failed := errorsOf(p, apply(t, tg, p))
+	if got := failed["PORT_ENABLE port 2"]; !strings.Contains(got, "port 2 is not enabled: PVID 20") {
+		t.Fatalf("failed changes %v", failed)
+	}
+	if up, _ := d.Port("ether2"); !up.Disabled {
+		t.Fatal("port 2 is enabled")
+	}
+}
+
 // One request must not change several ports whose PVID is the VLAN of the entry: RouterOS then drops frames of some of
 // them. testSeveralPorts shows it with frames on the VM.
 func TestOneRequestForEachPVIDPort(t *testing.T) {

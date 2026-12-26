@@ -61,6 +61,7 @@ var scenarios = []struct {
 	{"collect", scenarioCollect},
 	{"apply", scenarioApply},
 	{"no VLAN", scenarioNoVLAN},
+	{"enable after a failed VLAN change", scenarioEnableAfterFailure},
 	{"layout made by hand", scenarioHandMade},
 	{"protected port and bridge", scenarioProtected},
 	{"VLAN of the device", scenarioOwnVLAN},
@@ -1047,6 +1048,57 @@ func scenarioNoVLAN(t *testing.T, e *env) {
 	wantPort(t, cfg, 2, 20, []int32{20}, nil)
 	wantPort(t, cfg, 3, 1, []int32{1}, []int32{10})
 	wantNone("ether5")
+}
+
+// scenarioEnableAfterFailure enables ports whose VLAN change fails. They must stay disabled, or they would come up in
+// their old VLANs. A disable does not depend on the VLANs.
+func scenarioEnableAfterFailure(t *testing.T, e *env) {
+	e.reset(t)
+	s := e.session(t)
+	s.applyOK(t, desired(vlanIDs(1, 10, 99), disabled(2), disabled(3)))
+	isDisabled := func(name, want string) {
+		t.Helper()
+		if v := e.api.find(t, "interface/ethernet", "name", name)["disabled"]; v != want {
+			t.Errorf("%s disabled=%s, want %s", name, v, want)
+		}
+	}
+
+	// push applies want with a fault in the first write, which is the one to a bridge port. It returns the errors.
+	push := func(want *modelv1.SwitchConfig) map[string]string {
+		t.Helper()
+		plan := s.plan(t, want)
+		s.proxy.arm(1, faultFail)
+		res := s.apply(t, plan)
+		_, failed := s.proxy.log()
+		s.proxy.arm(0, faultNone)
+		if !strings.Contains(failed, "/interface/bridge/port/") {
+			t.Fatalf("the fault hit %q", failed)
+		}
+		out := map[string]string{}
+		for i, r := range res.GetResults() {
+			if c := plan.GetChanges()[i]; !r.GetOk() {
+				out[fmt.Sprintf("%s %d", c.GetField(), c.GetPort())] = r.GetError()
+			}
+		}
+		return out
+	}
+
+	want := desired(vlanIDs(1, 10, 99), noVLAN(2), trunk(3, 1))
+	errs := push(want)
+	if len(errs) != 2 || errs["membership 2"] == "" || !strings.Contains(errs["enabled 2"], "skipped, an earlier step failed") {
+		t.Errorf("errors %v", errs)
+	}
+	isDisabled("ether3", "true")
+	isDisabled("ether4", "false") // the other port does not wait
+	s.applyOK(t, want)
+	isDisabled("ether3", "false")
+
+	off := noVLAN(4)
+	off.Enabled = proto.Bool(false)
+	if errs := push(desired(vlanIDs(1, 10, 99), off)); len(errs) != 1 || errs["membership 4"] == "" {
+		t.Errorf("errors %v", errs)
+	}
+	isDisabled("ether5", "true")
 }
 
 // scenarioHandMade starts with a layout as the MikroTik manual shows it (untagged ports listed in the entries) and

@@ -245,8 +245,9 @@ The list of ports is in the start log (see step 7) and in the port names that un
 ### Port in no VLAN
 
 UniFi can block all VLANs of a port. It sends the same for a disabled port. The driver then takes the port out of each
-VLAN entry, lets it admit only tagged frames, and turns on ingress filtering. RouterOS drops all frames of such a
-port, in both directions. The VM tests check this with untagged, priority-tagged and tagged frames.
+VLAN entry, lets it admit only tagged frames, and turns on ingress filtering. RouterOS then forwards no frame from or to
+this port. The VM tests check this with untagged, priority-tagged and tagged frames. RouterOS can still send its own
+frames from an enabled port, for example spanning tree (`protocol-mode=rstp`) and neighbor discovery (LLDP, CDP).
 
 - RouterOS always has a PVID for a port. The driver does not change it here, and does not report it: no frame gets it.
 - When you enable the port again in UniFi, UniFi sends its VLANs, and the driver sets them again.
@@ -284,6 +285,8 @@ A failed step does not stop the steps that do not depend on it. The changes of a
 - When a write of step 1 or 2 fails for a port, the driver does not change this bridge port. It keeps its old PVID.
 - When a step of a port fails, the driver does not do step 4 for this port, so it keeps its old VLANs. It also does not
   remove a VLAN entry that the port must leave first.
+- When a VLAN or PVID change of a port fails, the driver does not enable this port. It could come up in a VLAN that UniFi
+  blocks. A disable is always done.
 - One case can cut off a device: a port that goes from untagged to tagged in a VLAN sends this VLAN with a tag from
   step 1 or 2 on. When a later step of this port fails, a device that does not know tags has no connection. Push the
   configuration again, or set the port by hand.
@@ -370,6 +373,9 @@ approval. To avoid that, connect unibridge to the management subnet of the devic
   as a [VLAN of the device](#vlans-of-the-device-itself) and keep its entry when UniFi removes the VLAN. This is not
   tested, because CHR has no switch chip.
 - A collect takes 6 requests. A poll of 10 s or more is a good value.
+- The driver does not change a port whose VLANs UniFi does not manage (for example a refused LAG). When such a port has
+  `ingress-filtering=no`, which somebody set by hand, tagged frames from it get into every VLAN, also into a new one.
+  Set `ingress-filtering=yes` on each bridge port.
 - An apply reads the VLAN table once more for each write to it.
 - No speed setting, no mirror, no LAG, no port names, no PoE, no FDB.
 - The changes are in the running configuration and in the flash at once. RouterOS has no separate save.
