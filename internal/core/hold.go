@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"errors"
 
 	"github.com/dusansimic/unibridge/internal/store"
 )
@@ -23,19 +24,16 @@ func (u *unitRT) waitingPlan(ctx context.Context, ver, sha string) (store.Plan, 
 }
 
 // supersedePlans marks these held plans as superseded. Unlike supersedeHeld it keeps the other held plans.
-func (u *unitRT) supersedePlans(ctx context.Context, old []store.Plan, why string) {
-	had := u.held != nil
-	u.held = nil
-	u.setHeldID(0)
-	n := int64(0)
+func (u *unitRT) supersedePlans(ctx context.Context, old []store.Plan, why string) error {
+	var errs []error
 	for _, p := range old {
 		if err := u.e.st.SetPlanStatus(ctx, p.ID, store.PlanSuperseded, "", nil); err != nil {
 			u.log.Warn("supersede held plan failed", "plan_id", p.ID, "error", err)
-			continue
+			errs = append(errs, err)
 		}
-		n++
 	}
-	if n > 0 || had {
+	if n := len(old) - len(errs); n > 0 {
 		u.emit(EventPlanSuperseded, "held plan superseded: "+why, map[string]any{"count": n})
 	}
+	return errors.Join(errs...)
 }

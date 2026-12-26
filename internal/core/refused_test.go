@@ -365,6 +365,31 @@ func TestRecoveredDeviceEndsTheRetryDelay(t *testing.T) {
 	}, core.WithRetryDelay(time.Hour), core.WithMaxRetryDelay(time.Hour))
 }
 
+// After a restart the driver refuses with another reason. The changes are the same, so the plan stays, with the new reason.
+func TestKeptPlanShowsTheNewRefusals(t *testing.T) {
+	withPlanDevice(t, func(t *testing.T, h *harness, d *planDevice) {
+		refuse := func(reason string) {
+			d.set(nil, func(c *modelv1.SystemConfig) error {
+				if c.GetTimezone() != "" {
+					return &driver.RefusedError{Setting: "timezone", Reason: reason}
+				}
+				return nil
+			})
+		}
+		refuse("old reason")
+		h.ctl.push("v1", systemCfg(t, "1"))
+		id := h.held("v1").ID
+		refuse("new reason")
+		h = h.restart()
+		waitFor(t, "the new reason", func() bool {
+			return slices.Equal(refusedKeys(h.held("v1")), []string{"system.timezone: new reason"})
+		})
+		if p := h.held("v1"); p.ID != id {
+			t.Fatalf("plan %d replaced plan %d", p.ID, id)
+		}
+	})
+}
+
 // planStore is a store that cannot read the held plans.
 type planStore struct {
 	store.Store

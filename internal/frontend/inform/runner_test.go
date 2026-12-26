@@ -137,7 +137,7 @@ func TestAdoptionEndToEnd(t *testing.T) {
 			filled.Add(1)
 			m["unibridge_test"] = "yes"
 		},
-		OnChange: func(st inform.SessionState) error { saved.Store(st); return nil },
+		OnChange: func(st SavedState) error { saved.Store(st.SessionState); return nil },
 	}))
 	waitFor(t, "connected", func() bool { return r.State() == StateConnected })
 
@@ -345,7 +345,7 @@ func TestMissedForgetReturnsToDefault(t *testing.T) {
 			var saved atomic.Value
 			r := adoptedRunner(t, c, rec, Options{
 				ForgetAfter: tc.set,
-				OnChange:    func(st inform.SessionState) error { saved.Store(st); return nil },
+				OnChange:    func(st SavedState) error { saved.Store(st.SessionState); return nil },
 			})
 			c.Fallback(informtest.NotFound) // wait for adoption
 			c.Forget(missedForget)
@@ -389,7 +389,7 @@ func TestMissedForgetAfterRestart(t *testing.T) {
 	c.Fallback(informtest.NotFound)
 	c.Forget(missedForget)
 	rec := &recorder{}
-	r := startRunner(t, rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Resume: &st}))
+	r := startRunner(t, rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Resume: &SavedState{SessionState: st}}))
 	waitFor(t, "forgotten", func() bool { return rec.has(EventForgotten) })
 	waitFor(t, "pending inform", func() bool {
 		l, _ := c.LastInform()
@@ -467,7 +467,7 @@ func TestHTTP400WithHostnameURLIsNotAForget(t *testing.T) {
 	rec := &recorder{}
 	r := NewRunner(rec.opts(Options{
 		Descriptor: testIdentity(t).Descriptor, InformURL: "http://unifi.example:8080/inform",
-		Resume:     &inform.SessionState{Key: testKey, CfgVersion: "c0", Adopted: true, UseAESGCM: true},
+		Resume:     &SavedState{SessionState: inform.SessionState{Key: testKey, CfgVersion: "c0", Adopted: true, UseAESGCM: true}},
 		HTTPClient: &http.Client{Transport: tr},
 	}))
 	tr.steps = repeat(step{status: http.StatusBadRequest}, 3*DefaultForgetAfter)
@@ -490,7 +490,7 @@ func TestHTTP400AfterRedirectIsNotAForget(t *testing.T) {
 	rec := &recorder{}
 	r := NewRunner(rec.opts(Options{
 		Descriptor: testIdentity(t).Descriptor, InformURL: srv.URL + "/inform",
-		Resume: &inform.SessionState{Key: testKey, CfgVersion: "c0", Adopted: true, UseAESGCM: true},
+		Resume: &SavedState{SessionState: inform.SessionState{Key: testKey, CfgVersion: "c0", Adopted: true, UseAESGCM: true}},
 	}))
 	informTimes(t, r, 2*DefaultForgetAfter)
 	if hits.Load() != 2*DefaultForgetAfter {
@@ -568,7 +568,7 @@ func TestResumeKeepsAdoption(t *testing.T) {
 	if c.Key() != testKey {
 		t.Fatalf("controller key %q", c.Key())
 	}
-	r := startRunner(t, Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Resume: &st})
+	r := startRunner(t, Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Resume: &SavedState{SessionState: st}})
 	waitFor(t, "connected without re-adoption", func() bool { return r.State() == StateConnected })
 	l, _ := c.LastInform()
 	if l.Key != testKey || !l.GCM || l.Fields["cfgversion"] != "c0" {

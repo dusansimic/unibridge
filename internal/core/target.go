@@ -95,6 +95,9 @@ func (t *targetRT) beginStop() {
 				t.cancel()
 			}
 			t.wg.Wait()
+			for _, u := range t.units {
+				u.saveUnsaved()
+			}
 			t.close()
 		}()
 	})

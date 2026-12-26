@@ -27,6 +27,9 @@ var ErrDriverStuck = errors.New("the driver does not stop, so the target does no
 // errRestarting is returned by ApprovePlan for a unit that stops because of an edit.
 var errRestarting = fmt.Errorf("core: the unit restarts with a new config, try again: %w", store.ErrConflict)
 
+// ErrUnsaved is returned by ReplaceTarget when the store does not take the result of the last apply.
+var ErrUnsaved = errors.New("the result of the last apply is not saved yet, so the config was not changed. Try again later")
+
 // ReplaceTarget changes one target while the engine runs. With next == nil it removes the target name. When there is no
 // target with that name, it adds next at the end; else next takes the place of the old one. The other targets are not
 // touched. next must have its defaults (config.Target.ApplyDefaults). The engine keeps it: do not change it after the
@@ -34,7 +37,8 @@ var errRestarting = fmt.Errorf("core: the unit restarts with a new config, try a
 //
 // The order is: check next, stop the old target (a running apply finishes first), call commit, start the new target.
 // commit writes the new config to its store; it can be nil. When commit fails, the old config starts again and its
-// error is returned. When the old target does not stop, commit does not run. commit must not call ReplaceTarget or Close. One call runs at a time, and Close waits for it.
+// error is returned. When the old target does not stop, or when the result of its last apply cannot be saved, commit
+// does not run. commit must not call ReplaceTarget or Close. One call runs at a time, and Close waits for it.
 func (e *Engine) ReplaceTarget(name string, next *config.Target, commit func() error) error {
 	e.replaceMu.Lock()
 	defer e.replaceMu.Unlock()
@@ -69,11 +73,15 @@ func (e *Engine) ReplaceTarget(name string, next *config.Target, commit func() e
 			return fmt.Errorf("core: target %q: %w", name, ErrDriverStuck)
 		}
 		closeRecorders(old)
+		if old.hasUnsaved() {
+			e.reinstall(old)
+			return fmt.Errorf("core: target %q: %w", name, ErrUnsaved)
+		}
 	}
 	if commit != nil {
 		if err := commit(); err != nil {
 			if old != nil {
-				e.install(name, e.newTarget(old.cfg, e.storedUnit))
+				e.reinstall(old)
 			}
 			return err
 		}
@@ -105,7 +113,24 @@ func (e *Engine) restartWhenEnded(old *targetRT) {
 	}
 	old.log.Info("the driver ended, the target starts again")
 	closeRecorders(old)
-	e.install(old.cfg.Name, e.newTarget(old.cfg, e.storedUnit))
+	e.reinstall(old)
+}
+
+// reinstall starts the config of a target that has ended again, with the results that are not saved yet.
+func (e *Engine) reinstall(old *targetRT) {
+	t := e.newTarget(old.cfg, e.storedUnit)
+	for i, u := range old.units { // the same config gives the same units
+		t.units[i].unsaved, t.units[i].adoption = u.unsaved, u.adoption
+		if u.unsaved != nil {
+			t.units[i].wakeUp()
+		}
+	}
+	e.install(old.cfg.Name, t)
+}
+
+// hasUnsaved reports whether the store does not have the result of the last apply of a unit. The target must have ended.
+func (t *targetRT) hasUnsaved() bool {
+	return slices.ContainsFunc(t.units, func(u *unitRT) bool { return u.unsaved != nil })
 }
 
 // Publish logs a stored event and sends it to the subscribers. It is for an event that does not come from a unit
