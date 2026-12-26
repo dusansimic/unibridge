@@ -396,6 +396,7 @@ func (r *Runner) record(resp *http.Response, body, reply []byte) {
 		return
 	}
 	t := record.RoundTrip{Sent: r.sess.LastPayload(), BodyBytes: len(body), Reply: reply}
+	_, _, t.CfgWaiting = r.Pending()
 	if resp != nil {
 		t.Status, t.Redirected = resp.StatusCode, resp.Request.Response != nil
 	}

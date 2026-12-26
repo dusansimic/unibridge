@@ -40,6 +40,7 @@ type RoundTrip struct {
 	Sent       []byte // the inform payload, JSON
 	Status     int    // HTTP status of the answer; 0 when there was no complete answer
 	Redirected bool   // the answer came after an HTTP redirect
+	CfgWaiting bool   // a config push was not applied yet when the answer came
 	BodyBytes  int    // length of the answer as it was received
 	Reply      []byte // the decrypted reply, JSON; nil when there is none
 }
@@ -52,6 +53,9 @@ type File struct {
 	Redirected bool `json:"redirected,omitempty"`
 	// Restart is true for the first inform after a restart of unibridge. It ends a row of HTTP 400 answers too.
 	Restart bool `json:"restart,omitempty"`
+	// CfgWaiting is true when a config push was not applied yet at the time of the answer, for example because its plan was
+	// held. The cfgversion in Sent does not always show that: a reply with only mgmt_cfg can set the same version.
+	CfgWaiting bool `json:"cfg_waiting,omitempty"`
 	// BodyBytes is the length of an answer that has no Reply. The answer itself is not saved.
 	BodyBytes int            `json:"body_bytes,omitempty"`
 	Sent      map[string]any `json:"sent"`
@@ -272,7 +276,7 @@ func (r *Recorder) prepare() error {
 
 // encode redacts a round trip and returns the kind for the file name and the content.
 func encode(red *redact.Fixture, t RoundTrip, restart bool) (kind string, data []byte, err error) {
-	f := File{Status: t.Status, Redirected: t.Redirected, Restart: restart}
+	f := File{Status: t.Status, Redirected: t.Redirected, Restart: restart, CfgWaiting: t.CfgWaiting}
 	sent, err := object(t.Sent)
 	if err != nil {
 		return "", nil, errors.New("the sent payload is not a JSON object")

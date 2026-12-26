@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +44,13 @@ func TestRecordMode(t *testing.T) {
 	h.waitConnected()
 	h.ctl.push("v1", demoCfg(t))
 	waitFor(t, "held plan", func() bool { return h.unit().HeldPlanID != 0 })
+	n := h.ctl.Count()
+	waitFor(t, "more informs", func() bool { return h.ctl.Count() > n+2 })
+	if err := h.e.ApprovePlan(t.Context(), h.unit().HeldPlanID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	n = h.ctl.Count()
+	waitFor(t, "more informs", func() bool { return h.ctl.Count() > n+2 })
 	h.shutdown()
 
 	if !strings.Contains(log.String(), "level=WARN msg=\""+recordWarning) {
@@ -51,6 +59,26 @@ func TestRecordMode(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(h.cfg.Debug.RecordDir, "lab-1", "*-setparam.json"))
 	if err != nil || len(files) < 2 {
 		t.Fatalf("recorded pushes: %v %v", files, err)
+	}
+	// The replay must know how long the push was not applied.
+	all, err := filepath.Glob(filepath.Join(h.cfg.Debug.RecordDir, "lab-1", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := ""
+	for _, f := range all {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mark := "-"
+		if bytes.Contains(b, []byte(`"cfg_waiting": true`)) {
+			mark = "w"
+		}
+		waits += mark
+	}
+	if !regexp.MustCompile(`^-+w+-+$`).MatchString(waits) {
+		t.Errorf("cfg_waiting in the files: %s", waits)
 	}
 	mac := h.unit().MAC
 	for _, f := range files {

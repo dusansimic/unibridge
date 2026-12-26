@@ -73,14 +73,16 @@ Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
 
 With `debug.record_dir`, unibridge writes one file for each inform and its answer to `<record_dir>/<target>-<index>/`,
 for example `0007-setparam.json`: the sent payload, the HTTP status and the decrypted reply. An inform without an answer
-has the status 0, and the first file after a restart of unibridge has `restart`. The mode is off by default, and
+has the status 0, and the first file after a restart of unibridge has `restart`. A file has `cfg_waiting` when a config
+push was not applied yet at the time of the answer, for example because its plan was held. The mode is off by default, and
 unibridge logs a warning at start when it is on.
 
 - `redact.Fixture` masks the data before the write. It has lists of the known fields and of the form that their values can
   have. Everything else is masked: the values of unknown fields, and values of another form. Plain words such as `enabled`
-  stay under a known field. MAC and IP addresses, host names, port names, UUIDs, unknown field names and unknown parts of
-  a `system_cfg` key become pseudonyms that stay the same in one record directory. The file `.salt` in that directory
-  makes them. Keep it private.
+  stay under a known field. MAC and IP addresses, host names, port names, UUIDs, time zones, unknown field names and
+  unknown parts of a `system_cfg` key become pseudonyms that stay the same in one record directory. The file `.salt` in
+  that directory makes them. Keep it private. Only the time zone UTC stays readable, because another one, or an NTP pool
+  such as `europe.pool.ntp.org`, shows the region of the console.
 - A separate goroutine writes the files, so the inform loop never waits. A round trip that cannot be written is lost,
   and its number is missing. A loss just before a restart is not visible in the numbers. The files have mode 0600. The
   recording stops after 9999 files for a unit.
@@ -88,8 +90,9 @@ unibridge logs a warning at start when it is on.
 `TestReplay` in `internal/core` plays each `testdata/network-*/` set through the inform session, the reconciler and the
 `sim` driver, without timers and without a network. It compares the state of the unit (`cfgversion`, adoption, commit
 errors) with each recorded inform, and the plans before and after the approval, gate reasons, commit errors and events
-with `golden.json`. It fails when a number is missing, or when a file has a value that the redaction would mask. To
-record a set, see [upgrade-unifi.md](upgrade-unifi.md).
+with `golden.json`. It approves a held plan before the first inform that has its version and no `cfg_waiting`. It fails
+when a number is missing, when a file has a value that the redaction would mask, or when a value that the session needs
+is masked. To record a set, see [upgrade-unifi.md](upgrade-unifi.md).
 
 ## Forget
 
