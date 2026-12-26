@@ -344,7 +344,7 @@ func (r *orderRig) checkLAGs(ctx context.Context, sw model.Reader, q model.Dot1Q
 	from, now := byPort(r.from), byPort(q)
 	for _, l := range r.to.GetLags() {
 		if slices.ContainsFunc(lags, func(have model.LAG) bool {
-			return have.ID == model.LAGID(l.GetId()) && have.Ports == setOf(l.GetPorts())
+			return have.Ports == setOf(l.GetPorts()) // the ID in the config is the one of UniFi
 		}) {
 			continue
 		}

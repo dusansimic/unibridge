@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/davidlukac/escp-go"
 	"github.com/davidlukac/escp-go/model"
@@ -22,6 +23,80 @@ import (
 // port that must open is enabled before the LAG only when another port of the LAG is enabled, and only when
 // the config allows each VLAN that the port has now.
 
+// The switch has two LAG groups with fixed ports: group 1 has ports 1-4, group 2 has ports 5-8. UniFi numbers its LAGs on its
+// own (see "LAG" in docs/drivers/tplink-ess.md), so the number of a LAG in the config says nothing about its group.
+
+// assignLAGs returns the LAGs of the config with the group numbers of the switch. A LAG that the switch cannot have gets a
+// number above model.LAGGroupCount: planLAGs refuses it. The plan has the result, so that Apply uses the same groups.
+//
+// When two LAGs fit one group, the group goes to the one that has more ports of the LAG that the switch has now. So a LAG
+// that is in effect stays, and a second plan for the same config gives the same groups. When the ports of a LAG of the
+// switch are all in a refused LAG, it stays too, as each port of a refused LAG stays as it is. Without it, two links to the
+// same device would be a loop.
+func (s *state) assignLAGs(des []*modelv1.Lag) []*modelv1.Lag {
+	des = slices.SortedFunc(slices.Values(des), func(a, b *modelv1.Lag) int { return int(a.GetId()) - int(b.GetId()) })
+	ports := make([]model.PortSet, len(des))
+	owner := map[model.LAGID]int{} // index in des
+	for i, l := range des {
+		ports[i], _ = portSetOf(l.GetPorts(), s.allPorts(), "") // planLAGs reports a port that does not exist
+		if g := groupFor(ports[i]); g != 0 {
+			have := s.lag(g)
+			if o, taken := owner[g]; !taken || ports[i].Intersect(have).Len() > ports[o].Intersect(have).Len() {
+				owner[g] = i
+			}
+		}
+	}
+	var out []*modelv1.Lag
+	var refused model.LAGID
+	stays := map[model.LAGID]bool{}
+	for i, l := range des {
+		g := groupFor(ports[i])
+		if o, ok := owner[g]; !ok || o != i {
+			refused++
+			g = model.LAGGroupCount + refused
+			for _, have := range s.lags {
+				if _, taken := owner[have.ID]; !taken && !have.Ports.IsEmpty() && have.Ports.Minus(ports[i]).IsEmpty() {
+					stays[have.ID] = true
+				}
+			}
+		}
+		out = append(out, &modelv1.Lag{Id: int32(g), Ports: l.GetPorts()})
+	}
+	for _, l := range s.config().GetLags() {
+		if stays[model.LAGID(l.GetId())] {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// groupFor returns the group that can have the LAG, or 0.
+func groupFor(ports model.PortSet) model.LAGID {
+	for g := model.LAGID(1); g <= model.LAGGroupCount; g++ {
+		if !ports.IsEmpty() && (model.LAG{ID: g, Ports: ports}).Validate() == nil {
+			return g
+		}
+	}
+	return 0
+}
+
+// notPossible tells why assignLAGs found no group for a LAG. want has the LAGs that have one.
+func notPossible(ports model.PortSet, want map[model.LAGID]model.PortSet) string {
+	if g := groupFor(ports); g != 0 {
+		first, last := g.Range()
+		return fmt.Sprintf("the switch can have only one LAG in the ports %d-%d, and that is %s", first, last, lagName(want[g]))
+	}
+	var ranges []string
+	for g := model.LAGID(1); g <= model.LAGGroupCount; g++ {
+		first, last := g.Range()
+		ranges = append(ranges, fmt.Sprintf("%d-%d", first, last))
+	}
+	return fmt.Sprintf("the switch makes a LAG only of %d to %d ports that are all in the ports %s", model.LAGMinPorts, model.LAGPortsPerGroup, strings.Join(ranges, " or all in the ports "))
+}
+
+// lagName names a LAG by its ports. The user does not see the number of a LAG in UniFi, and the one of the switch is another.
+func lagName(ports model.PortSet) string { return "the LAG of the ports " + ports.String() }
+
 // lagPlan is what planLAGs finds.
 type lagPlan struct {
 	members  model.PortSet // the ports of the LAGs that the plan makes
@@ -37,38 +112,58 @@ type lagRefusal struct {
 	protected bool // the LAG touches a protected port
 }
 
-// planLAGs compares the LAGs of the switch with the ones in the config. It does not write. failed has the LAGs that could
-// not be made, with the reason.
+// planLAGs compares the LAGs of the switch with the ones in the config, which have the numbers of assignLAGs. It does not
+// write. failed has the LAGs that could not be made, with the reason.
 func planLAGs(st *state, desPorts map[model.PortID]*modelv1.PortConfig, des []*modelv1.Lag, sc scope, prot model.PortSet, failed map[model.LAGID]string) (*lagPlan, error) {
 	out := &lagPlan{refused: map[model.LAGID]lagRefusal{}, keep: map[model.PortID]string{}}
 	want := map[model.LAGID]model.PortSet{}
 	for _, l := range des {
-		if l.GetId() < 1 || l.GetId() > model.LAGGroupCount {
-			return nil, fmt.Errorf("LAG %d does not exist (valid: 1-%d)", l.GetId(), model.LAGGroupCount)
-		}
-		ps, err := portSetOf(l.GetPorts(), st.allPorts(), fmt.Sprintf("LAG %d", l.GetId()))
+		ps, err := portSetOf(l.GetPorts(), st.allPorts(), "LAG")
 		if err != nil {
 			return nil, err
 		}
 		want[model.LAGID(l.GetId())] = ps
+	}
+	refuse := func(g model.LAGID, no lagRefusal) {
+		out.refused[g] = no
+		for _, p := range want[g].Ports() {
+			out.keep[p] = no.reason
+		}
+	}
+	for g, w := range want {
+		if g <= model.LAGGroupCount {
+			continue
+		}
+		no := lagRefusal{reason: fmt.Sprintf("%s is not made: %s", lagName(w), notPossible(w, want))}
+		if hit := w.Intersect(prot); !hit.IsEmpty() {
+			no = lagRefusal{fmt.Sprintf("%s involves protected ports %s", lagName(w), hit), true}
+		}
+		refuse(g, no)
 	}
 	for g := model.LAGID(1); g <= model.LAGGroupCount; g++ {
 		w, h := want[g], st.lag(g)
 		if w == h {
 			continue
 		}
-		lag := model.LAG{ID: g, Ports: w}
+		lag, desc := model.LAG{ID: g, Ports: w}, "set "+lagName(w)
+		if w.IsEmpty() {
+			desc = "remove " + lagName(h)
+		}
 		if err := lag.Validate(); err != nil {
 			return nil, fmt.Errorf("LAG %d: %w", g, err)
 		}
 		set := step{
-			key: lagKey(g), desc: fmt.Sprintf("set LAG %d", g), lag: w,
+			key: lagKey(g), desc: desc, lag: w,
 			run: func(ctx context.Context, cl *escp.Client) error { return cl.SetLAG(ctx, lag) },
 		}
 		var settings []step
 		no := lagRefusal{reason: failed[g]}
 		if hit := w.Union(h).Intersect(prot); !hit.IsEmpty() {
-			no = lagRefusal{fmt.Sprintf("LAG %d involves protected ports %s", g, hit), true}
+			name := lagName(w)
+			if w.Intersect(hit).IsEmpty() {
+				name = lagName(h) + ", which the switch has now,"
+			}
+			no = lagRefusal{fmt.Sprintf("%s involves protected ports %s", name, hit), true}
 		}
 		switch {
 		case no.reason != "":
@@ -78,21 +173,19 @@ func planLAGs(st *state, desPorts map[model.PortID]*modelv1.PortConfig, des []*m
 			}
 			continue
 		case !sc[lagKey(g)]:
-			no.reason = fmt.Sprintf("the LAG %d of the switch was changed after this plan was made", g)
+			first, last := g.Range()
+			no.reason = fmt.Sprintf("the LAG of the switch in the ports %d-%d was changed after this plan was made", first, last)
 		default:
 			var err error
 			if settings, no.reason, err = lagSettings(st, desPorts, w, sc); err != nil {
 				return nil, err
 			}
 			if no.reason != "" {
-				no.reason = fmt.Sprintf("LAG %d is not made: %s", g, no.reason)
+				no.reason = fmt.Sprintf("%s is not made: %s", lagName(w), no.reason)
 			}
 		}
 		if no.reason != "" {
-			out.refused[g] = no
-			for _, p := range w.Ports() {
-				out.keep[p] = no.reason
-			}
+			refuse(g, no)
 			continue
 		}
 		out.members = out.members.Union(w)
@@ -198,7 +291,7 @@ func (t *Target) makeLAGs(ctx context.Context, steps []step) (map[model.LAGID]st
 		if s.lag.IsEmpty() || st.lag(g) == s.lag {
 			continue
 		}
-		failed[g] = fmt.Sprintf("the switch accepted LAG %d, but did not keep it", g)
+		failed[g] = fmt.Sprintf("the switch accepted %s, but did not keep it", lagName(s.lag))
 		if errs[i] != nil {
 			failed[g] = fmt.Sprintf("%s: %v", s.desc, errs[i])
 		}

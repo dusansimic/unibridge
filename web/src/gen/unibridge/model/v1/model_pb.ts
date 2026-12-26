@@ -1036,6 +1036,9 @@ export const MirrorSchema: GenMessage<Mirror> = /*@__PURE__*/
  */
 export type Lag = Message<"unibridge.model.v1.Lag"> & {
   /**
+   * In a desired config: the number that UniFi gave the aggregate. The user cannot choose it, and it says nothing about the
+   * ports. In a snapshot and in a plan: the number that the driver uses, for example the group of the device. It can be another.
+   *
    * @generated from field: int32 id = 1;
    */
   id: number;

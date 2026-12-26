@@ -56,7 +56,7 @@ func lagHarnesses(t *testing.T, test func(t *testing.T, h *harness, config func(
 func (h *harness) noPortErrors() {
 	h.t.Helper()
 	l, _ := h.ctl.LastInform()
-	if errs := fmt.Sprint(l.Fields["commit_errors"]); strings.Contains(errs, "switch.port.3") || strings.Contains(errs, "switch.port.4") || strings.Contains(errs, "switch.lag") {
+	if errs := fmt.Sprint(l.Fields["commit_errors"]); strings.Contains(errs, "switch.port.3") || strings.Contains(errs, "switch.port.4") {
 		h.t.Fatalf("commit errors: %v", errs)
 	}
 }
@@ -127,12 +127,12 @@ func TestLAGRefusedByTheDriverServer(t *testing.T) {
 	h.pushAndApprove("v1", demoCfg(t))
 	lag := lagPort(lagPort(demoCfg(t), 3, 1), 4, 1)
 	h.wantUnchanged("v2", lag, "switch.port.3.vlan", dev.Config)
-	h.wantUnchanged("v3", lag+vlan30, "switch.lag", dev.Config)
+	h.wantUnchanged("v3", lag+vlan30, "switch.port.3.lag", dev.Config)
 	h.pushAndApprove("v4", disablePort(demoCfg(t), 3))
 	h.wantUnchanged("v5", lag, "switch.port.3.status", dev.Config)
 }
 
-// The switch refuses a LAG with other speeds when it is written, and the driver refuses a LAG that does not exist in the plan.
+// The switch refuses a LAG with other speeds when it is written, and the driver refuses a LAG that no group of the switch can have.
 func TestLAGRefusedByTPLinkESS(t *testing.T) {
 	h := newTPLinkHarness(t, escptest.Start(t))
 	h.launch()
@@ -144,9 +144,8 @@ func TestLAGRefusedByTPLinkESS(t *testing.T) {
 		forced = lag + "switch.port.4.autoneg=disabled\nswitch.port.4.speed=100\nswitch.port.4.duplex=enabled\n"
 	}
 	h.wantUnchanged("v2", forced, "switch.port.3.vlan", h.freshConfig)
-	h.wantRefused("v2", "switch.lag")
-	noGroup := strings.NewReplacer("switch.port.3.lag=1", "switch.port.3.lag=3", "switch.port.4.lag=1", "switch.port.4.lag=3").Replace(lag)
-	h.wantUnchanged("v3", noGroup, "switch", h.freshConfig)
+	h.wantRefused("v2", "switch.port.3.lag")
+	h.wantUnchanged("v3", lagPort(lag, 5, 1), "switch.port.3.lag", h.freshConfig) // ports 3 to 5 are in both groups
 
 	// The cause goes away, so the LAG is made and gets all networks.
 	h.pushAndApprove("v4", lag)
@@ -154,6 +153,69 @@ func TestLAGRefusedByTPLinkESS(t *testing.T) {
 		t.Fatalf("LAGs %v, port 3 %v", cfg.GetLags(), cfg.GetPorts()[2])
 	}
 	h.noPortErrors()
+}
+
+// UniFi numbers the LAGs, and the ports of a LAG give its group on the switch. A LAG that the switch cannot make must not
+// stop the other settings of the push.
+func TestLAGGroupsOfTPLinkESS(t *testing.T) {
+	h := newTPLinkHarness(t, escptest.Start(t))
+	h.launch()
+	h.waitConnected()
+	h.pushAndApprove("v1", demoCfg(t))
+	lags := func(want string) {
+		t.Helper()
+		var got []string
+		for _, l := range h.freshConfig().GetLags() {
+			got = append(got, fmt.Sprintf("%d:%v", l.GetId(), l.GetPorts()))
+		}
+		if fmt.Sprint(got) != want {
+			t.Fatalf("LAGs %v, want %v", got, want)
+		}
+	}
+	first := lagPort(lagPort(demoCfg(t), 5, 1), 6, 1)
+	h.pushAndApprove("v2", first)
+	lags("[2:[5 6]]")
+	if got := carried(h.freshConfig(), 5); !slices.Equal(got, []int32{1, 10, 20}) {
+		t.Fatalf("port 5 has the VLANs %v", got)
+	}
+	// The same config again: no plan, and no error.
+	plans := len(h.plans(""))
+	h.pushAndApprove("v3", first)
+	if n := len(h.plans("")); n != plans {
+		t.Fatalf("the same config made a plan: %d plans, want %d", n, plans)
+	}
+	if errs := h.commitErrors(); strings.Contains(errs, "switch.port.5") || strings.Contains(errs, "switch.port.6") {
+		t.Fatalf("commit errors: %v", errs)
+	}
+	// The second LAG gets the ID 2 and ports 3 and 4.
+	h.pushAndApprove("v4", lagPort(lagPort(first, 3, 2), 4, 2))
+	lags("[1:[3 4] 2:[5 6]]")
+	h.noPortErrors()
+
+	// A LAG in ports 4 and 5 is in no group. The new network of the same push is made all the same.
+	h.pushAndApprove("v5", demoCfg(t))
+	lags("[]")
+	h.wantUnchanged("v6", withoutLines(lagPort(lagPort(demoCfg(t), 4, 1), 5, 1), 6)+vlan30, "switch.port.4.lag", h.freshConfig)
+	lags("[]")
+	if got := carried(h.freshConfig(), 6); !slices.Contains(got, 30) {
+		t.Fatalf("the rest of the push is not applied: port 6 has the VLANs %v", got)
+	}
+}
+
+// The driver knows the ports of the device. The errors must name the ports of UniFi.
+func TestErrorOfALAGNamesTheUniFiPorts(t *testing.T) {
+	h := newTPLinkHarness(t, escptest.Start(t))
+	h.cfg.Targets[0].Units[0].Ports.Map = map[int32]int32{1: 1, 2: 4, 3: 5, 4: 2, 5: 3, 6: 6, 7: 7, 8: 8}
+	h.launch()
+	h.waitConnected()
+	h.pushAndApprove("v1", demoCfg(t))
+	h.pushAndApprove("v2", lagPort(lagPort(demoCfg(t), 2, 1), 3, 1))
+	h.wantRefused("v2", "switch.port.2.lag")
+	l, _ := h.ctl.LastInform()
+	const want = "aggregate of the UniFi ports 2,3 (ports 4,5 of the device): refused: the LAG of the ports 4,5 is not made: "
+	if errs := fmt.Sprint(l.Fields["commit_errors"]); !strings.Contains(errs, want) {
+		t.Fatalf("commit errors: %v", errs)
+	}
 }
 
 // noLAGVLANs is a driver server that was made before lag_vlans.

@@ -20,6 +20,7 @@ import (
 	finform "github.com/dusansimic/unibridge/internal/frontend/inform"
 	"github.com/dusansimic/unibridge/internal/gate"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/model/diff"
 	"github.com/dusansimic/unibridge/internal/store"
 )
 
@@ -675,7 +676,7 @@ func (u *unitRT) conclude(p store.Plan, raw string, ps *planSet, res *modelv1.Ap
 		}
 		o.failed++
 		if i := int(cr.GetChangeIndex()); i >= 0 && i < len(p.Changes) {
-			o.errs = append(o.errs, class.CommitError{Key: u.changeKey(p.Changes[i]), Message: cr.GetError()})
+			o.errs = append(o.errs, class.CommitError{Key: u.changeKey(p.Changes[i]), Message: u.lagPrefix(p.Changes[i]) + cr.GetError()})
 		}
 	}
 	o.interrupted = o.failed > 0 && u.e.applyCtx.Err() != nil
@@ -845,6 +846,31 @@ func (u *unitRT) unifiPort(devPort int32) int32 {
 	return devPort
 }
 
+// lagPorts returns the ports of the LAG that a LAG change makes, or of the one that it removes: in UniFi and on the device.
+func (u *unitRT) lagPorts(c *modelv1.Change) (unifi, dev []int32) {
+	value := c.GetNewValue()
+	if value == diff.NoLAG {
+		value = c.GetOldValue()
+	}
+	dev, _ = diff.LAGPorts(&modelv1.Change{OldValue: diff.NoLAG, NewValue: value})
+	for _, p := range dev {
+		unifi = append(unifi, u.unifiPort(p))
+	}
+	slices.Sort(unifi)
+	return unifi, dev
+}
+
+// lagPrefix is the start of the error of a LAG change. The driver knows only the ports of the device, so it tells the UniFi
+// ports when they have other numbers.
+func (u *unitRT) lagPrefix(c *modelv1.Change) string {
+	unifi, dev := u.lagPorts(c)
+	if c.GetKind() != modelv1.ChangeKind_CHANGE_KIND_LAG || slices.Equal(unifi, dev) {
+		return ""
+	}
+	list := func(ports []int32) string { return strings.ReplaceAll(strings.Trim(fmt.Sprint(ports), "[]"), " ", ",") }
+	return fmt.Sprintf("aggregate of the UniFi ports %s (ports %s of the device): ", list(unifi), list(dev))
+}
+
 // changeKey names the UniFi system_cfg key a change came from, as well as it can be told.
 func (u *unitRT) changeKey(c *modelv1.Change) string {
 	switch {
@@ -872,7 +898,10 @@ func (u *unitRT) changeKey(c *modelv1.Change) string {
 	case modelv1.ChangeKind_CHANGE_KIND_MIRROR:
 		return "switch.mirror"
 	case modelv1.ChangeKind_CHANGE_KIND_LAG:
-		return "switch.lag"
+		if ports, _ := u.lagPorts(c); len(ports) > 0 {
+			port = ports[0]
+		}
+		return fmt.Sprintf("switch.port.%d.lag", port)
 	case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN:
 		return systemKey("mgmt_vlan")
 	}

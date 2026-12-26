@@ -24,7 +24,7 @@ firmware build that escp-go did not verify (see `allow_unverified_firmware`).
 | `vlan_id_max` | 4094 | IEEE range, checked by escp-go |
 | `pvid`, `port_enable`, `port_speed` | true | |
 | `mirror` | true | One mirror group, one destination port |
-| `lag_static` | true | 2 groups: group 1 takes ports 1-4, group 2 takes ports 5-8. 2 to 4 ports each. |
+| `lag_static` | true | 2 groups: group 1 takes ports 1-4, group 2 takes ports 5-8. 2 to 4 ports each. The driver chooses the group, see [LAG](#lag). |
 | `lacp` | false | The switch has static LAG only |
 | `igmp_global` | false | escp-go can set IGMP snooping, but `SwitchConfig` has no field for it |
 | `fdb` | false | ESCP has no address table read |
@@ -145,13 +145,33 @@ because the PVID can be one of the tagged VLANs of the port. Then the error woul
 
 ### LAG
 
+The switch has two LAG groups with fixed ports: **group 1 has ports 1-4, group 2 has ports 5-8**. The driver chooses the group
+from the ports of the LAG. The number of the LAG in UniFi has no effect. The user cannot see or choose this number. Measured with
+UniFi Network 11.1.61:
+
+- UniFi uses the numbers 1 and 2. It refuses a third LAG (`api.err.TooManyAggregate`), because unibridge reports that the
+  device has two.
+- The first LAG gets 1, the second one gets 2, on any ports. When one is deleted, the other one keeps its number, so the only
+  LAG can have the number 2. A new LAG gets the free number.
+- A LAG that changes its ports can keep its number or get another one. When two LAGs move in one change, a number can go to a LAG
+  on the other side of the switch.
+- UniFi does not know the groups. It accepts a LAG of ports 4 and 5, and two LAGs in ports 1-4.
+
+A LAG that no group can have is refused alone, with a commit error for `switch.port.N.lag`, now and with each later push:
+
+- A LAG with ports in 1-4 and in 5-8, for example ports 4 and 5.
+- A second LAG in the same group. The group goes to the LAG that has more ports of the LAG that the switch has now. When there
+  is no difference, it goes to the one with the lower number in UniFi. So a new LAG does not remove one that works.
+
+The ports of a refused LAG stay as they are (see below). So when all ports of a LAG of the switch are in the refused LAG, for
+example when UniFi adds port 5 to a LAG of ports 3 and 4, the switch keeps the LAG that it has. If the driver removed it, the
+two links could make a loop. A LAG of the switch that has one more port goes away, because UniFi does not have it any more.
+
 The switch takes a LAG only when its ports fit together. If not, it refuses the whole LAG, and the error names the reason:
 
 - The ports have different speeds or flow control, or one has half duplex.
 - Some ports are enabled and some are disabled. So **one port that stays disabled refuses the whole LAG**.
 - A port is part of a mirror session, or has a bandwidth limit or storm control (set in the web UI of the switch).
-- The ports do not fit the group: LAG 1 takes ports 1-4, LAG 2 takes ports 5-8. The driver finds this in the plan and then
-  refuses all port settings of the push.
 
 The VLANs of the ports are meant for the LAG: with "Allow All", each port has all networks of UniFi. So the driver makes
 the LAG first, reads it back, and changes the VLANs only when the LAG is in effect. When it is not:

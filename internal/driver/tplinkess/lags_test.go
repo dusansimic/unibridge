@@ -32,6 +32,8 @@ func withLAGs(cfg *modelv1.SwitchConfig, off []int32, lag ...int32) *modelv1.Swi
 	return cfg
 }
 
+func lag(id int32, ports ...int32) *modelv1.Lag { return &modelv1.Lag{Id: id, Ports: ports} }
+
 // openChanges returns the changes that are left. A VLAN without a port cannot exist on the switch, so it is not one.
 func (r *orderRig) openChanges(cfg *modelv1.SwitchConfig) []string {
 	r.t.Helper()
@@ -77,6 +79,12 @@ func TestFailedWriteOfALAG(t *testing.T) {
 	all := []int32{1, 20, 30}
 	trunk := func(p int32) *modelv1.PortConfig { return access(p, 1, 20, 30) }
 	target := config(vlanList(all...), trunk(3), trunk(4))
+	target2 := config(vlanList(all...), trunk(5), trunk(6))
+	numbered := func(cfg *modelv1.SwitchConfig, lags ...*modelv1.Lag) *modelv1.SwitchConfig {
+		cfg = withLAGs(cfg, nil)
+		cfg.Lags = lags
+		return cfg
+	}
 	for _, tc := range []struct {
 		name     string
 		from, to *modelv1.SwitchConfig
@@ -87,6 +95,12 @@ func TestFailedWriteOfALAG(t *testing.T) {
 		{"one more port", withLAGs(config(vlanList(1, 20), access(2, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4), withLAGs(config(vlanList(all...), trunk(2), trunk(3), trunk(4)), nil, 2, 3, 4)},
 		{"one port less", withLAGs(config(vlanList(all...), trunk(2), trunk(3), trunk(4)), nil, 2, 3, 4), withLAGs(config(vlanList(all...), access(2, 20), trunk(3), trunk(4)), nil, 3, 4)},
 		{"LAG goes away", withLAGs(target, nil, 3, 4), withLAGs(config(vlanList(all...), access(3, 20), access(4, 30)), nil)},
+		{"LAG with the ID of the other group", withLAGs(config(vlanList(1, 20), access(5, 20), access(6, 1, 20)), nil), withLAGs(target2, nil, 5, 6)},
+		{"LAG moves to the other group", withLAGs(target, nil, 3, 4), withLAGs(target2, nil, 5, 6)},
+		{
+			"two LAGs with opposite IDs", withLAGs(config(vlanList(1, 20), access(3, 20)), nil),
+			numbered(config(vlanList(1, 20), access(3, 1, 20), access(4, 1, 20), access(5, 20), access(6, 20)), lag(1, 5, 6), lag(2, 3, 4)),
+		},
 		{"one port is disabled", withLAGs(config(vlanList(1, 20), access(3, 20), access(4, 1)), []int32{3}), withLAGs(target, nil, 3, 4)},
 		{"both ports are disabled", withLAGs(config(vlanList(1, 20, 40), access(3, 40), access(4, 20)), []int32{3, 4}), withLAGs(target, nil, 3, 4)},
 	} {
@@ -180,11 +194,17 @@ func TestFailedWriteOfALAGRandom(t *testing.T) {
 			return ports[:n]
 		}
 		cfg := randomConfig(rnd, pool, false)
-		if n := rnd.IntN(4); n > 0 {
-			cfg = withLAGs(cfg, pick([]int32{2, 3, 4, 5}, rnd.IntN(3)), pick([]int32{2, 3, 4}, min(n+1, 3))...)
-			return cfg
+		cfg = withLAGs(cfg, pick([]int32{2, 3, 4, 5}, rnd.IntN(3)))
+		switch rnd.IntN(6) {
+		case 0:
+		case 1, 2: // two LAGs with the IDs in any order, in one group or two, or over the border between the groups
+			ports, id := pick([]int32{1, 2, 3, 4, 5, 6}, 6), 1+rnd.Int32N(2)
+			rnd.Shuffle(len(ports), func(i, j int) { ports[i], ports[j] = ports[j], ports[i] })
+			cfg.Lags = []*modelv1.Lag{lag(id, ports[:2]...), lag(3-id, ports[2:4]...)}
+		default:
+			cfg.Lags = []*modelv1.Lag{lag(1+rnd.Int32N(2), pick([]int32{2, 3, 4}, 2+rnd.IntN(2))...)}
 		}
-		return withLAGs(cfg, pick([]int32{2, 3, 4, 5}, rnd.IntN(3)))
+		return cfg
 	}
 	for part := range parts {
 		t.Run(strconv.Itoa(part), func(t *testing.T) {
@@ -535,10 +555,138 @@ func TestLAGChangedAfterThePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := failedChanges(plan, res)["CHANGE_KIND_PORT_MEMBERSHIP port=3 vlan=0"]; !strings.Contains(e, "LAG 1 of the switch was changed") {
+	if e := failedChanges(plan, res)["CHANGE_KIND_PORT_MEMBERSHIP port=3 vlan=0"]; !strings.Contains(e, "the LAG of the switch in the ports 1-4 was changed") {
 		t.Errorf("errors: %v", failedChanges(plan, res))
 	}
 	if pc := r.config().GetPorts()[2]; len(pc.GetTagged()) != 0 {
 		t.Errorf("port 3 got a VLAN: %v", pc)
+	}
+}
+
+// lagPorts returns the ports of the LAGs of a config, by the group of the switch.
+func lagPorts(cfg *modelv1.SwitchConfig) string {
+	var out []string
+	for _, l := range cfg.GetLags() {
+		out = append(out, fmt.Sprintf("%d:%v", l.GetId(), l.GetPorts()))
+	}
+	return strings.Join(out, " ")
+}
+
+// UniFi numbers its LAGs 1 and 2, in any order. The ports of a LAG give its group on the switch.
+func TestGroupOfALAG(t *testing.T) {
+	const border, second = "the switch makes a LAG only of 2 to 4 ports that are all in the ports 1-4 or all in the ports 5-8", "the switch can have only one LAG in the ports "
+	type lags = []*modelv1.Lag
+	for _, tc := range []struct {
+		name     string
+		from, to lags
+		want     string            // the LAGs of the switch
+		refused  map[string]string // the ports of each LAG that is not made, with the reason
+	}{
+		{"first LAG in ports 5-8", nil, lags{lag(1, 5, 6)}, "2:[5 6]", nil},
+		{"only LAG has the ID 2", nil, lags{lag(2, 2, 3)}, "1:[2 3]", nil},
+		{"opposite IDs", nil, lags{lag(1, 7, 8), lag(2, 1, 2, 3, 4)}, "1:[1 2 3 4] 2:[7 8]", nil},
+		{"ID above 2", nil, lags{lag(7, 6, 8)}, "2:[6 8]", nil},
+		{"LAG that exists", lags{lag(1, 2, 3)}, lags{lag(1, 2, 3)}, "1:[2 3]", nil},
+		{"LAG that exists gets another ID", lags{lag(1, 2, 3)}, lags{lag(2, 2, 3), lag(1, 5, 6)}, "1:[2 3] 2:[5 6]", nil},
+		{"other ports in the group", lags{lag(1, 5, 6, 7)}, lags{lag(1, 6, 8)}, "2:[6 8]", nil},
+		{"moves to the other group", lags{lag(1, 2, 3)}, lags{lag(1, 6, 7)}, "2:[6 7]", nil},
+		{"both change places", lags{lag(1, 2, 3), lag(2, 5, 6)}, lags{lag(1, 7, 8), lag(2, 1, 2)}, "1:[1 2] 2:[7 8]", nil},
+
+		{"over the border", nil, lags{lag(1, 4, 5)}, "", map[string]string{"4,5": border}},
+		{"over the border, and a good one", nil, lags{lag(1, 4, 5), lag(2, 2, 3)}, "1:[2 3]", map[string]string{"4,5": border}},
+		{"one more port over the border: the LAG stays", lags{lag(1, 3, 4)}, lags{lag(1, 3, 4, 5)}, "1:[3 4]", map[string]string{"3,4,5": border}},
+		{"another port over the border: the LAG goes away", lags{lag(1, 3, 4)}, lags{lag(1, 4, 5)}, "", map[string]string{"4,5": border}},
+		{"two in one group", nil, lags{lag(2, 1, 2), lag(1, 3, 4)}, "1:[3 4]", map[string]string{"1,2": second + "1-4, and that is the LAG of the ports 3,4"}},
+		{"second one in a group", lags{lag(1, 7, 8)}, lags{lag(1, 5, 6), lag(2, 7, 8)}, "2:[7 8]", map[string]string{"5,6": second + "5-8, and that is the LAG of the ports 7,8"}},
+		{"second one, and the first changes", lags{lag(1, 1, 2, 3)}, lags{lag(1, 3, 4), lag(2, 1, 2)}, "1:[1 2]", map[string]string{"3,4": second + "1-4"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			from := withLAGs(config(vlanList(1, 20, 30)), nil)
+			from.Lags = tc.from
+			to := withLAGs(config(vlanList(1, 20, 30)), nil)
+			to.Lags = tc.to
+			var refused []int32
+			for _, l := range tc.to {
+				reason := tc.refused[strings.Trim(strings.ReplaceAll(fmt.Sprint(l.GetPorts()), " ", ","), "[]")]
+				for _, p := range l.GetPorts() {
+					to.Ports[p-1] = access(p, 1, 20)
+					to.Ports[p-1].Enabled, to.Ports[p-1].SpeedMbps = b(true), i32(0)
+					if reason != "" {
+						refused = append(refused, p)
+					}
+				}
+			}
+			free := int32(1) // a port without a LAG
+			for slices.ContainsFunc(tc.to, func(l *modelv1.Lag) bool { return slices.Contains(l.GetPorts(), free) }) {
+				free++
+			}
+			to.Ports[free-1] = access(free, 30, 20) // also in VLAN 20, because a VLAN without a port cannot exist
+			to.Ports[free-1].Enabled, to.Ports[free-1].SpeedMbps = b(true), i32(0)
+			r := newOrderRig(t, nil, "2s")
+			r.reset(from)
+			before := r.config()
+			plan, res := r.apply(r.table(), to, none, 0)
+			cfg, failed := r.config(), failedChanges(plan, res)
+			if got := lagPorts(cfg); got != tc.want {
+				t.Errorf("LAGs %q, want %q", got, tc.want)
+			}
+			for i, pc := range cfg.GetPorts() {
+				want := to.GetPorts()[i]
+				if slices.Contains(refused, pc.GetIndex()) {
+					want = before.GetPorts()[i]
+				}
+				if !sameVLANs(pc, want) {
+					t.Errorf("port %d is %v, want %v", i+1, pc, want)
+				}
+			}
+			for i, c := range plan.GetChanges() {
+				switch c.GetKind() {
+				case modelv1.ChangeKind_CHANGE_KIND_LAG:
+					ports := strings.TrimPrefix(c.GetNewValue(), "ports=")
+					e := res.GetResults()[i].GetError()
+					if reason, bad := tc.refused[ports]; bad && !strings.Contains(e, "the LAG of the ports "+ports+" is not made: "+reason) || !bad && e != "" {
+						t.Errorf("LAG of %s: error %q, want %q", ports, e, reason)
+					}
+				default:
+					if e := res.GetResults()[i].GetError(); (e != "") != slices.Contains(refused, c.GetPort()) {
+						t.Errorf("%s: error %q", changeName(c), e)
+					}
+				}
+			}
+			// The same push again: only the refused changes are left, and nothing is written.
+			again, res := r.apply(r.table(), to, none, 0)
+			if r.writes != 0 || len(again.GetChanges()) != len(failed) || len(failedChanges(again, res)) != len(failed) {
+				t.Errorf("the second apply writes %q, changes %v, first errors %v", r.log, again.GetChanges(), failed)
+			}
+			if got := lagPorts(r.config()); got != tc.want {
+				t.Errorf("LAGs %q after the second apply, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A plan can wait for approval. The LAGs of the switch can change in this time, but the plan must do what the user has seen.
+func TestGroupOfALAGInAHeldPlan(t *testing.T) {
+	r := newOrderRig(t, nil, "2s")
+	from := withLAGs(config(vlanList(1, 20)), nil)
+	r.reset(from)
+	to := withLAGs(config(vlanList(1, 20), access(1, 1, 20), access(2, 1, 20), access(3, 20, 1), access(4, 20, 1)), nil)
+	to.Lags = []*modelv1.Lag{lag(1, 1, 2), lag(2, 3, 4)}
+	plan, err := r.tg.PlanPorts(ctx(t), 1, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.reset(withLAGs(from, nil, 3, 4))
+	res, err := r.tg.ApplyPorts(ctx(t), 1, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, failed := r.config(), failedChanges(plan, res)
+	if lagPorts(cfg) != "1:[1 2]" || !sameVLANs(cfg.GetPorts()[0], to.Ports[0]) || cfg.GetPorts()[2].GetPvid() != 1 {
+		t.Errorf("config %v", cfg)
+	}
+	if e := failed["CHANGE_KIND_PORT_MEMBERSHIP port=3 vlan=0"]; !strings.Contains(e, "that is the LAG of the ports 1,2") || failed["CHANGE_KIND_LAG port=1 vlan=0"] != "" {
+		t.Errorf("errors: %v", failed)
 	}
 }

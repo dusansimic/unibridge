@@ -209,6 +209,13 @@ the refusal only at the write. So `Apply` must do this:
 3. When the LAG is not in effect, each of these changes gets an error, and the ports stay as they are. The other changes
    of the plan go on. The same is true when `Plan` finds that the LAG cannot work.
 
+`Lag.id` in the desired config is the number that UniFi gave the aggregate (1 or 2, see
+[tplink-ess](drivers/tplink-ess.md#lag)). The user cannot choose it, and it says nothing about the ports. When the LAG groups
+of the device have fixed ports or other numbers, the driver chooses the group in `Plan` and puts its number into the desired
+config before `diff.Switch`. The same config must give the same groups again, so that a second plan has no change. When the device
+cannot have a LAG, keep its change in the plan and give it an error in `Apply`: a `RefusedError` stops all port settings.
+Name a LAG by its ports in the errors, not by its number.
+
 `diff.Switch` puts the change of a LAG before the changes of the ports, and `diff.LAGID` gives its id. A driver that makes
 these changes itself must use the same values, `none` or `ports=2,3`: the safety gate reads the ports from them, and holds
 a LAG change with other values. Set the capability

@@ -100,6 +100,7 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 	}
 	current := st.config()
 	dn := normalize(desired, current)
+	dn.Lags = st.assignLAGs(dn.GetLags())
 	for _, c := range diff.Switch(current, dn) {
 		switch {
 		case c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_PORT_NAME:
