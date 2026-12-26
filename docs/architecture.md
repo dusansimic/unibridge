@@ -18,7 +18,7 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `cmd/unibridge` | CLI: `run`, `config check`, `user create`, `db backup`, `driver`, `dev`, `version` |
 | `internal/config` | YAML config, `${VAR}` expansion, defaults, validation |
 | `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet` interfaces |
-| `internal/driver/{sim,tplinkess,remote,serve}` | Drivers and the remote driver adapter and server |
+| `internal/driver/{sim,tplinkess,linuxbridge,remote,serve}` | Drivers and the remote driver adapter and server |
 | `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
 | `internal/gate` | Safety gate rules |
 | `internal/model/diff` | Diff helpers: current config to desired config as `Change` list |

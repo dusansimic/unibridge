@@ -96,8 +96,8 @@ func (s *systemParse) build() *modelv1.SystemConfig {
 		case id < minVLANID || id > maxVLANID:
 			s.col.reject(keyMgmtVLAN, "invalid VLAN id")
 		case !s.uc.Caps.GetMgmtVlan():
-			// VLAN 1 is the default; only another value is a request.
-			if id != 1 {
+			// VLAN 1 is the default, and the VLAN that the device uses now needs no change.
+			if id != 1 && int32(id) != s.uc.MgmtVLAN {
 				s.col.reject(keyMgmtVLAN, "changing the management VLAN is not supported by this device")
 			}
 		default:

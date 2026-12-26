@@ -14,16 +14,25 @@ import (
 
 	"github.com/dusansimic/unibridge/internal/core"
 	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/driver/linuxbridge/netnstest"
 	"github.com/dusansimic/unibridge/internal/driver/remote"
 	"github.com/dusansimic/unibridge/internal/driver/serve"
 	"github.com/dusansimic/unibridge/internal/driver/sim"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
+
+// testDevice is what the tests read from a device, also when it is behind a sidecar.
+type testDevice interface {
+	driver.Target
+	Config() *modelv1.SwitchConfig
+	Applies() int
+}
 
 // sidecar is a driver server on a unix socket, as `unibridge driver serve` runs it. The device
 // is not part of the server: it keeps its state when the server stops, as a real switch does.
 type sidecar struct {
 	t      *testing.T
-	dev    *sim.Sim
+	dev    testDevice
 	socket string
 	cancel context.CancelFunc // nil: not running
 	done   chan error
@@ -37,6 +46,11 @@ func startSidecar(t *testing.T) *sidecar {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return serveSidecar(t, dev)
+}
+
+func serveSidecar(t *testing.T, dev testDevice) *sidecar {
+	t.Helper()
 	// A relative path keeps below the length limit of socket paths (104 to 108 bytes) in any TMPDIR.
 	t.Chdir(t.TempDir())
 	s := &sidecar{t: t, dev: dev, socket: "driver.sock"}
@@ -90,24 +104,32 @@ func (s *sidecar) stop() {
 func newRemoteHarness(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
-	h.side = startSidecar(t)
-	tc := &h.cfg.Targets[0]
-	tc.Driver, tc.Address, tc.Options = remote.Name, "unix://"+h.side.socket, nil
+	h.useSidecar(startSidecar(t))
 	return h
 }
 
-// inBothModes runs a test with the sim driver in the engine process, and with the same device
-// behind the remote driver. A driver must behave the same in both.
+func (h *harness) useSidecar(s *sidecar) {
+	h.side = s
+	tc := &h.cfg.Targets[0]
+	tc.Driver, tc.Address, tc.Options = remote.Name, "unix://"+s.socket, nil
+}
+
+// inBothModes runs a test with the sim driver in the engine process, with the same device
+// behind the remote driver, and with a real Linux bridge behind the remote driver (skipped
+// where no network namespace can be made). A driver must behave the same in all of them.
 func inBothModes(t *testing.T, test func(*testing.T, *harness)) {
 	t.Helper()
 	t.Run("sim", func(t *testing.T) { test(t, start(t)) })
-	t.Run("remote", func(t *testing.T) {
-		h := newRemoteHarness(t)
+	remoteMode := func(t *testing.T, h *harness) {
 		h.launch()
 		if d := h.unit().Driver; d != "remote" {
 			t.Fatalf("the unit uses the driver %q", d)
 		}
 		test(t, h)
+	}
+	t.Run("remote", func(t *testing.T) { remoteMode(t, newRemoteHarness(t)) })
+	t.Run("linux-bridge", func(t *testing.T) {
+		netnstest.Run(t, func(t *testing.T) { remoteMode(t, newBridgeHarness(t)) })
 	})
 }
 
@@ -133,8 +155,14 @@ func (c *collectFailures) Handle(_ context.Context, r slog.Record) error {
 }
 
 func TestKilledSidecarMakesUnitUnhealthy(t *testing.T) {
+	t.Run("sim", func(t *testing.T) { testKilledSidecar(t, newRemoteHarness(t)) })
+	t.Run("linux-bridge", func(t *testing.T) {
+		netnstest.Run(t, func(t *testing.T) { testKilledSidecar(t, newBridgeHarness(t)) })
+	})
+}
+
+func testKilledSidecar(t *testing.T, h *harness) {
 	const unhealthyAfter = 3
-	h := newRemoteHarness(t)
 	h.cfg.Targets[0].UnhealthyAfter = unhealthyAfter
 	polls := &collectFailures{Handler: slog.DiscardHandler, health: func() core.Health { return h.unit().Health }}
 	h.log = polls
