@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -164,12 +165,114 @@ func testRefusedLAGAddsNoVLAN(t *testing.T, h *harness) {
 	// An aggregate of one port is refused by each driver. UniFi sends no VLAN lines for an aggregate with all VLANs.
 	lag := strings.Replace(demoCfg(t), "switch.port.4.opmode=switch", "switch.port.4.opmode=aggregate\nswitch.port.4.lag=1", 1)
 	lag = withoutLines(lag, 4)
-	lag += "switch.vlan.4.id=30\nswitch.vlan.4.mode=tagged\nswitch.vlan.4.status=enabled\n"
-	h.pushAndApprove("v2", lag)
+	h.pushAndApprove("v2", lag+vlan30)
 	if after := h.sim().Config().Ports[3]; !proto.Equal(before, after) {
 		t.Fatalf("port 4 is %v, want %v", after, before)
 	}
 	h.wantRefused("v2", "switch.port.4.") // .lag or .opmode: the bridge knows no aggregates
+}
+
+// mirrorPort returns cfg with the port as the destination of a mirror session, in the way that UniFi sends it: without
+// VLAN lines. An empty source gives no mirror_port key.
+func mirrorPort(cfg string, port int, source string) string {
+	opmode := fmt.Sprintf("switch.port.%d.opmode=", port)
+	lines := opmode + "mirror"
+	if source != "" {
+		lines += fmt.Sprintf("\nswitch.port.%d.mirror_port=%s", port, source)
+	}
+	return withoutLines(strings.Replace(cfg, opmode+"switch", lines, 1), port)
+}
+
+const vlan30 = "switch.vlan.4.id=30\nswitch.vlan.4.mode=tagged\nswitch.vlan.4.status=enabled\n"
+
+// refusedMirrors are pushes with a mirror session on port 3 that each driver refuses. Port 1 is protected.
+func refusedMirrors(t *testing.T) map[string]string {
+	return map[string]string{
+		"protected source": mirrorPort(demoCfg(t), 3, "1"),
+		"no source":        mirrorPort(demoCfg(t), 3, ""),
+		"own port":         mirrorPort(demoCfg(t), 3, "3"),
+		"unknown source":   mirrorPort(demoCfg(t), 3, "99"),
+		"second session":   mirrorPort(mirrorPort(demoCfg(t), 2, "4"), 3, "5"),
+	}
+}
+
+func TestRefusedMirrorAddsNoVLAN(t *testing.T) { inBothModes(t, testRefusedMirrorAddsNoVLAN) }
+
+func testRefusedMirrorAddsNoVLAN(t *testing.T, h *harness) {
+	h.waitConnected()
+	h.pushAndApprove("v1", demoCfg(t))
+	before := h.sim().Config().Ports[2]
+	if !slices.Equal(before.GetUntagged(), []int32{10}) {
+		t.Fatalf("port 3 is %v", before)
+	}
+	for name, cfg := range refusedMirrors(t) {
+		ver := strings.ReplaceAll(name, " ", "-")
+		h.pushAndApprove(ver, cfg+vlan30)
+		if after := h.sim().Config().Ports[2]; !proto.Equal(before, after) {
+			t.Fatalf("%s: port 3 is %v, want %v", name, after, before)
+		}
+		h.wantRefused(ver, "switch.port.3.") // .mirror_port or .opmode: the bridge knows no mirror
+	}
+}
+
+func TestMirrorPortIsInNoVLAN(t *testing.T) {
+	h := start(t)
+	h.waitConnected()
+	h.pushAndApprove("v1", demoCfg(t))
+	h.ctl.push("v2", mirrorPort(demoCfg(t), 3, "5"))
+	h.wantApplied("v2")
+	cfg := h.sim().Config()
+	if m := cfg.GetMirror(); m.GetDestination() != 3 || !slices.Equal(m.GetSources(), []int32{5}) {
+		t.Fatalf("mirror %v", m)
+	}
+	wantNoVLAN(t, cfg.Ports[2])
+
+	// Without the session, the port gets its VLANs again.
+	h.ctl.push("v3", demoCfg(t))
+	h.wantApplied("v3")
+	cfg = h.sim().Config()
+	if pc := cfg.Ports[2]; cfg.GetMirror().GetDestination() != 0 || pc.GetNoVlan() || pc.GetPvid() != 10 || !slices.Equal(pc.GetUntagged(), []int32{10}) {
+		t.Fatalf("mirror %v, port 3 %v", cfg.GetMirror(), pc)
+	}
+
+	// Port 4 is in the management VLAN, and a mirror port leaves it.
+	h.ctl.push("v4", mirrorPort(demoCfg(t), 4, "5"))
+	h.wantHeld("v4", "mgmt-path")
+}
+
+// The TL-SG108E driver cannot put a port in no VLAN. A mirror port, accepted or refused, keeps its VLANs.
+func TestMirrorOnTPLinkESS(t *testing.T) {
+	sw := escptest.Start(t)
+	h := newTPLinkHarness(t, sw)
+	h.launch()
+	h.waitConnected()
+	h.pushAndApprove("v1", demoCfg(t))
+	// Read the switch after the push. The last snapshot of the unit can be older.
+	config := func() *modelv1.SwitchConfig {
+		t.Helper()
+		since := time.Now()
+		waitFor(t, "a new snapshot", func() bool { s := h.unit().Snapshot; return s != nil && s.GetAt().AsTime().After(since) })
+		return h.unit().Snapshot.GetConfig()
+	}
+	wantPort3 := func(name string, cfg *modelv1.SwitchConfig) {
+		t.Helper()
+		if pc := cfg.GetPorts()[2]; pc.GetPvid() != 10 || !slices.Equal(pc.GetUntagged(), []int32{10}) || len(pc.GetTagged()) != 0 {
+			t.Fatalf("%s: port 3 must be only in VLAN 10: %v", name, pc)
+		}
+	}
+	for name, push := range refusedMirrors(t) {
+		ver := strings.ReplaceAll(name, " ", "-")
+		h.pushAndApprove(ver, push+vlan30)
+		wantPort3(name, config())
+		h.wantRefused(ver, "switch.port.3.")
+	}
+
+	h.pushAndApprove("v2", mirrorPort(demoCfg(t), 3, "5")+vlan30)
+	cfg := config()
+	if m := cfg.GetMirror(); m.GetDestination() != 3 || !slices.Equal(m.GetSources(), []int32{5}) {
+		t.Fatalf("mirror %v", m)
+	}
+	wantPort3("accepted", cfg)
 }
 
 // The port of the refused LAG has no change of its own, so only the delete of the VLAN shows the danger.

@@ -174,7 +174,7 @@ export type Capabilities = Message<"unibridge.model.v1.Capabilities"> & {
   /**
    * The driver knows PortConfig.no_vlan and can take a port out of every VLAN. When it is false,
    * core never sends no_vlan and the port keeps its VLANs. Core then reports a commit error for the port,
-   * except when the push only disables the port.
+   * except when the push only disables the port or makes it the destination of a mirror session.
    *
    * @generated from field: bool port_no_vlan = 15;
    */

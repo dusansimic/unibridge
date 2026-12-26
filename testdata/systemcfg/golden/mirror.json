@@ -44,12 +44,7 @@
         "enabled": true,
         "index": 4,
         "name": "Port 4",
-        "pvid": 1,
-        "speedMbps": 0,
-        "tagAll": true,
-        "untagged": [
-          1
-        ]
+        "speedMbps": 0
       },
       {
         "enabled": true,

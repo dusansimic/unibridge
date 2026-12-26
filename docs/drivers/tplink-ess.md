@@ -105,12 +105,15 @@ keeps a PVID, and the switch can put untagged frames into that VLAN. So the driv
 - When a push blocks all VLANs on a port, the port keeps its VLANs, and the push gets a commit error for
   `switch.port.N.vlan`. A port that is disabled is not enabled. Disable the port instead.
 - A disabled port keeps its VLANs.
+- The destination port of a mirror session keeps its VLANs, without a commit error. UniFi does not send the VLANs of such a
+  port. It is not known if the switch still forwards the normal traffic of the port. If the port must not have access to a
+  VLAN, move it to another VLAN before you make it a mirror port.
 - When a VLAN is removed, and a port has no other VLAN after that or keeps it as PVID, the switch keeps the VLAN. The
   change gets an error, now and with each later push. Each later push also waits for approval (`vlan-removal`), until
   the port is in another VLAN.
 
 So before you delete a network in UniFi, move each port that has only this network to another one. UniFi does not send the
-VLANs of a disabled port: enable the port, move it, then disable it again.
+VLANs of a disabled port or a mirror port: make it a normal port that is enabled, move it, then change it back.
 
 When the switch refuses a write during an apply, the driver still does the other writes. Then a port can be in no VLAN
 after all. The changes that failed get an error: look at the port and apply the config again (#65).

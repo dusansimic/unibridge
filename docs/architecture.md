@@ -71,6 +71,7 @@ A port must never carry more VLANs than UniFi says. A push names the VLANs of a 
 | Only `exclude` lines. UniFi sends this for a port with native network "none" when the last network that it allows is deleted. | `no_vlan`: the port carries nothing. A driver without the capability `port_no_vlan` (or without `vlan_8021q`) gives a commit error, and the port keeps its VLANs. Such a push does not enable a port that is disabled. |
 | `status=disabled` and no line. UniFi sends this when a user disables the port, and also when a user sets native network "none" and blocks all tagged VLANs. | The port is disabled and gets `no_vlan`. A driver without the capability `port_no_vlan` only disables the port, and the port keeps its VLANs. When the driver cannot disable a port, there is a commit error. |
 | Port of a LAG. Without VLAN limits, it has no lines. | When the LAG is refused, there is a commit error, and the port keeps its VLANs, also when it has lines. |
+| Destination port of a mirror session (`opmode=mirror`). It never has lines, also when the user limits its VLANs. | `no_vlan`: the port only sends copies of frames. A driver without the capability `port_no_vlan` only sets the mirror session, and the port keeps its VLANs. When the session is refused (no support, wrong keys, a second session, a protected source port), there is a commit error for the port, and the port keeps its VLANs. |
 
 ## Safety gate
 
