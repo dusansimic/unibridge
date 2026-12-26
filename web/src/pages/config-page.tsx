@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// The targets and their units, for admins.
+// The targets and their units, and the connection to the UniFi controller, for admins.
 import { AlertCircle, Pencil, Plus, Settings2, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useTargets } from "@/api/hooks";
 import { AdminsOnly } from "@/components/config/admins-only";
+import { ControllerCard } from "@/components/config/controller-card";
 import { DeleteTargetDialog, type DeleteRequest } from "@/components/config/delete-target-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
@@ -164,6 +165,7 @@ export function ConfigPage() {
           ))}
         </div>
       )}
+      <ControllerCard />
       {toDelete && (
         <DeleteTargetDialog
           target={toDelete}

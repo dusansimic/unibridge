@@ -6,6 +6,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { openSignedIn, REAL } from "./helpers";
 import { installMockApi } from "./mock-api";
+import { makeController } from "./mock-controller";
 
 const dir = process.env.UB_SHOTS_DIR;
 test.skip(!dir, "set UB_SHOTS_DIR to capture screenshots");
@@ -87,6 +88,10 @@ for (const scheme of schemes) {
     test("config", async ({ page }) => {
       await configShots(page, scheme);
     });
+
+    test("controller", async ({ page }) => {
+      await controllerShots(page, scheme);
+    });
   });
 }
 
@@ -104,6 +109,30 @@ async function configShots(page: Page, suffix: string) {
   await shot(page, `${prefix}-config-confirm-${suffix}`);
 }
 
+/** The card and the page of the controller connection. Nothing is saved. */
+async function controllerShots(page: Page, suffix: string) {
+  test.skip(REAL, "needs a console");
+  const api = (await openSignedIn(page, "/units"))!;
+  const card = page.getByTestId("controller-card");
+  const show = async (name: string) => {
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, `${prefix}-${name}-${suffix}`);
+  };
+  await page.goto("/config");
+  await expect(card).toContainText("optional");
+  await show("controller-off");
+  api.state.controller = makeController(Date.now());
+  await page.goto("/config");
+  await expect(card).toContainText("Certificate pinned");
+  await show("controller-card");
+  await page.goto("/config/controller");
+  await page.getByRole("button", { name: "Get certificate" }).click();
+  await expect(page.getByTestId("certificate")).toBeVisible();
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByTestId("test-result")).toBeVisible();
+  await shot(page, `${prefix}-controller-form-${suffix}`);
+}
+
 test.describe("phone", () => {
   test.use({ colorScheme: "dark", viewport: { width: 390, height: 844 } });
 
@@ -115,6 +144,10 @@ test.describe("phone", () => {
 
   test("config", async ({ page }) => {
     await configShots(page, "phone-dark");
+  });
+
+  test("controller", async ({ page }) => {
+    await controllerShots(page, "phone-dark");
   });
 
   test("plan detail", async ({ page }) => {
@@ -129,5 +162,9 @@ test.describe("phone light", () => {
 
   test("config", async ({ page }) => {
     await configShots(page, "phone-light");
+  });
+
+  test("controller", async ({ page }) => {
+    await controllerShots(page, "phone-light");
   });
 });

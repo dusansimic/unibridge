@@ -31,6 +31,8 @@ type Options struct {
 	Runtime core.Runtime
 	// Config changes the targets. Nil: ConfigService answers unimplemented.
 	Config ConfigManager
+	// Controller owns the connection to the controller API. Nil: ControllerService answers unimplemented.
+	Controller ControllerManager
 	// SessionTTL is the absolute session lifetime. Default 7 days.
 	SessionTTL time.Duration
 	// IdleTTL is the maximum time between two requests of a session. Default 24 hours.
@@ -47,16 +49,17 @@ type Options struct {
 
 // Server is the admin HTTP API.
 type Server struct {
-	store    store.Store
-	runtime  core.Runtime
-	config   ConfigManager
-	log      *slog.Logger
-	version  string
-	secure   bool
-	now      func() time.Time
-	sessions *sessionManager
-	throttle *throttle
-	web      fs.FS
+	store      store.Store
+	runtime    core.Runtime
+	config     ConfigManager
+	controller ControllerManager
+	log        *slog.Logger
+	version    string
+	secure     bool
+	now        func() time.Time
+	sessions   *sessionManager
+	throttle   *throttle
+	web        fs.FS
 }
 
 // New builds an admin server.
@@ -83,15 +86,16 @@ func New(opts Options) (*Server, error) {
 		opts.WebFS = webdist.FS()
 	}
 	s := &Server{
-		store:    opts.Store,
-		runtime:  opts.Runtime,
-		config:   opts.Config,
-		log:      opts.Logger,
-		version:  opts.Version,
-		secure:   opts.SecureCookies,
-		now:      opts.Now,
-		web:      opts.WebFS,
-		throttle: newThrottle(opts.Now),
+		store:      opts.Store,
+		runtime:    opts.Runtime,
+		config:     opts.Config,
+		controller: opts.Controller,
+		log:        opts.Logger,
+		version:    opts.Version,
+		secure:     opts.SecureCookies,
+		now:        opts.Now,
+		web:        opts.WebFS,
+		throttle:   newThrottle(opts.Now),
 	}
 	s.sessions = &sessionManager{
 		store: opts.Store, now: opts.Now, ttl: opts.SessionTTL, idle: opts.IdleTTL,
@@ -113,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle(adminv1connect.NewPlanServiceHandler(&planService{s: s}, icpt))
 	mux.Handle(adminv1connect.NewEventServiceHandler(&eventService{s: s}, icpt))
 	mux.Handle(adminv1connect.NewConfigServiceHandler(&configService{s: s}, icpt))
+	mux.Handle(adminv1connect.NewControllerServiceHandler(&controllerService{s: s}, icpt))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
