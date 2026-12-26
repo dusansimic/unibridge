@@ -136,10 +136,10 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 	return &modelv1.SwitchPlan{Changes: changes, Opaque: op}, nil
 }
 
-// ApplyPorts writes the plan in a safe order: VLAN mode, create VLANs, memberships, PVIDs,
-// port settings, mirror, LAG, delete VLANs. It reads the switch first and skips what is already
-// in place, so applying a plan twice writes nothing the second time. At the end it reads the
-// switch again and reports a change as failed when it is not in effect.
+// ApplyPorts writes the plan in a safe order: VLAN mode, the 802.1Q table (see vlans.go), port settings,
+// mirror, LAG. It reads the switch first and skips what is already in place, so applying a plan twice
+// writes nothing the second time. At the end it reads the switch again and reports a change as failed
+// when it is not in effect.
 // Changes that touch protected ports are refused with a per-change error.
 func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
 	if err := checkUnit(unit); err != nil {
@@ -188,24 +188,30 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 		if st, err = t.readState(ctx); err != nil {
 			return failAll(fmt.Errorf("read switch after the mode change: %w", err))
 		}
+		if !st.dot1q.Enabled {
+			return failAll(errors.New("the switch took the change to 802.1Q mode, but it is still in another mode"))
+		}
 	}
 	b, err := buildSteps(st, desired, sc, t.protected)
 	if err != nil {
 		return failAll(err)
 	}
-	for _, s := range b.steps {
-		var serr error
-		if cerr := ctx.Err(); cerr != nil {
-			serr = fmt.Errorf("%s: skipped: %w", s.desc, cerr)
-		} else if err := s.run(ctx, t.c); err != nil {
-			serr = fmt.Errorf("%s: %w", s.desc, err)
+	vres := t.writeVLANs(ctx, b.vlans, st.dot1q)
+	waiting := b.vlans.pending(vres.table)
+	fail := func(k key, err error) {
+		if failures[k] == nil { // the two LAG groups share a key
+			failures[k] = err
 		}
-		if serr != nil {
-			for _, k := range s.keys {
-				if failures[k] == nil {
-					failures[k] = serr
-				}
-			}
+	}
+	for _, s := range b.steps {
+		m := key{modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, int32(s.enables)}
+		if cerr := ctx.Err(); cerr != nil {
+			fail(s.key, fmt.Errorf("%s: skipped: %w", s.desc, cerr))
+		} else if p := pvidKey(s.enables); s.enables != 0 && (waiting[m] || waiting[p] || vres.stop != nil && (sc[m] || sc[p])) {
+			// The port still has VLANs that it must lose, or not all its new ones.
+			fail(s.key, fmt.Errorf("%s: skipped: the port stays disabled, because its VLANs are not set", s.desc))
+		} else if err := s.run(ctx, t.c); err != nil {
+			fail(s.key, fmt.Errorf("%s: %w", s.desc, err))
 		}
 	}
 
@@ -214,13 +220,25 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 	var verifyErr error
 	if st2, err := t.readState(context.WithoutCancel(ctx)); err != nil {
 		verifyErr = fmt.Errorf("could not verify: %w", err)
+	} else if !st2.dot1q.Enabled {
+		verifyErr = errors.New("could not verify: the switch is not in 802.1Q mode any more")
 	} else if b2, err := buildSteps(st2, desired, sc, t.protected); err != nil {
 		verifyErr = fmt.Errorf("could not verify: %w", err)
 	} else {
 		for _, s := range b2.steps {
-			for _, k := range s.keys {
-				pending[k] = true
-			}
+			pending[s.key] = true
+		}
+		for k := range b2.refused {
+			pending[k] = true
+		}
+		table := tableOf(st2.dot1q)
+		for k := range b.vlans.pending(table) {
+			failures[k] = errors.New(b.vlans.explain(k, table, vres))
+		}
+	}
+	if verifyErr != nil {
+		for k, err := range vres.failed {
+			failures[k] = err
 		}
 	}
 
