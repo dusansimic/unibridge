@@ -21,8 +21,8 @@ import (
 //
 // It works with allow-lists. A value stays only when its key is in the list and the value has the form that this key
 // must have, or when it is one of a few plain words such as "enabled" under a known key. Every other value becomes
-// Mask, also each object with an unknown name. Identities (MAC and IP addresses, host names, port names, UUIDs, unknown
-// field names, unknown parts of a key) become pseudonyms. The same identity gets the same pseudonym for the same salt.
+// Mask, also each object with an unknown name. Identities (MAC and IP addresses, host names, port names, UUIDs, time zones,
+// unknown field names, unknown parts of a key) become pseudonyms. The same identity gets the same pseudonym for the same salt.
 type Fixture struct {
 	salt  []byte
 	check bool            // pseudonyms stay as they are
@@ -121,18 +121,19 @@ var (
 			`this target has no switch support`,
 			`this target cannot change the management VLAN \(requested \d{1,6}\)`,
 		}, "|")),
-		textKey(`(system|locale)\.timezone`, // POSIX, for example CET-1CEST,M3.5.0,M10.5.0/3 or <+0330>-3:30
-			`([A-Z]{3,5}|<[+-]\d{2,4}>)([+-]?\d{1,2}(:\d{2})?)?(([A-Z]{3,5}|<[+-]\d{2,4}>)([+-]?\d{1,2}(:\d{2})?)?(,M\d{1,2}\.\d\.\d(/-?\d{1,3}(:\d{2})?)?){0,2})?`),
 		textKey(`switch\.vlan\.\d+\.(port\.\d+\.)?mode`, `tagged|untagged|exclude`),
 		textKey(`switch\.port\.\d+\.duplex`, `full|half`),
 		textKey(`switch\.port\.\d+\.dot1x\.mode`, `auto|force_authorized|force_unauthorized|mac_based|multi_host`),
 	}
 	nameKeys = regexp.MustCompile(`^(hostname|serial|port_table\.name|switch\.port\.\d+\.name)$`)
+	zoneKeys = regexp.MustCompile(`^(system|locale)\.timezone$`)
 	hostKeys = regexp.MustCompile(`^(ntpclient\.\d+\.server|syslog\.remote\.ip)$`)
 	urlKeys  = regexp.MustCompile(`^(inform_url|mgmt_url|stun_url|uri|url)$`)
 	idKeys   = regexp.MustCompile(`^(request_id|unifi\.(anonymous_controller_id|anonymous_site_id|reporterid|siteid))$`)
 
 	cfgIndex   = regexp.MustCompile(`^\d{1,3}$`)
+	cfgNumber  = regexp.MustCompile(`^\d{1,3}([^0-9A-Za-z]|$)`) // a part that can belong to an address: 44, 44/24 or 44:80
+	cfgPrefix  = regexp.MustCompile(`^\d{1,3}/`)                // the end of an address with a prefix length
 	cfgComment = regexp.MustCompile(`^# (unifi|system|users|vlan|bridge|netconf|dhcpc|route|resolv|switch|syslog|sshd|ntpclient|misc)$`)
 )
 
@@ -210,8 +211,8 @@ func (n *cfgNode) known(parts []string) int {
 	keep := 0
 	for i, p := range parts {
 		next := n.words[p]
-		if next == nil && (p == "*" || cfgIndex.MatchString(p) &&
-			(i == 0 || !cfgIndex.MatchString(parts[i-1])) && (i+1 == len(parts) || !cfgIndex.MatchString(parts[i+1]))) {
+		if next == nil && (p == "*" || cfgIndex.MatchString(p) && (i == 0 || !cfgIndex.MatchString(parts[i-1])) &&
+			(i+1 == len(parts) || !cfgNumber.MatchString(parts[i+1]) || macRe.MatchString(parts[i+1]))) {
 			if next = n.index; next != nil {
 				keep = i + 1
 			}
@@ -245,8 +246,11 @@ var (
 	numberRun = regexp.MustCompile(`\d+(\.\d+)*`)
 
 	defaultName = regexp.MustCompile(`^Port \d{1,3}$`)
-	publicHost  = regexp.MustCompile(`^(localhost|(\d\.)?((ubnt|debian|fedora|centos|europe|us)\.)?pool\.ntp\.org)$`)
-	pseudonym   = regexp.MustCompile(`^((name|id)-[0-9a-f]{8}|host-[0-9a-f]{8}\.invalid|00000000-0000-4000-8000-[0-9a-f]{12})$`)
+	// publicHost has no pool of a region or a country: it shows where the console is.
+	publicHost = regexp.MustCompile(`^(localhost|(\d\.)?((ubnt|debian|fedora|centos)\.)?pool\.ntp\.org)$`)
+	// publicZone does not show where the console is.
+	publicZone = regexp.MustCompile(`^UTC0?$`)
+	pseudonym  = regexp.MustCompile(`^((name|id)-[0-9a-f]{8}|host-[0-9a-f]{8}\.invalid|00000000-0000-4000-8000-[0-9a-f]{12})$`)
 
 	pseudoIPv4 = netip.MustParsePrefix("198.18.0.0/15") // RFC 2544, never routed
 	pseudoIPv6 = netip.MustParsePrefix("2001:db8::/32") // RFC 3849
@@ -369,6 +373,12 @@ func (f *Fixture) cfgKey(s string) string {
 		for i+n < len(parts) && cfgIndex.MatchString(parts[i+n]) {
 			n++
 		}
+		if j := i + n; n >= 3 && j < len(parts) && cfgPrefix.MatchString(parts[j]) {
+			// The address ends in the next part, so the first 4 numbers can be an index and only a part of the address.
+			out = append(out, f.pseudo("id", strings.Join(parts[i:j+1], ".")))
+			i = j + 1
+			continue
+		}
 		if n >= 4 {
 			out = append(out, f.numbers(parts[i:i+n])...)
 			i += n
@@ -400,11 +410,24 @@ func (f *Fixture) numbers(parts []string) []string {
 	if at > 0 {
 		out = append(out, f.pseudo("id", strings.Join(parts[:at], ".")))
 	}
-	out = append(out, f.ident("id", strings.Join(parts[at:at+4], ".")))
+	out = append(out, f.keyAddr(strings.Join(parts[at:at+4], ".")))
 	if at+4 < len(parts) {
 		out = append(out, f.pseudo("id", strings.Join(parts[at+4:], ".")))
 	}
 	return out
+}
+
+// keyAddr returns the pseudonym of 4 numbers of a key. Here, an address without an identity gets one too: 224.203.0.113 can
+// also be the index 224 and a part of a real address.
+func (f *Fixture) keyAddr(s string) string {
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return f.pseudo("id", s)
+	}
+	if f.check && pseudoIPv4.Contains(a) {
+		return s
+	}
+	return f.pseudoAddr(a)
 }
 
 // addAddrs finds the IPv4 addresses in the texts and in the names of v that have no other number next to them.
@@ -457,6 +480,12 @@ func (f *Fixture) leaf(s, path string) string {
 			return s
 		}
 		return f.ident("name", s)
+	case zoneKeys.MatchString(path):
+		// It shows the region. A pseudonym is enough for the replay: it compares the time zone only with the one before.
+		if publicZone.MatchString(s) {
+			return s
+		}
+		return f.pseudo("id", s)
 	case hostKeys.MatchString(path):
 		return f.host(s)
 	case urlKeys.MatchString(path):
@@ -592,11 +621,15 @@ func (f *Fixture) ip(s string) (string, bool) {
 		f.check && (pseudoIPv4.Contains(a) || pseudoIPv6.Contains(a)) {
 		return s, true
 	}
+	return f.pseudoAddr(a), true
+}
+
+func (f *Fixture) pseudoAddr(a netip.Addr) string {
 	sum := f.sum("ip", a.String())
 	if a.Is4() {
-		return netip.AddrFrom4([4]byte{198, 18 | sum[0]&1, sum[1], sum[2]}).String(), true
+		return netip.AddrFrom4([4]byte{198, 18 | sum[0]&1, sum[1], sum[2]}).String()
 	}
 	b := pseudoIPv6.Addr().As16()
 	copy(b[12:], sum)
-	return netip.AddrFrom16(b).String(), true
+	return netip.AddrFrom16(b).String()
 }

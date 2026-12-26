@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,6 +96,10 @@ func play(t *testing.T, set replaySet, files []string, trips []record.File) (ste
 			p.start(start())
 			steps = p.finish(steps, replayStep{File: "restart"}, "")
 		}
+		if _, _, waiting := p.u.runner.Pending(); waiting != trip.CfgWaiting {
+			t.Fatalf("%s: a config push waits in the unit: %v, in the recorded unit: %v (an approval during an inform is not supported: record again)",
+				files[i], waiting, trip.CfgWaiting)
+		}
 		ctl.reply(trip)
 		p.u.runner.InformOnce(t.Context())
 		p.u.e.wg.Wait() // onForgotten
@@ -111,11 +116,13 @@ func play(t *testing.T, set replaySet, files []string, trips []record.File) (ste
 		if got, want := refusedSettings(red.Map(ctl.sent)), refusedSettings(trip.Sent); trip.Sent["default"] == false && !slices.Equal(got, want) {
 			t.Fatalf("%s: the unit reported commit errors for %v, the recorded unit for %v", files[i], got, want)
 		}
-		next := ""
-		if i+1 < len(trips) {
-			next, _ = trips[i+1].Sent["cfgversion"].(string)
+		// The next inform has the version of an applied push. But a reply with only mgmt_cfg can set the version of a push
+		// that still waits, so the recorder tells that.
+		applied := ""
+		if i+1 < len(trips) && !trips[i+1].CfgWaiting {
+			applied, _ = trips[i+1].Sent["cfgversion"].(string)
 		}
-		steps = p.finish(steps, replayStep{File: files[i]}, next)
+		steps = p.finish(steps, replayStep{File: files[i]}, applied)
 	}
 	p.stop()
 	return steps
@@ -145,9 +152,9 @@ func (p *replayPlayer) stop() {
 	p.unsubscribe()
 }
 
-// finish plans a new push, approves the held plan and collects the outcome. next is the cfgversion of the next recorded
-// inform: the recorded admin approved the held plan if it is the one of the plan.
-func (p *replayPlayer) finish(steps []replayStep, step replayStep, next string) []replayStep {
+// finish plans a new push, approves the held plan and collects the outcome. applied is the cfgversion that the recorded
+// unit has applied before its next inform: the recorded admin approved the held plan if it is the one of the plan.
+func (p *replayPlayer) finish(steps []replayStep, step replayStep, applied string) []replayStep {
 	p.t.Helper()
 	u, st := p.u, p.u.e.st
 	select {
@@ -175,7 +182,7 @@ func (p *replayPlayer) finish(steps []replayStep, step replayStep, next string) 
 		}
 	default:
 	}
-	if u.held != nil && next == u.held.cfgver {
+	if u.held != nil && applied == u.held.cfgver {
 		id := u.held.id
 		if err := u.e.ApprovePlan(p.t.Context(), id, "replay"); err != nil {
 			p.t.Fatalf("%s: %v", step.File, err)
@@ -213,7 +220,7 @@ func TestReplayRestartWithHeldPlan(t *testing.T) {
 	t.Parallel()
 	set, files, trips := loadReplaySet(t, "../../testdata/network-10.6.109")
 	again := trips[2] // the first push
-	again.Restart = true
+	again.Restart, again.CfgWaiting = true, true
 	trips = slices.Insert(trips[:4:4], 3, again)
 	files = slices.Insert(files[:4:4], 3, "again")
 	var got []string
@@ -226,11 +233,56 @@ func TestReplayRestartWithHeldPlan(t *testing.T) {
 	}
 }
 
+// A reply with only mgmt_cfg can set the version of a held push. The next inform has that version, but the plan is not
+// approved.
+func TestReplayVersionWithoutApproval(t *testing.T) {
+	t.Parallel()
+	set, files, trips := loadReplaySet(t, "../../testdata/network-10.6.109")
+	mgmt := trips[2] // the first push
+	mgmt.CfgWaiting = true
+	mgmt.Reply = maps.Clone(mgmt.Reply)
+	delete(mgmt.Reply, "system_cfg")
+	noop := trips[3] // its inform has the version of the push
+	waits := noop
+	waits.CfgWaiting = true
+	trips = append(trips[:3:3], mgmt, waits, noop)
+	files = append(files[:3:3], "mgmt", "waits", "noop")
+	var got []string
+	for _, s := range play(t, set, files, trips) {
+		got = append(got, s.File+" "+s.Plan+" "+s.Approved)
+	}
+	want := []string{files[1] + "  ", files[2] + " held ", "waits  applied"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// The session needs the version in mgmt_cfg. When it is masked, the next informs have the same masked version, so only the
+// check of the file can find it.
+func TestReplayMaskedVersion(t *testing.T) {
+	t.Parallel()
+	_, _, trips := loadReplaySet(t, "../../testdata/network-10.6.109")
+	f, red := trips[1], redact.NewFixtureCheck() // the adoption
+	if err := checkReplayFile(red, f); err != nil {
+		t.Fatal(err)
+	}
+	f.Reply = maps.Clone(f.Reply)
+	cfg := f.Reply["mgmt_cfg"].(string)
+	f.Reply["mgmt_cfg"] = regexp.MustCompile(`(?m)^cfgversion=.*$`).ReplaceAllString(cfg, "cfgversion="+redact.Mask)
+	if f.Reply["mgmt_cfg"] == cfg {
+		t.Fatal("the adoption has no version")
+	}
+	if err := checkReplayFile(red, f); err == nil {
+		t.Fatal("the masked version is not found")
+	}
+}
+
 // The same push can come again with other refused settings. The held plan stays, but its errors are new.
 func TestReplayKeptPlanErrors(t *testing.T) {
 	t.Parallel()
 	set, files, trips := loadReplaySet(t, "../../testdata/network-10.6.109")
 	again := trips[2] // the first push
+	again.CfgWaiting = true
 	again.Reply = maps.Clone(again.Reply)
 	again.Reply["system_cfg"] = again.Reply["system_cfg"].(string) + "\nswitch.stp.status=enabled"
 	steps := play(t, set, append(files[:3:3], "again"), append(trips[:3:3], again))
@@ -343,20 +395,8 @@ func loadReplaySet(t *testing.T, dir string) (set replaySet, files []string, tri
 		}
 		var f record.File
 		readJSON(t, filepath.Join(dir, e.Name()), &f)
-		if !reflect.DeepEqual(red.Map(f.Sent), f.Sent) || !reflect.DeepEqual(red.Map(f.Reply), f.Reply) {
-			t.Fatalf("%s has values that the redaction would mask", e.Name())
-		}
-		if errs := refusedSettings(f.Sent); slices.ContainsFunc(errs, func(s string) bool { return strings.HasSuffix(s, ": "+redact.Mask) }) {
-			t.Fatalf("%s: the message of a commit error is masked, so it cannot be compared: %v", e.Name(), errs)
-		}
-		// Without the text of these fields, the session does another thing than the recorded unit, or nothing.
-		for _, k := range []string{
-			"_type", "cmd", "uri", "interval", "port", "port_idx", "unit_id", "source_interface", "outlet_table", "cfgversion", "version",
-			"request_id", "blocked_sta", "mac", "mgmt_cfg", "system_cfg",
-		} {
-			if f.Reply[k] == redact.Mask {
-				t.Fatalf("%s: %s is masked, but the session needs it: add its form to internal/redact/fixture.go", e.Name(), k)
-			}
+		if err := checkReplayFile(red, f); err != nil {
+			t.Fatalf("%s: %v", e.Name(), err)
 		}
 		files, trips = append(files, strings.TrimSuffix(e.Name(), ".json")), append(trips, f)
 	}
@@ -367,6 +407,35 @@ func loadReplaySet(t *testing.T, dir string) (set replaySet, files []string, tri
 		t.Fatal("set.json must have source and forget_after")
 	}
 	return set, files, trips
+}
+
+// checkReplayFile checks that a file is redacted, and that the replay has all that it needs.
+func checkReplayFile(red *redact.Fixture, f record.File) error {
+	if !reflect.DeepEqual(red.Map(f.Sent), f.Sent) || !reflect.DeepEqual(red.Map(f.Reply), f.Reply) {
+		return errors.New("it has values that the redaction would mask")
+	}
+	if errs := refusedSettings(f.Sent); slices.ContainsFunc(errs, func(s string) bool { return strings.HasSuffix(s, ": "+redact.Mask) }) {
+		return fmt.Errorf("the message of a commit error is masked, so it cannot be compared: %v", errs)
+	}
+	// Without the text of these fields, the session does another thing than the recorded unit, or nothing.
+	masked := ""
+	for _, k := range []string{
+		"_type", "cmd", "uri", "interval", "port", "port_idx", "unit_id", "source_interface", "outlet_table", "cfgversion", "version",
+		"request_id", "blocked_sta", "mac", "mgmt_cfg", "system_cfg",
+	} {
+		if f.Reply[k] == redact.Mask {
+			masked = k
+		}
+	}
+	// The same version is also masked in the next informs, so the comparison with them cannot find this.
+	mgmt, _ := f.Reply["mgmt_cfg"].(string)
+	if slices.Contains(strings.Split(mgmt, "\n"), "cfgversion="+redact.Mask) {
+		masked = "cfgversion in mgmt_cfg"
+	}
+	if masked != "" {
+		return fmt.Errorf("%s is masked, but the session needs it: add its form to internal/redact/fixture.go", masked)
+	}
+	return nil
 }
 
 func readJSON(t *testing.T, path string, v any) {

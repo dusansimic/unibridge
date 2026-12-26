@@ -102,7 +102,7 @@ directory outside the checkout, so that git cannot add the private files (`recor
 Then make the set:
 
 1. **Read every file before you commit it.** The repository is public, and a pushed secret cannot be taken back. Look for
-   passwords, keys, names, public IP addresses and MAC addresses of real clients. Compare with the real values
+   passwords, keys, names, public IP addresses, MAC addresses of real clients, and your time zone. Compare with the real values
    too: `grep -rF '<value>' record/record-sw-1`. If a secret is there, correct `internal/redact/fixture.go`, delete the
    recording and record again. Do not edit the files by hand.
 2. Copy only the numbered files to `testdata/network-<version>/`. Do not copy `.salt`.

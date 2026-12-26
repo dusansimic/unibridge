@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +44,16 @@ func TestRecordMode(t *testing.T) {
 	h.waitConnected()
 	h.ctl.push("v1", demoCfg(t))
 	waitFor(t, "held plan", func() bool { return h.unit().HeldPlanID != 0 })
+	n := h.ctl.Count()
+	waitFor(t, "more informs", func() bool { return h.ctl.Count() > n+2 })
+	if err := h.e.ApprovePlan(t.Context(), h.unit().HeldPlanID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// The replay must know how long the push was not applied. The writer can be behind the informs, so wait for the files.
+	want := regexp.MustCompile(`^-+w+-+$`)
+	waitFor(t, "files before, during and after the held plan", func() bool {
+		return want.MatchString(cfgWaiting(t, filepath.Join(h.cfg.Debug.RecordDir, "lab-1")))
+	})
 	h.shutdown()
 
 	if !strings.Contains(log.String(), "level=WARN msg=\""+recordWarning) {
@@ -64,6 +75,28 @@ func TestRecordMode(t *testing.T) {
 			}
 		}
 	}
+}
+
+// cfgWaiting returns one character for each recorded file: w when a config push waited, - when not.
+func cfgWaiting(t *testing.T, dir string) string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := ""
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(b, []byte(`"cfg_waiting": true`)) {
+			marks += "w"
+		} else {
+			marks += "-"
+		}
+	}
+	return marks
 }
 
 // A record directory that cannot be used must not disturb the unit.

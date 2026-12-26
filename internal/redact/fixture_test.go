@@ -4,10 +4,13 @@ package redact
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,6 +92,14 @@ func TestFixtureLeavesNoSecret(t *testing.T) {
 			  "uri":"file://alice/x","mgmt_url":"alice","system_cfg":"syslog.remote.ip=fe80::1%alice\nsystem.timezone=alice\nntpclient.1.server=alice.pool.ntp.org\nswitch.port.1.opmode=alice"}`,
 			[]string{"alice", "Alice", "a4:83", "10.1.2.3", "fe80"},
 		},
+		"an index before an address": {
+			`{"commit_errors":[{"key":"radius.224.203.0.113.44/24.secret"}],"system_cfg":"radius.127.203.0.113.44/24.secret=x\nacl.239.203.0.113.44/32=x\nroute.255.203.0.113.44:80.up=x\nnetconf.203.0/16.ip=x"}`,
+			[]string{"203", "113", "44"},
+		},
+		"the region": {
+			`{"system_cfg":"system.timezone=CET-1CEST,M3.5.0,M10.5.0/3\nlocale.timezone=<+0330>-3:30\nsystem.timezone=GMT0BST,M3.5.0/1,M10.5.0\nlocale.timezone=Asia/Tokyo\nntpclient.1.server=0.europe.pool.ntp.org\nntpclient.2.server=us.pool.ntp.org"}`,
+			[]string{"CET", "CEST", "M3.5.0", "0330", "3:30", "GMT", "BST", "Asia", "Tokyo", "europe", "us.pool"},
+		},
 	}
 	f, check := NewFixture([]byte("salt")), NewFixtureCheck()
 	for name, tc := range tests {
@@ -124,7 +135,7 @@ func TestFixtureKeepsConfig(t *testing.T) {
 		"model":"US8","version":"7.4.1.16850","server_time_in_utc":"1798198935167","ip":"127.0.0.1","netmask":"255.255.255.0","commit_errors":[{"key":"switch.vlan.*.port.9.mode","message":"invalid value"}],
 		"sys_stats":{"cpu":1.5,"mem_total":134217728},"port_table":[{"name":"Port 3","speed":1000,"tx_bytes-r":0,"mac_table":[]}],
 		"mgmt_cfg":"capability=notif,fastapply-bg,notif-assoc-stat\nselfrun_guest_mode=pass\nmgmt_url=https://127.0.0.1:8443/manage/site/default\nuse_aes_gcm=1\n",
-		"system_cfg":"# switch\nswitch.managementvlan=1\nswitch.vlan.2.id=10\nswitch.vlan.2.port.3.mode=untagged\nswitch.port.3.pvid=20\nswitch.port.3.name=Port 3\nswitch.port.3.opmode=switch\nswitch.mtu=9216\nunifi.version=11.1.61\nunifi.mcip=239.254.127.63\nsystem.timezone=CET-1CEST,M3.5.0,M10.5.0/3\nsystem.timezone=<+0330>-3:30\nlocale.timezone=<-02>2<-01>,M3.5.0/-1,M10.5.0/0\nsystem.timezone=UTC0\nntpclient.1.server=0.ubnt.pool.ntp.org\n"}`
+		"system_cfg":"# switch\nswitch.managementvlan=1\nswitch.vlan.2.id=10\nswitch.vlan.2.port.3.mode=untagged\nswitch.port.3.pvid=20\nswitch.port.3.name=Port 3\nswitch.port.3.opmode=switch\nswitch.mtu=9216\nunifi.version=11.1.61\nunifi.mcip=239.254.127.63\nsystem.timezone=UTC\nlocale.timezone=UTC0\nntpclient.1.server=0.ubnt.pool.ntp.org\n"}`
 	in := decode(t, doc)
 	if got := NewFixture(nil).Map(in); !reflect.DeepEqual(got, in) {
 		t.Errorf("got  %s\nwant %s", encode(t, got), encode(t, in))
@@ -219,6 +230,76 @@ func TestFixturePseudonyms(t *testing.T) {
 	}
 	if other := NewFixture([]byte("b")).Map(decode(t, doc)); other["mac"] == mac || other["ip"] == ip {
 		t.Error("the pseudonyms must depend on the salt")
+	}
+}
+
+// An index directly before an address must not make a part of the address readable, whatever the number is: 224.203.0.113 is
+// a multicast address, and 224.203.0.113.44/24 is not.
+func TestFixtureHidesAddressesInKeys(t *testing.T) {
+	f, check := NewFixture([]byte("salt")), NewFixtureCheck()
+	r := rand.New(rand.NewPCG(36, 0))
+	pick := func(list ...string) string { return list[r.IntN(len(list))] }
+	pseudonyms := regexp.MustCompile(`id-[0-9a-f]{8}|198\.1[89]\.\d+\.\d+|(?i:02:00:00(:[0-9a-f]{2}){3}|0200\.00[0-9a-f]{2}\.[0-9a-f]{4})|2001:db8::[0-9a-f:]+`)
+	split := regexp.MustCompile(`[^0-9a-zA-Z]+`)
+	for i := range 4 * 1000 {
+		index := strconv.Itoa(i % 1000)
+		// The numbers of the address are not in the other parts of the key.
+		n := map[string]bool{index: true, "18": true, "19": true, "1": true, "2": true, "3": true, "10": true, "24": true, "80": true}
+		octet := func() string {
+			for {
+				if s := strconv.Itoa(r.IntN(256)); !n[s] {
+					n[s] = true
+					return s
+				}
+			}
+		}
+		a := []string{octet(), octet(), octet(), octet()}
+		real := a
+		addr := strings.Join(a, ".")
+		switch r.IntN(8) {
+		case 0:
+			real = a[:2+r.IntN(2)] // a short prefix: 203.0.113/24
+			addr = strings.Join(real, ".") + "/24"
+		case 1:
+			real = []string{"9abc", "5de7", "310c"}
+			addr = strings.Join(real, ".")
+		case 2:
+			real = []string{"9a", "bc", "5d", "e7", "31", "0c"}
+			addr = strings.Join(real, ":")
+		case 3:
+			real = []string{"2a00", "1450", "4001", "8a"}
+			addr = "2a00:1450:4001::8a"
+		}
+		if n["31"] && strings.HasPrefix(addr, "9a:") {
+			continue
+		}
+		key := pick("", "acl.", "radius.10.", "x.224.", "netconf.", "dhcpc.", "switch.port.", "switch.vlan.2.port.", "resolv.nameserver.", "sshd.auth.key.", "switch.port.3.name.") +
+			index + "." + addr + pick("", "/24", ":80", "-80", "_80", "%eth0") + pick("", ".secret", ".ip", ".status", ".10", ".10.3.ip", "."+strings.Join([]string{"10", "3", "2", "1"}, "."))
+		// The same numbers can also be in another place, alone or with the index.
+		other := pick("127.0.0.1", strings.Join(a, "."), index+"."+strings.Join(a[:3], "."))
+		in := map[string]any{"ip": other, "system_cfg": key + "=enabled", "commit_errors": []any{map[string]any{"key": key}}}
+		got := f.Map(in)
+		cfg, errKey := got["system_cfg"].(string), got["commit_errors"].([]any)[0].(map[string]any)["key"].(string)
+		if cfg != errKey+"="+Mask {
+			t.Fatalf("%s: %q in system_cfg, %q in commit_errors", key, cfg, errKey)
+		}
+		for _, part := range split.Split(pseudonyms.ReplaceAllString(errKey, ""), -1) {
+			if slices.Contains(real, part) {
+				t.Fatalf("%q (with ip %s) becomes %q: %s is readable", key, other, errKey, part)
+			}
+		}
+		if again := check.Map(got); !reflect.DeepEqual(again, got) {
+			t.Fatalf("%s: the check changed %v to %v", key, got, again)
+		}
+	}
+}
+
+// The replay sees a change of the time zone, but not the time zone.
+func TestFixtureTimeZonePseudonyms(t *testing.T) {
+	got := NewFixture(nil).Map(map[string]any{"system_cfg": "system.timezone=CET-1CEST\nlocale.timezone=CET-1CEST\nsystem.timezone=EST5EDT"})
+	m := regexp.MustCompile(`^system\.timezone=(id-\w{8})\nlocale\.timezone=(id-\w{8})\nsystem\.timezone=(id-\w{8})$`).FindStringSubmatch(got["system_cfg"].(string))
+	if m == nil || m[1] != m[2] || m[1] == m[3] {
+		t.Fatalf("got %v", got)
 	}
 }
 
