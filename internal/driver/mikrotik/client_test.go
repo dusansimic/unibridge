@@ -89,6 +89,7 @@ func TestTLS(t *testing.T) {
 		{"pin with http", "http://127.0.0.1:1", map[string]string{"cert_sha256": pin}, "need https"},
 		{"ca_file with http", "http://127.0.0.1:1", map[string]string{"ca_file": ca}, "need https"},
 		{"no file", d.URL(), map[string]string{"ca_file": ca + ".none"}, "ca_file"},
+		{"endless file", d.URL(), map[string]string{"ca_file": "/dev/zero"}, "not a regular file"},
 		{"http to the network", "http://192.0.2.1", nil, "password"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

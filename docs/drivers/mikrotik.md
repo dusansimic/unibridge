@@ -203,7 +203,7 @@ The driver checks the layout at start and on each read. It does not repair a lay
 | An interface list as a bridge port, or in a VLAN table entry | Name each interface |
 | A VLAN table entry with several VLAN IDs (`vlan-ids=10,20` or `10-20`) | Make one entry for each VLAN |
 | A disabled VLAN table entry | Remove it, or enable it |
-| A bridge or a port with a comma in its name | Rename it |
+| A bridge, a port or a VLAN member whose name has a comma or a backslash, or starts with a space, `"` or `*` | Rename it. RouterOS can read such a name as another interface, for example `*3` as an ID. |
 
 A disabled interface is not a problem: a port that unibridge disables stays in the bridge.
 
@@ -259,8 +259,11 @@ in effect gets an error.
 A failed step does not stop the steps that do not depend on it. The changes of a port with a failed step get an error:
 
 - When a write of step 1 or 2 fails for a port, the driver does not change this bridge port. It keeps its old PVID.
-- When a step of a port fails, the driver does not remove the old VLANs of this port. It also does not remove a VLAN
-  entry that the port must leave first.
+- When a step of a port fails, the driver does not do step 4 for this port, so it keeps its old VLANs. It also does not
+  remove a VLAN entry that the port must leave first.
+- One case can cut off a device: a port that goes from untagged to tagged in a VLAN sends this VLAN with a tag from
+  step 1 or 2 on. When a later step of this port fails, a device that does not know tags has no connection. Push the
+  configuration again, or set the port by hand.
 - When a write of step 4 fails, the port already has its new PVID, and it can also keep old VLANs.
 
 When the plan has only a PVID change for a port, the driver never changes the frame types or the ingress filtering of
@@ -283,6 +286,10 @@ full list:
 ```
 
 Here `ether2` is a port that had VLAN 20 before, and `ether1` is the uplink.
+
+A VLAN with a protected port as a member is not removed: the change gets an error. When the uplink has a VLAN that UniFi
+does not know, each push has this error. Until one push has no error, unibridge holds each push for approval as a first
+push. Add the VLAN in UniFi, or remove it from the uplink by hand.
 
 Do this when no apply runs. RouterOS has no compare-and-set. The driver reads the table again directly before each
 write, but a change by hand in the few milliseconds between the read and the write can be lost. Print the entry
