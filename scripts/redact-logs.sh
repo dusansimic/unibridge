@@ -56,6 +56,8 @@ export REDACT_FIXED="unifi-dev-pass
 root-dev-pass
 unibridge-dev-pass
 e2e-admin-pass-1234
+E2e-Wifi-Key-4711
+e2e-radius-secret
 ${UB_CTRL_PASS:-}"
 
 # A list in a file, not a pipe into the loop: an error of find must stop the script.

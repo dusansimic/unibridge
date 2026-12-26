@@ -6,6 +6,7 @@ and applies the configuration pushed by UniFi to the real device through a drive
 
 The first driver is `tplink-ess` for the TP-Link TL-SG108E (V6) switch. The driver `mikrotik` is for MikroTik switches
 with RouterOS 7; nobody has tested it on real hardware yet. A `sim` driver is available for development.
+Wireless access point units are experimental, see [`docs/wireless.md`](docs/wireless.md).
 An admin API (ConnectRPC) and a web UI show units, held plans, events and users.
 
 **Status: early development.** Do not use it on a network you cannot reach without it.
@@ -56,7 +57,8 @@ simulated switches. CI runs both.
 | `tplink-ess` driver (TL-SG108E V6): VLAN, PVID, port enable, speed, mirror, static LAG | works in unit tests and on the author's switch; read `docs/drivers/tplink-ess.md` first |
 | `linux-bridge` driver (Linux bridge or DSA switch): VLAN, PVID, port enable | works with a kernel bridge in tests; **not tested on real switch hardware**, read `docs/drivers/linux-bridge.md` first |
 | `mikrotik` driver (RouterOS 7): VLAN, PVID, port enable, management VLAN read | **not tested on real hardware**; works with a fake device and RouterOS CHR in a VM; read `docs/drivers/mikrotik.md` first |
-| Safety gate: plans are held for approval (first push, wide change, management VLAN path, VLAN removal, VLAN mode change) | works |
+| Safety gate: plans are held for approval (first push, wide change, management VLAN path, VLAN removal, VLAN mode change, Wi-Fi country change) | works |
+| Wireless units (UniFi access point models): WLANs, radios, clients | **experimental**; only with the `sim` driver, there is no driver for a real access point yet, see `docs/wireless.md` |
 | Protected ports (the uplink is always protected) | works |
 | Admin API, sessions, users, event stream | works |
 | Web UI (units, plans, events, targets, users) | works, still changing |
@@ -66,7 +68,7 @@ simulated switches. CI runs both.
 | Container image (amd64 and arm64) | works, see `docs/deploy.md` |
 | Debian package with systemd service (amd64 and arm64) | works in tests; not yet tested on a real Raspberry Pi, see `docs/deploy.md` |
 | Other drivers | not yet; see `docs/adding-a-driver.md` |
-| Routers, access points, PoE, port statistics beyond packet counters | not yet |
+| Routers, PoE, port statistics beyond packet counters | not yet |
 | OAuth login, Postgres storage | not yet |
 | Re-adoption flow tested end to end against a real controller | not yet |
 
@@ -75,8 +77,8 @@ simulated switches. CI runs both.
 - unibridge changes the configuration of a real switch. A wrong VLAN setting can cut the management path.
 - The uplink port is always protected. unibridge refuses any change to a protected port, even if you do not list it.
 - The first config push after adoption is always held. Read the plan before you approve it.
-- A plan that changes many ports, the management VLAN, removes a used VLAN or switches the VLAN mode
-  of the switch is held too. The VLAN mode rule cannot be switched off.
+- A plan that changes many ports, the management VLAN, removes a used VLAN, switches the VLAN mode
+  of the switch or changes the Wi-Fi country is held too. The VLAN mode and country rules cannot be switched off.
 - Credentials in the config file are names of environment variables, never the secrets themselves. A secret that an admin
   stores with the admin API is encrypted in the database, see [`docs/deploy.md`](docs/deploy.md#stored-secrets).
 - Keep the admin listener on `127.0.0.1`. Use a TLS reverse proxy for remote access and set
@@ -87,6 +89,7 @@ simulated switches. CI runs both.
 
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
 - Configuration: [`unibridge.example.yaml`](unibridge.example.yaml); targets: [`docs/deploy.md`](docs/deploy.md#targets)
+- Wireless units: [`docs/wireless.md`](docs/wireless.md)
 - Deploy with a container or a Debian package: [`docs/deploy.md`](docs/deploy.md)
 - Make a release: [`docs/releasing.md`](docs/releasing.md)
 - Dev controller and e2e test: [`docs/dev-controller.md`](docs/dev-controller.md)

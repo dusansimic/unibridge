@@ -1052,10 +1052,14 @@ func TestCheckTarget(t *testing.T) {
 		change func(*config.Target)
 		want   string
 	}{
-		"ok":         {func(*config.Target) {}, ""},
-		"driver":     {func(c *config.Target) { c.Driver = "nonexistent" }, "nonexistent"},
-		"model":      {func(c *config.Target) { c.Units[0].Model = "NOPE" }, "units[0].model"},
-		"not switch": {func(c *config.Target) { c.Units[0].Model = "U7PG2" }, "units[0].model"},
+		"ok":           {func(*config.Target) {}, ""},
+		"driver":       {func(c *config.Target) { c.Driver = "nonexistent" }, "nonexistent"},
+		"model":        {func(c *config.Target) { c.Units[0].Model = "NOPE" }, "units[0].model"},
+		"gateway":      {func(c *config.Target) { c.Units[0].Model = "UGW3" }, "units[0].model"},
+		"access point": {func(c *config.Target) { c.Units[0].Model = "UAL6"; c.Units[0].Ports = config.Ports{} }, ""},
+		"access point with ports": {func(c *config.Target) {
+			c.Units[0].Model, c.Units[0].Ports = "UAL6", config.Ports{Uplink: 8}
+		}, "units[0].ports"},
 		"env":        {func(c *config.Target) { c.Credentials.UsernameEnv = "UNIBRIDGE_TEST_NOT_SET" }, "username_env"},
 		"same index": {func(c *config.Target) { c.Units = append(c.Units, c.Units[0]) }, "units[1].index"},
 	} {

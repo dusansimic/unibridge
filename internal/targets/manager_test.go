@@ -960,6 +960,26 @@ func TestCompareKnowsAllFields(t *testing.T) {
 	}
 }
 
+// An access point unit has no ports settings: the spec that an editor gets has none, and a request with some is refused.
+func TestAccessPointUnit(t *testing.T) {
+	e := newEnv(t)
+	spec := simSpec("wifi")
+	spec.Options = map[string]string{"radios": "2g,5g"}
+	spec.Units[0].Model, spec.Units[0].Ports = "UAL6", nil
+	if got := e.create(spec).GetSpec().GetUnits()[0]; got.GetPorts() != nil {
+		t.Fatalf("ports %v", got.GetPorts())
+	}
+	if got, err := e.update("wifi", func(s *adminv1.TargetSpec) { s.UnhealthyAfter = 9 }); err != nil || got.GetSpec().GetUnits()[0].GetPorts() != nil {
+		t.Fatalf("update: %v, %v", got, err)
+	}
+	_, err := e.update("wifi", func(s *adminv1.TargetSpec) {
+		s.Units[0].Ports = &adminv1.PortSpec{Uplink: 1, Protected: []int32{1, 2}}
+	})
+	if err == nil || !strings.Contains(err.Error(), "units[0].ports") {
+		t.Fatalf("ports of an access point: %v", err)
+	}
+}
+
 func TestConfigOptions(t *testing.T) {
 	o := ConfigOptions()
 	drivers := map[string]bool{}
@@ -972,6 +992,13 @@ func TestConfigOptions(t *testing.T) {
 	i := slices.IndexFunc(o.GetModels(), func(m *adminv1.ModelOption) bool { return m.GetModel() == "US8" })
 	if i < 0 || o.GetModels()[i].GetPortCount() < 8 || o.GetModels()[i].GetDisplay() == "" {
 		t.Fatalf("models %v", o.GetModels())
+	}
+	i = slices.IndexFunc(o.GetModels(), func(m *adminv1.ModelOption) bool { return m.GetModel() == "UAL6" })
+	if i < 0 || o.GetModels()[i].GetPortCount() != 0 || o.GetModels()[i].GetKind() != adminv1.UnitKind_UNIT_KIND_ACCESS_POINT {
+		t.Fatalf("models %v", o.GetModels())
+	}
+	if slices.ContainsFunc(o.GetModels(), func(m *adminv1.ModelOption) bool { return m.GetModel() == "UP1" }) {
+		t.Fatal("a smart plug is not an access point")
 	}
 	if !slices.Equal(o.GetGateRules(), []string{"first-push", "wide-change", "mgmt-path", "vlan-removal"}) {
 		t.Fatalf("rules %v", o.GetGateRules())

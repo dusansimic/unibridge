@@ -87,6 +87,25 @@ type SavedState struct {
 	Written *Written `json:"written,omitempty"`
 }
 
+// HasConfig reports whether has is true for one of the configs in s.
+func (s SavedState) HasConfig(has func(systemCfg string) bool) bool {
+	return has(s.SystemCfg) || has(s.PendingSystemCfg) || s.Written != nil && has(s.Written.SystemCfg)
+}
+
+// noVersion is what a device without a config reports first. Network 11.1.61 then sends the config again. Network 10.6.109
+// can take over the version of the device instead, so askAgain changes it until the config comes.
+const noVersion = "?"
+
+// WithoutConfig returns s without the content of the pushes. A session that resumes with it asks the controller for its
+// config: without the content nothing tells whether the device has all of it.
+func (s SavedState) WithoutConfig() SavedState {
+	if s.Adopted {
+		s.CfgVersion = noVersion
+	}
+	s.SystemCfg, s.PendingSystemCfg, s.PendingCfgVersion, s.Provisioned, s.Written = "", "", "", nil, nil
+	return s
+}
+
 // Written is a push on the device.
 type Written struct {
 	Push
@@ -96,6 +115,15 @@ type Written struct {
 // partVersion is what the unit reports when the device has only a part of a push. A device has this version before its
 // first push, so the controller sends its config again.
 const partVersion = "0"
+
+// otherVersion returns a version that is no config of the controller and that differs from ver. The controller can send a
+// config with the version partVersion or noVersion, after it took it over from the device.
+func otherVersion(ver string) string {
+	if ver == partVersion {
+		return noVersion
+	}
+	return partVersion
+}
 
 // reported returns the push that the session can report for w.
 func (w Written) reported() Push {
@@ -167,6 +195,9 @@ type Runner struct {
 	// rebasing is true during rebase: its steps are not saved, because a restart cannot go on in the middle of it.
 	rebasing bool
 
+	// asking is true while a session that resumed without its config waits for the controller to send it again.
+	asking bool
+
 	rejects int // HTTP 400 replies in a row that can mean a forget; only InformOnce uses it
 }
 
@@ -211,6 +242,8 @@ func NewRunner(o Options) *Runner {
 		so.Payload = inform.PayloadFunc(func(m map[string]any, now time.Time, _ inform.SessionState) { o.Fill(m, now) })
 	}
 	r.sess = inform.NewSessionWith(o.Descriptor, o.InformURL, o.Now(), so)
+	st := r.sess.State()
+	r.asking = o.Resume != nil && st.Adopted && st.CfgVersion == noVersion && st.SystemCfg == "" && st.PendingSystemCfg == ""
 	if r.sess.Adopted() {
 		r.state = StateAdopting // a resumed session is connected after the first answered inform
 	}
@@ -358,7 +391,7 @@ func (r *Runner) save() error {
 func (r *Runner) rebase(written Written, wanted Push) error {
 	p := written.reported()
 	if p.CfgVersion == wanted.CfgVersion {
-		p.CfgVersion = partVersion // else the controller would take the wanted push as applied
+		p.CfgVersion = otherVersion(wanted.CfgVersion) // else the controller would take the wanted push as applied
 	}
 	r.rebasing = true
 	err := errors.Join(r.setPending(p), r.sess.MarkApplied(p.CfgVersion), r.setPending(wanted))
@@ -448,6 +481,21 @@ func (r *Runner) MarkWritten(cfgversion, systemCfg string, done bool) error {
 		r.wentBack()
 	}
 	if err != nil {
+		return fmt.Errorf("inform: save session state: %w", err)
+	}
+	return nil
+}
+
+// PendAgain makes the applied push pending again, because the device does not have all of it. The unit does not report its
+// version until the next MarkApplied. It does nothing when a push is pending.
+func (r *Runner) PendAgain() error {
+	r.pushMu.Lock()
+	defer r.pushMu.Unlock()
+	p := r.applied()
+	if _, _, ok := r.sess.Pending(); ok || r.writing || p.SystemCfg == "" {
+		return nil
+	}
+	if err := r.rebase(Written{Push: p}, p); err != nil {
 		return fmt.Errorf("inform: save session state: %w", err)
 	}
 	return nil
@@ -603,6 +651,28 @@ func (r *Runner) InformOnce(ctx context.Context) {
 	r.handle(effects, ForgetSetDefault)
 	if back {
 		r.wentBack()
+	}
+	r.askAgain()
+}
+
+// askAgain changes the version that a session without its config reports, after a reply that did not bring the config.
+// Network 10.6.109 takes over an unknown version that comes soon after a push, and sends nothing while the unit reports
+// that same version. Only a later change makes it send the config.
+func (r *Runner) askAgain() {
+	r.pushMu.Lock()
+	defer r.pushMu.Unlock()
+	if !r.asking {
+		return
+	}
+	st := r.sess.State()
+	if !st.Adopted || st.SystemCfg != "" || st.PendingSystemCfg != "" {
+		r.asking = false
+		return
+	}
+	// The controller sets the version without a config in the same way.
+	reply, err := json.Marshal(map[string]string{"_type": "setparam", "mgmt_cfg": "cfgversion=" + otherVersion(st.CfgVersion)})
+	if err == nil {
+		r.sess.Apply(r.o.Now(), reply)
 	}
 }
 

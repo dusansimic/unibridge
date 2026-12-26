@@ -61,6 +61,8 @@ export interface UnitForm {
   stored: boolean;
   index: string;
   model: string;
+  /** The model is an access point: the unit has no ports settings. `ports` keeps the values of the form. */
+  accessPoint: boolean;
   macAuto: boolean;
   mac: string;
   serialAuto: boolean;
@@ -103,12 +105,13 @@ export function emptyOption(): OptionForm {
   };
 }
 
-export function newUnit(index: number, model = DEFAULT_MODEL): UnitForm {
+export function newUnit(index: number, model = DEFAULT_MODEL, accessPoint = false): UnitForm {
   return {
     id: nextId(),
     stored: false,
     index: String(index),
     model,
+    accessPoint,
     macAuto: true,
     mac: "",
     serialAuto: true,
@@ -186,6 +189,7 @@ function unitForm(u: UnitSpec): UnitForm {
     stored: true,
     index: String(u.index),
     model: u.model,
+    accessPoint: !u.ports, // the server sends the ports of each switch unit
     macAuto: u.mac === "auto",
     mac: u.mac === "auto" ? "" : u.mac,
     serialAuto: u.serial === "auto",
@@ -234,6 +238,20 @@ export function formFromSpec(spec: TargetSpec): TargetForm {
   };
 }
 
+function portSpec(p: PortsForm) {
+  return {
+    uplink: p.uplink,
+    protected: p.protected,
+    map: p.mapOn
+      ? Object.fromEntries(
+          Object.entries(p.map)
+            .filter(([, v]) => v.trim() !== "")
+            .map(([k, v]) => [Number(k), int(v)]),
+        )
+      : {},
+  };
+}
+
 export function toSpec(f: TargetForm): TargetSpec {
   const options: Record<string, string> = {};
   const secretOptions: Record<string, Secret> = {};
@@ -262,17 +280,7 @@ export function toSpec(f: TargetForm): TargetSpec {
       model: u.model,
       mac: u.macAuto ? "auto" : u.mac.trim(),
       serial: u.serialAuto ? "auto" : u.serial.trim(),
-      ports: {
-        uplink: u.ports.uplink,
-        protected: u.ports.protected,
-        map: u.ports.mapOn
-          ? Object.fromEntries(
-              Object.entries(u.ports.map)
-                .filter(([, v]) => v.trim() !== "")
-                .map(([k, v]) => [Number(k), int(v)]),
-            )
-          : {},
-      },
+      ports: u.accessPoint ? undefined : portSpec(u.ports),
       gate: {
         enabled: u.gate.enabled,
         maxPorts: int(u.gate.maxPorts),

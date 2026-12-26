@@ -6,8 +6,12 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"sync"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/dusansimic/unibridge/internal/config"
+	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 	"github.com/dusansimic/unibridge/internal/redact"
 )
 
@@ -29,16 +33,66 @@ func secretValues(tc *config.Target, password string) []string {
 	for _, v := range all {
 		out = append(out, redact.Forms(v)...)
 	}
-	slices.SortFunc(out, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	slices.SortFunc(out, longestFirst)
 	return out
 }
 
-// mask removes the secrets of the target from a text of the driver.
+func longestFirst(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b)) }
+
+// pushSecrets are the passphrases of the Wi-Fi pushes of this process, in all their forms. A driver has them, so they
+// are masked in each text that comes from a driver, also after a later push.
+type pushSecrets struct {
+	mu     sync.RWMutex
+	values []string
+}
+
+// addPushSecrets masks the passphrases of cfg from now on: in the texts of the drivers and in the log.
+func (e *Engine) addPushSecrets(cfg *modelv1.WirelessConfig) {
+	var keys []string
+	for _, w := range cfg.GetWlans() {
+		if k := w.GetPassphrase(); k != "" {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	e.pushed.mu.Lock()
+	for _, k := range keys {
+		e.pushed.values = append(e.pushed.values, redact.Forms(k)...)
+	}
+	slices.Sort(e.pushed.values)
+	e.pushed.values = slices.Compact(e.pushed.values)
+	e.pushed.mu.Unlock()
+	if e.tun.addSecrets != nil {
+		e.tun.addSecrets(keys...)
+	}
+}
+
+// mask removes the secrets of the target and the passphrases of the pushes from a text of the driver.
 func (t *targetRT) mask(s string) string {
-	for _, v := range t.secrets {
+	t.e.pushed.mu.RLock()
+	all := slices.Concat(t.secrets, t.e.pushed.values)
+	t.e.pushed.mu.RUnlock()
+	slices.SortFunc(all, longestFirst)
+	for _, v := range all {
 		s = strings.ReplaceAll(s, v, redact.Mask)
 	}
 	return s
+}
+
+// maskChanges returns copies of the changes without secrets: they are stored and shown.
+func (t *targetRT) maskChanges(changes []*modelv1.Change) []*modelv1.Change {
+	out := make([]*modelv1.Change, len(changes))
+	for i, c := range changes {
+		c = proto.CloneOf(c)
+		c.Field, c.OldValue, c.NewValue = t.mask(c.Field), t.mask(c.OldValue), t.mask(c.NewValue)
+		for j, tag := range c.Tags {
+			c.Tags[j] = t.mask(tag)
+		}
+		out[i] = c
+	}
+	return out
 }
 
 // maskErr is mask for an error of the driver: the text goes to LastError, the events, the log and the API. The result

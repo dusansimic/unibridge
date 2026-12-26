@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 
 	"oddparts.dev/unifi-emu/catalog"
@@ -16,6 +17,22 @@ import (
 
 // MaxSerialLen is the longest serial that Network 11 accepts.
 const MaxSerialLen = 12
+
+// The device types of the model catalog that unibridge presents.
+const (
+	TypeSwitch      = "usw"
+	TypeAccessPoint = "uap"
+)
+
+// radioNames are the fixed radio names of an access point, by UniFi radio code. The names matter: with wifi0 and wifi1
+// the controller makes two interfaces with one name and puts WLANs into a wrong bridge. 6 GHz (rax0) is not supported.
+var radioNames = map[string]string{"ng": "ra0", "na": "rai0"}
+
+// HasRadio reports whether unibridge can present a radio of this access point model. Some uap models are not access
+// points, for example a smart plug.
+func HasRadio(prof catalog.ModelProfile) bool {
+	return slices.ContainsFunc(prof.Radios, func(r inform.Radio) bool { return radioNames[r.Radio] != "" })
+}
 
 // IdentityInput is what identity derivation needs.
 type IdentityInput struct {
@@ -27,6 +44,8 @@ type IdentityInput struct {
 	Serial    string // "auto" or at most MaxSerialLen characters
 	DeviceMAC string // the real MAC the driver reports; may be empty
 	IP        string // management IP to report
+	// Bands are the radio codes (ng, na) that the device has. Only an access point uses them.
+	Bands []string
 }
 
 // Identity is the resolved identity of a unit.
@@ -41,8 +60,22 @@ func ResolveIdentity(in IdentityInput) (Identity, error) {
 	if !ok {
 		return Identity{}, fmt.Errorf("inform: unknown UniFi model %q (not in the model catalog)", in.Model)
 	}
-	if prof.Type != "usw" {
-		return Identity{}, fmt.Errorf("inform: model %q has type %q, only switches (usw) are supported", in.Model, prof.Type)
+	var radios []inform.Radio
+	switch prof.Type {
+	case TypeSwitch:
+	case TypeAccessPoint:
+		for _, r := range prof.Radios {
+			if name := radioNames[r.Radio]; name != "" && slices.Contains(in.Bands, r.Radio) {
+				r.Name = name
+				radios = append(radios, r)
+			}
+		}
+		if len(radios) == 0 {
+			return Identity{}, fmt.Errorf("inform: model %q and the device have no 2.4 GHz or 5 GHz radio in common", in.Model)
+		}
+	default:
+		return Identity{}, fmt.Errorf("inform: model %q has type %q, only switches (usw) and access points (uap) are supported",
+			in.Model, prof.Type)
 	}
 	mac, err := ResolveMAC(in.MAC, in.DeviceMAC, in.Target, in.Index)
 	if err != nil {
@@ -78,6 +111,7 @@ func ResolveIdentity(in IdentityInput) (Identity, error) {
 			UDAPIVersion: prof.UDAPIVersion,
 			UDAPICaps:    prof.UDAPICaps,
 			Ports:        prof.Ports,
+			Radios:       radios,
 			HWCaps:       prof.HWCaps,
 		},
 	}, nil
