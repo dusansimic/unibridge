@@ -253,10 +253,22 @@ func (t *Target) checkBridge(bridges []bridgeRecord) (bridgeRecord, error) {
 		return br, fmt.Errorf("bridge %q has mvrp on, turn it off: it changes the VLAN table by itself", br.Name)
 	case atoi(br.PVID) == 0 || !validFrameTypes(br.FrameTypes):
 		return br, fmt.Errorf("bridge %q reports no valid pvid and frame-types", br.Name)
-	case strings.Contains(br.Name, ","):
-		return br, fmt.Errorf("bridge %q has a comma in its name, rename it", br.Name)
 	}
-	return br, nil
+	return br, checkName(br.Name)
+}
+
+// reBadName matches the names that RouterOS does not take as they are in a list of names. Measured on 7.24.8 and
+// 7.25.3: it reads "*3" as an ID, drops a space at the start, and removes quotes around a name. So such a name can mean
+// another interface, for example a protected port. A backslash is refused to be safe.
+var reBadName = regexp.MustCompile(`^[*"\s]|[,\\]`)
+
+// checkName refuses an interface name that the driver cannot write to the VLAN table safely.
+func checkName(name string) error {
+	if reBadName.MatchString(name) {
+		return fmt.Errorf("the name of the interface %q has a comma or a backslash, or starts with a space, a quote or "+
+			"\"*\": RouterOS can read it as another interface, rename it", name)
+	}
+	return nil
 }
 
 // addBridgePorts reads the ports of the bridge and checks the device ports.
@@ -269,8 +281,8 @@ func (t *Target) addBridgePorts(st *state, ports []portRecord) error {
 		if _, ok := st.ifaces[p.Interface]; !ok {
 			return fmt.Errorf("bridge %q has the interface list %q as a port: add each interface as a port", st.bridge, p.Interface)
 		}
-		if strings.Contains(p.Interface, ",") {
-			return fmt.Errorf("bridge port %q has a comma in its name, rename it", p.Interface)
+		if err := checkName(p.Interface); err != nil {
+			return err
 		}
 		st.bridged[p.Interface] = &member{
 			id: p.ID, pvid: cmp.Or(atoi(p.PVID), defaultVLAN), frameTypes: cmp.Or(p.FrameTypes, admitAll),
@@ -281,8 +293,8 @@ func (t *Target) addBridgePorts(st *state, ports []portRecord) error {
 	for i := range st.ports {
 		dp := &st.ports[i]
 		p, in := static[dp.Name]
-		if strings.Contains(dp.Name, ",") {
-			return fmt.Errorf("port %d (%s) has a comma in its name, rename it", i+1, dp.Name)
+		if err := checkName(dp.Name); err != nil {
+			return fmt.Errorf("port %d: %w", i+1, err)
 		}
 		if !t.protected[int32(i+1)] && (!in || p.Disabled == "true" || p.Dynamic == "true" || p.Managed == "true") {
 			return fmt.Errorf("port %d (%s) is not an enabled static port of bridge %q: add it to the bridge, "+
@@ -334,6 +346,9 @@ func (st *state) addRows(rows []rowRecord) error {
 		for _, n := range slices.Concat(e.tagged, e.untagged) {
 			if _, ok := st.ifaces[n]; !ok {
 				return fmt.Errorf("the VLAN table entry of VLAN %d names the interface list %q: list each interface", v, n)
+			}
+			if err := checkName(n); err != nil {
+				return err
 			}
 		}
 		e.vlans = []int{v}

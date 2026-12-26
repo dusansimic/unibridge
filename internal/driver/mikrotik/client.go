@@ -29,6 +29,7 @@ import (
 
 const (
 	maxReply      = 16 << 20
+	maxCAFile     = 4 << 20
 	maxDeviceText = 300
 )
 
@@ -127,6 +128,12 @@ func tlsConfig(scheme, caFile, pin string) (*tls.Config, error) {
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if caFile != "" {
+		// A read of a named pipe or a device can never end.
+		if fi, err := os.Stat(caFile); err != nil {
+			return nil, fmt.Errorf("option ca_file: %w", err)
+		} else if !fi.Mode().IsRegular() || fi.Size() > maxCAFile {
+			return nil, errors.New("option ca_file: not a regular file, or too large")
+		}
 		pem, err := os.ReadFile(caFile) //nolint:gosec // the owner sets the path in the config
 		if err != nil {
 			return nil, fmt.Errorf("option ca_file: %w", err)

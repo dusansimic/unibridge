@@ -69,6 +69,7 @@ var scenarios = []struct {
 	{"change by hand during an apply", scenarioHandChange},
 	{"blocked VLAN in a change", scenarioBlockedVLAN},
 	{"odd interface names", scenarioOddNames},
+	{"unsafe interface names", scenarioUnsafeNames},
 }
 
 func runScenarios(t *testing.T, e *env) {
@@ -1369,6 +1370,22 @@ func scenarioOddNames(t *testing.T, e *env) {
 		st := portState(t, snap, named.number(name))
 		if !st.GetLinkUp() || st.GetFullDuplex() != (mon[0]["full-duplex"] == "true") {
 			t.Errorf("%s: %v, the device has %v", name, st, mon[0])
+		}
+	}
+}
+
+// scenarioUnsafeNames gives ether3 names that RouterOS reads as ether2 in a list of names. The driver must refuse them.
+func scenarioUnsafeNames(t *testing.T, e *env) {
+	e.reset(t)
+	id := e.api.find(t, "interface/ethernet", "name", "ether3")[".id"]
+	uplink := e.api.find(t, "interface/ethernet", "name", "ether2")[".id"]
+	t.Cleanup(func() { e.api.set(t, "interface/ethernet", id, map[string]string{"name": "ether3"}) })
+	for _, name := range []string{uplink, " ether2", `"ether2"`} {
+		e.api.set(t, "interface/ethernet", id, map[string]string{"name": name})
+		// ether3 is not in the list of ports here, but it is a port of the bridge.
+		_, err := e.open(t, e.url, []int32{1}, map[string]string{"ports": "ether2,ether4"})
+		if err == nil || !strings.Contains(err.Error(), strconv.Quote(name)+" has a comma") {
+			t.Errorf("name %q: error %v", name, err)
 		}
 	}
 }
