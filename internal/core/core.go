@@ -86,6 +86,6 @@ type Event struct {
 type Runtime interface {
 	Units() []UnitStatus
 	Unit(id string) (UnitStatus, bool)
-	ApprovePlan(ctx context.Context, planID int64, user string) error // applies held plan now, then MarkApplied
+	ApprovePlan(ctx context.Context, planID int64, user string) error // applies held plan now, also when ctx ends after the start
 	Subscribe() (<-chan Event, func())                                // live events; func unsubscribes
 }

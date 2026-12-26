@@ -16,6 +16,7 @@ import (
 
 	"github.com/dusansimic/unibridge/internal/class"
 	"github.com/dusansimic/unibridge/internal/driver"
+	finform "github.com/dusansimic/unibridge/internal/frontend/inform"
 	"github.com/dusansimic/unibridge/internal/gate"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 	"github.com/dusansimic/unibridge/internal/store"
@@ -42,6 +43,20 @@ type heldPlan struct {
 	reasons  []string
 }
 
+// outcome is the result of an apply. finish saves it, and then marks the push as applied.
+type outcome struct {
+	plan        store.Plan // ID 0: an automatic plan that has no row yet
+	raw         string     // the system_cfg of the plan
+	errs        []class.CommitError
+	failed      int
+	interrupted bool // the shutdown stopped the writes
+	swRefused   bool // see planSet
+	adoption    int  // of the push. After a forget, only the result counts
+}
+
+// storeTimeout limits the store calls that must not end with a request or with the engine.
+const storeTimeout = 5 * time.Second
+
 // planned is the result of planning a push.
 type planned struct {
 	ps        *planSet
@@ -67,9 +82,9 @@ func cfgSHA(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// wakeForPending starts the planning of a push that was pending when the process stopped.
+// wakeForPending starts the work on a push that was pending, or on a plan that was held, when the process stopped.
 func (u *unitRT) wakeForPending() {
-	if _, _, ok := u.runner.Pending(); ok {
+	if _, _, ok := u.runner.Pending(); ok || u.heldID() != 0 {
 		u.wakeUp()
 	}
 }
@@ -153,7 +168,7 @@ func (u *unitRT) plan(ctx context.Context, raw string) (*planned, error) {
 			out.rejected = append(out.rejected, refused...)
 		}
 	}
-	out.ps.changes = append(slices.Clone(out.ps.sw.GetChanges()), out.ps.sys.GetChanges()...)
+	out.ps.changes = validChanges(append(slices.Clone(out.ps.sw.GetChanges()), out.ps.sys.GetChanges()...))
 	return out, nil
 }
 
@@ -199,8 +214,11 @@ func (u *unitRT) planSystem(ctx context.Context, desired *modelv1.SystemConfig, 
 }
 
 // planFailed notes a temporary error for a push and sets the delay before the next try. Only the first failure of a
-// push makes an event.
-func (u *unitRT) planFailed(ver, raw string, err error) {
+// push makes an event. It returns false when there is no next try, because the unit stops.
+func (u *unitRT) planFailed(ctx context.Context, ver, raw string, err error) (retry bool) {
+	if ctx.Err() != nil {
+		return false
+	}
 	push := ver + "/" + cfgSHA(raw)
 	if u.retry.push == push {
 		u.retry.delay = min(2*u.retry.delay, u.e.tun.retryDelayMax)
@@ -209,6 +227,7 @@ func (u *unitRT) planFailed(ver, raw string, err error) {
 		u.emit(EventError, "planning the config push failed, trying again until it works: "+err.Error(), map[string]any{"cfgversion": ver})
 	}
 	u.log.Warn("planning failed, will retry", "error", err, "retry_in", u.retry.delay.String())
+	return true
 }
 
 // reconcile handles the pending config push, if any. It returns true when it should be tried again after u.retry.delay.
@@ -218,36 +237,46 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 	defer func() {
 		if !retry {
 			u.retry = planRetry{}
+		} else if u.retry.delay == 0 { // a store error and not a planning error
+			u.retry.delay = min(u.e.tun.retryDelay, u.e.tun.retryDelayMax)
 		}
 	}()
 	if u.stopped {
 		return false
 	}
+	if u.finishUnsaved() != nil {
+		u.retry = planRetry{} // the delay grows only for planning errors
+		return true
+	}
+	adoption := u.adoptionNow()
 	ver, raw, ok := u.runner.Pending()
 	if !ok {
-		return false
+		if u.heldID() == 0 {
+			return false
+		}
+		return u.supersedeHeld(ctx, "the controller went back to the applied config") != nil
 	}
 	pl, err := u.plan(ctx, raw)
+	if u.adoptionNow() != adoption {
+		return false // onForgotten starts the work on the next push
+	}
 	if err != nil {
 		var pe *parseError
 		if errors.As(err, &pe) {
-			u.rejectWhole(ctx, ver, raw, err)
-			return false
+			return u.rejectWhole(ctx, ver, raw, err) != nil
 		}
-		if ctx.Err() != nil {
-			return false
-		}
-		u.planFailed(ver, raw, err)
-		return true
+		return u.planFailed(ctx, ver, raw, err)
 	}
 	u.noteUnhandled(ctx, pl.unhandled)
 
 	ps := pl.ps
 	if len(ps.changes) == 0 {
-		u.supersedeHeld(ctx, "the newest push needs no changes")
+		if u.supersedeHeld(ctx, "the newest push needs no changes") != nil {
+			return true
+		}
 		u.setCommitErrors(pl.rejected)
 		if !ps.swRefused {
-			u.markFirstPush()
+			u.markFirstPush(adoption)
 		}
 		if err := u.runner.MarkApplied(ver, raw); err != nil {
 			u.log.Warn("mark applied failed", "error", err)
@@ -274,23 +303,31 @@ func (u *unitRT) reconcile(ctx context.Context) (retry bool) {
 		// A plan that waits for approval stays held, also when an edit or a restart changed the gate.
 		waiting, ok, err := u.waitingPlan(ctx, ver, cfgSHA(raw))
 		if err != nil {
-			u.planFailed(ver, raw, fmt.Errorf("read the held plan: %w", err))
-			return true
+			return u.planFailed(ctx, ver, raw, fmt.Errorf("read the held plan: %w", err))
 		}
 		if ok {
 			hold, reasons = true, waiting.GateReasons
 		}
 	}
 	if hold {
-		u.holdPlan(ctx, ver, cfgSHA(raw), ps, pl.rejected, reasons)
+		if err := u.holdPlan(ctx, ver, cfgSHA(raw), ps, pl.rejected, reasons); err != nil {
+			return u.planFailed(ctx, ver, raw, fmt.Errorf("store the held plan: %w", err))
+		}
 		return false
 	}
-	u.supersedeHeld(ctx, "a newer push replaced it")
-	res := u.execute(ctx, ps)
-	if err := u.conclude(ctx, ver, raw, ps, res, pl.rejected, nil, "auto", reasons); err != nil {
-		u.log.Warn("recording the applied plan failed", "error", err)
+	if u.supersedeHeld(ctx, "a newer push replaced it") != nil {
+		return true
 	}
-	return false
+	if ctx.Err() != nil {
+		return false // the engine stops: the next start plans the push again
+	}
+	p := store.Plan{UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: cfgSHA(raw), Changes: ps.changes, GateReasons: reasons}
+	err = u.apply(p, raw, ps, pl.rejected, "auto", adoption)
+	if err != nil && u.unsaved == nil && !errors.Is(err, ErrStalePlan) {
+		return u.planFailed(ctx, ver, raw, err) // the apply did not start
+	}
+	u.retry = planRetry{}
+	return err != nil
 }
 
 // checkGate returns whether the gate holds a plan now, and why.
@@ -309,46 +346,62 @@ func (u *unitRT) checkGate(ps *planSet) (hold bool, reasons []string) {
 
 // holdPlan stores a held plan. A held plan for the same push is kept as it is when it shows the same to an admin: the
 // changes with their old values, and the reasons. Other content gets its own plan, also when the changes are the same:
-// approve accepts only the content of the plan.
-func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rejected []class.CommitError, reasons []string) {
-	if u.held != nil && u.held.cfgver == ver && u.held.sha == sha &&
-		sameView(u.held.ps.changes, ps.changes) && slices.Equal(u.held.reasons, reasons) {
-		u.held.ps, u.held.rejected = ps, rejected
-		return
-	}
-	// After a restart the memory is empty but the database may still hold the plan.
-	if u.held == nil {
-		if rows, err := u.e.st.ListPlans(ctx, store.PlanFilter{Status: store.PlanHeld, UnitID: u.id}); err == nil && len(rows) == 1 &&
-			rows[0].CfgVersion == ver && rows[0].SystemCfgSHA256 == sha &&
-			sameView(rows[0].Changes, ps.changes) && slices.Equal(rows[0].GateReasons, reasons) {
-			u.held = &heldPlan{id: rows[0].ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected, reasons: reasons}
-			u.setHeldID(rows[0].ID)
-			return
-		}
-	}
-	// The new plan is stored before the old one is dropped: after an error the old plan still holds its push.
+// approve accepts only the content of the plan. After an error the caller must try again, because an older plan can still
+// be held.
+func (u *unitRT) holdPlan(ctx context.Context, ver, sha string, ps *planSet, rejected []class.CommitError, reasons []string) error {
 	old, err := u.e.st.ListPlans(ctx, store.PlanFilter{Status: store.PlanHeld, UnitID: u.id})
-	var p store.Plan
-	if err == nil {
-		p, err = u.e.st.CreatePlan(ctx, store.Plan{
+	if err != nil {
+		return err
+	}
+	h := &heldPlan{cfgver: ver, sha: sha, ps: ps, rejected: rejected, reasons: reasons}
+	// The store and not the memory tells which plan is held: after a restart the memory is empty.
+	kept := slices.IndexFunc(old, func(p store.Plan) bool {
+		return p.CfgVersion == ver && p.SystemCfgSHA256 == sha && sameView(p.Changes, ps.changes) && slices.Equal(p.GateReasons, reasons)
+	})
+	if kept >= 0 {
+		h.id = old[kept].ID
+		// The driver can refuse other settings now, for example after a restart.
+		if errs := toStoreErrors(rejected); !slices.Equal(old[kept].CommitErrors, errs) {
+			if err := u.e.st.SetPlanCommitErrors(ctx, h.id, errs); err != nil {
+				return err
+			}
+		}
+		old = slices.Delete(old, kept, kept+1)
+	} else {
+		// The new plan is stored before the old one is dropped: after an error the old plan still holds its push.
+		p, err := u.e.st.CreatePlan(ctx, store.Plan{
 			UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: sha, Changes: ps.changes, GateReasons: reasons,
 			Status: store.PlanHeld, CommitErrors: toStoreErrors(rejected),
 		})
+		if err != nil {
+			return err
+		}
+		h.id = p.ID
 	}
-	if err != nil {
-		u.log.Error("storing the held plan failed", "error", err)
-		u.emit(EventError, "storing the held plan failed: "+err.Error(), nil)
-		return
-	}
+	u.held = h
 	why := "a newer push replaced it"
 	if len(old) > 0 && old[0].CfgVersion == ver && old[0].SystemCfgSHA256 == sha {
 		why = "the same push has a new plan, because the config or the device changed"
 	}
-	u.supersedePlans(ctx, old, why)
-	u.held = &heldPlan{id: p.ID, cfgver: ver, sha: sha, ps: ps, rejected: rejected, reasons: reasons}
-	u.setHeldID(p.ID)
-	u.emit(EventPlanHeld, fmt.Sprintf("config push held for approval (%d changes): %v", len(ps.changes), reasons),
-		map[string]any{"plan_id": p.ID, "cfgversion": ver, "changes": len(ps.changes), "reasons": reasons})
+	err = u.supersedePlans(ctx, old, why)
+	u.setHeldID(h.id) // now, so that the unit does not show the new plan while the old one is still held
+	if kept < 0 {
+		u.emit(EventPlanHeld, fmt.Sprintf("config push held for approval (%d changes): %v", len(ps.changes), reasons),
+			map[string]any{"plan_id": h.id, "cfgversion": ver, "changes": len(ps.changes), "reasons": reasons})
+	}
+	return err
+}
+
+func (u *unitRT) adoptionNow() int {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.adoption
+}
+
+func (u *unitRT) heldID() int64 {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.heldPlanID
 }
 
 func (u *unitRT) setHeldID(id int64) {
@@ -357,26 +410,32 @@ func (u *unitRT) setHeldID(id int64) {
 	u.mu.Unlock()
 }
 
-// supersedeHeld marks held plans of the unit as superseded.
-func (u *unitRT) supersedeHeld(ctx context.Context, why string) {
-	had := u.held != nil
-	u.held = nil
-	u.setHeldID(0)
+// supersedeHeld marks held plans of the unit as superseded. After an error the plans are still held, so the caller must
+// not go on with another push.
+func (u *unitRT) supersedeHeld(ctx context.Context, why string) error {
 	n, err := u.e.st.SupersedeHeld(ctx, u.id)
 	if err != nil {
 		u.log.Warn("supersede held plans failed", "error", err)
-		return
+		return err
 	}
+	had := u.held != nil
+	u.held = nil
+	u.setHeldID(0)
 	if n > 0 || had {
 		u.emit(EventPlanSuperseded, "held plan superseded: "+why, map[string]any{"count": n})
 	}
+	return nil
 }
 
-// approve applies a held plan on request of a user.
+// approve applies a held plan on request of a user. ctx is the one of the request: its end stops only the steps before the
+// first write.
 func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 	u.applyMu.Lock()
 	defer u.applyMu.Unlock()
 	if u.stopped {
+		if u.e.quit.Err() != nil {
+			return errStopping
+		}
 		return errRestarting
 	}
 	u.mu.RLock()
@@ -385,6 +444,10 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 	if r == nil {
 		return fmt.Errorf("core: unit %s is not ready (target not open yet)", u.id)
 	}
+	if err := u.finishUnsaved(); err != nil {
+		return err
+	}
+	adoption := u.adoptionNow()
 	cur, err := u.e.st.GetPlan(ctx, p.ID)
 	if err != nil {
 		return fmt.Errorf("core: approve plan %d: %w", p.ID, err)
@@ -413,25 +476,54 @@ func (u *unitRT) approve(ctx context.Context, p store.Plan, user string) error {
 		}
 		h = &heldPlan{id: cur.ID, cfgver: ver, sha: cur.SystemCfgSHA256, ps: pl.ps, rejected: pl.rejected}
 	}
-	res := u.execute(ctx, h.ps)
-	return u.conclude(ctx, ver, raw, h.ps, res, h.rejected, &cur, user, nil)
+	if u.e.quit.Err() != nil {
+		return errStopping
+	}
+	if err := ctx.Err(); err != nil { // the request has ended
+		return fmt.Errorf("core: approve plan %d: %w", p.ID, err)
+	}
+	cur.Changes = h.ps.changes
+	if err := u.apply(cur, raw, h.ps, h.rejected, user, adoption); err != nil {
+		u.wakeUp() // save it again later
+		return err
+	}
+	return nil
 }
 
-// execute applies the plans to the device. A hard driver error fails every change of that plan.
-func (u *unitRT) execute(ctx context.Context, ps *planSet) *modelv1.ApplyResult {
-	actx, cancel := context.WithTimeout(ctx, u.e.tun.applyTimeout)
+// apply writes a plan to the device and records the result. raw is the system_cfg of the plan. p is the held plan that a
+// user approved, or a new one without an ID for an automatic apply. After an error the caller must arrange another round
+// of the reconciler.
+func (u *unitRT) apply(p store.Plan, raw string, ps *planSet, rejected []class.CommitError, by string, adoption int) error {
+	err := finform.ErrNotPending // the controller forgot the unit since: this push is not the one of the new adoption
+	if u.adoptionNow() == adoption {
+		err = u.runner.StartWrite(p.CfgVersion, raw)
+	}
+	if errors.Is(err, finform.ErrNotPending) {
+		return fmt.Errorf("%w: the controller has pushed another config since", ErrStalePlan)
+	}
+	if err != nil {
+		u.log.Warn("the apply does not start", "error", err)
+		return fmt.Errorf("core: the apply does not start: %w", err)
+	}
+	return u.conclude(p, raw, ps, u.execute(ps), rejected, by, adoption)
+}
+
+// execute applies the plans to the device. A hard driver error fails every change of that plan. It has its own time limit
+// and does not end with a request.
+func (u *unitRT) execute(ps *planSet) *modelv1.ApplyResult {
+	actx, cancel := context.WithTimeout(u.e.applyCtx, u.e.tun.applyTimeout)
 	defer cancel()
 	out := &modelv1.ApplyResult{}
 	add := func(r *modelv1.ApplyResult, err error, n, offset int) {
 		if err != nil {
 			for i := range n {
-				out.Results = append(out.Results, &modelv1.ChangeResult{ChangeIndex: int32(offset + i), Error: u.t.mask(err.Error())})
+				out.Results = append(out.Results, &modelv1.ChangeResult{ChangeIndex: int32(offset + i), Error: validText(u.t.mask(err.Error()))})
 			}
 			return
 		}
 		for _, cr := range r.GetResults() {
 			out.Results = append(out.Results, &modelv1.ChangeResult{
-				ChangeIndex: cr.GetChangeIndex() + int32(offset), Ok: cr.GetOk(), Error: u.t.mask(cr.GetError()),
+				ChangeIndex: cr.GetChangeIndex() + int32(offset), Ok: cr.GetOk(), Error: validText(u.t.mask(cr.GetError())),
 			})
 		}
 	}
@@ -444,91 +536,159 @@ func (u *unitRT) execute(ctx context.Context, ps *planSet) *modelv1.ApplyResult 
 		r, err := u.sys.ApplySystem(actx, u.index, ps.sys)
 		add(r, err, n, nsw)
 	}
-	if err := u.loadMgmtVLAN(ctx, u.sys); err != nil {
+	if err := u.loadMgmtVLAN(u.e.applyCtx, u.sys); err != nil {
 		u.log.Warn("reading the management VLAN after the apply failed", "error", err)
 	}
 	return out
 }
 
-// conclude records the result of an applied plan and reports the push as done. raw is the system_cfg of the plan.
-// held is the stored plan being approved, nil for an automatic apply.
-func (u *unitRT) conclude(ctx context.Context, ver, raw string, ps *planSet, res *modelv1.ApplyResult,
-	rejected []class.CommitError, held *store.Plan, by string, reasons []string,
-) error {
-	errs := slices.Clone(rejected)
-	failed := 0
+// validText makes a text of a driver storable: protobuf refuses a string that is not UTF-8, on every try.
+func validText(s string) string { return strings.ToValidUTF8(s, "?") }
+
+func validChanges(changes []*modelv1.Change) []*modelv1.Change {
+	for _, c := range changes {
+		c.Field, c.OldValue, c.NewValue = validText(c.GetField()), validText(c.GetOldValue()), validText(c.GetNewValue())
+		for i, tag := range c.GetTags() {
+			c.Tags[i] = validText(tag)
+		}
+	}
+	return changes
+}
+
+// conclude records the result of an applied plan and reports the push as done. The parameters are the ones of apply. After
+// an error the result is not saved yet.
+func (u *unitRT) conclude(p store.Plan, raw string, ps *planSet, res *modelv1.ApplyResult, rejected []class.CommitError, by string, adoption int) error {
+	o := &outcome{plan: p, raw: raw, errs: slices.Clone(rejected), swRefused: ps.swRefused, adoption: adoption}
 	for _, cr := range res.GetResults() {
 		if cr.GetOk() {
 			continue
 		}
-		failed++
-		if i := int(cr.GetChangeIndex()); i >= 0 && i < len(ps.changes) {
-			errs = append(errs, class.CommitError{Key: u.changeKey(ps.changes[i]), Message: cr.GetError()})
+		o.failed++
+		if i := int(cr.GetChangeIndex()); i >= 0 && i < len(p.Changes) {
+			o.errs = append(o.errs, class.CommitError{Key: u.changeKey(p.Changes[i]), Message: cr.GetError()})
 		}
 	}
-	status := store.PlanApplied
-	if held == nil {
-		status = store.PlanAutoApplied
+	o.interrupted = o.failed > 0 && u.e.applyCtx.Err() != nil
+	switch {
+	case o.failed > 0:
+		o.plan.Status = store.PlanFailed
+	case p.ID == 0:
+		o.plan.Status = store.PlanAutoApplied
+	default:
+		o.plan.Status = store.PlanApplied
 	}
-	if failed > 0 {
-		status = store.PlanFailed
-	}
+	o.plan.DecidedBy, o.plan.DecidedAt = by, u.e.tun.now()
+	o.plan.Result, o.plan.CommitErrors = res, toStoreErrors(o.errs)
+	return u.finish(o)
+}
 
-	var planID int64
-	var storeErr error
-	if held == nil {
-		p, err := u.e.st.CreatePlan(ctx, store.Plan{
-			UnitID: u.id, CfgVersion: ver, SystemCfgSHA256: cfgSHA(raw), Changes: ps.changes, GateReasons: reasons,
-			Status: status, DecidedBy: by, DecidedAt: u.e.tun.now(), Result: res, CommitErrors: toStoreErrors(errs),
-		})
-		planID, storeErr = p.ID, err
-	} else {
-		planID = held.ID
-		storeErr = u.e.st.SetPlanStatus(ctx, held.ID, status, by, res)
-		if storeErr == nil {
-			storeErr = u.e.st.SetPlanCommitErrors(ctx, held.ID, toStoreErrors(errs))
+// finish saves an outcome. Only then it marks the push as applied: a push must never be applied with a plan that is still
+// held. An outcome that cannot be saved is kept, and nothing else happens with the unit before it is saved.
+func (u *unitRT) finish(o *outcome) error {
+	if err := u.saveOutcome(o); err != nil {
+		u.log.Warn("saving the result of an apply failed, will retry", "plan_id", o.plan.ID, "status", o.plan.Status, "error", err)
+		if u.unsaved == nil {
+			u.unsaved = o
+			u.emit(EventError, "saving the result of an apply failed, will retry: "+err.Error(), map[string]any{"cfgversion": o.plan.CfgVersion})
 		}
+		return fmt.Errorf("core: the last apply has ended, but its result is not saved yet: %w", err)
 	}
-
+	u.unsaved = nil
 	u.held = nil
 	u.setHeldID(0)
-	u.setCommitErrors(errs)
-	if failed == 0 && !ps.swRefused {
-		u.markFirstPush()
+	same := u.adoptionNow() == o.adoption
+	if same {
+		u.setCommitErrors(o.errs)
+		if o.failed == 0 && !o.swRefused {
+			u.markFirstPush(o.adoption)
+		}
 	}
-	if err := u.runner.MarkApplied(ver, raw); err != nil {
-		u.log.Warn("mark applied failed", "plan_id", planID, "error", err)
+	u.mu.RLock()
+	r := u.runner
+	u.mu.RUnlock()
+	if r != nil { // nil: the target restarted and did not open yet. The push stays pending and is planned again
+		if err := r.MarkWritten(o.plan.CfgVersion, o.raw, same && !o.interrupted); err != nil {
+			u.log.Warn("mark applied failed", "plan_id", o.plan.ID, "error", err)
+		}
+		defer r.Kick()
 	}
-	data := map[string]any{"plan_id": planID, "cfgversion": ver, "changes": len(ps.changes), "failed": failed, "by": by}
-	if failed > 0 {
-		u.emit(EventPlanFailed, fmt.Sprintf("config push applied with %d failed changes", failed), data)
-	} else {
-		u.emit(EventPlanApplied, fmt.Sprintf("config push applied (%d changes) by %s", len(ps.changes), by), data)
+	changes, by := len(o.plan.Changes), o.plan.DecidedBy
+	data := map[string]any{"plan_id": o.plan.ID, "cfgversion": o.plan.CfgVersion, "changes": changes, "failed": o.failed, "by": by}
+	switch {
+	case o.interrupted:
+		u.emit(EventPlanFailed, fmt.Sprintf("config push interrupted by the shutdown with %d failed changes", o.failed), data)
+	case o.failed > 0:
+		u.emit(EventPlanFailed, fmt.Sprintf("config push applied with %d failed changes", o.failed), data)
+	default:
+		u.emit(EventPlanApplied, fmt.Sprintf("config push applied (%d changes) by %s", changes, by), data)
 	}
 	u.collectSoon()
-	u.runner.Kick()
-	if storeErr != nil {
-		return fmt.Errorf("core: record plan %d: %w", planID, storeErr)
-	}
 	return nil
 }
 
+func (u *unitRT) saveOutcome(o *outcome) error {
+	ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
+	defer cancel()
+	if o.plan.ID == 0 {
+		p, err := u.e.st.CreatePlan(ctx, o.plan)
+		if err == nil {
+			o.plan.ID = p.ID
+		}
+		return err
+	}
+	if err := u.e.st.SetPlanStatus(ctx, o.plan.ID, o.plan.Status, o.plan.DecidedBy, o.plan.Result); err != nil {
+		return err
+	}
+	if err := u.e.st.SetPlanCommitErrors(ctx, o.plan.ID, o.plan.CommitErrors); err != nil {
+		return err
+	}
+	// Another plan can only still be held here when superseding it failed before.
+	n, err := u.e.st.SupersedeHeld(ctx, u.id)
+	if n > 0 {
+		u.emit(EventPlanSuperseded, "held plan superseded: a newer push replaced it", map[string]any{"count": n})
+	}
+	return err
+}
+
+// finishUnsaved tries again to save the result of the last apply, if it is not saved yet.
+func (u *unitRT) finishUnsaved() error {
+	if u.unsaved == nil {
+		return nil
+	}
+	return u.finish(u.unsaved)
+}
+
+// saveUnsaved is the last try, when the target has stopped. ReplaceTarget gives a result that is still not saved to the
+// next runtime of the unit; after a shutdown there is none.
+func (u *unitRT) saveUnsaved() {
+	u.applyMu.Lock()
+	defer u.applyMu.Unlock()
+	if u.finishUnsaved() != nil {
+		p := u.unsaved.plan
+		u.log.Error("the result of an apply is not saved, a shutdown loses it", "plan_id", p.ID, "status", p.Status, "cfgversion", p.CfgVersion, "by", p.DecidedBy)
+	}
+}
+
 // rejectWhole answers a push that cannot be parsed: report it as a commit error and stop the resend.
-func (u *unitRT) rejectWhole(ctx context.Context, ver, raw string, err error) {
+func (u *unitRT) rejectWhole(ctx context.Context, ver, raw string, err error) error {
 	u.log.Warn("config push rejected", "error", err)
-	u.supersedeHeld(ctx, "the newest push could not be parsed")
+	if serr := u.supersedeHeld(ctx, "the newest push could not be parsed"); serr != nil {
+		return serr
+	}
 	u.setCommitErrors([]class.CommitError{{Key: "system_cfg", Message: err.Error()}})
 	if merr := u.runner.MarkApplied(ver, raw); merr != nil {
 		u.log.Warn("mark applied failed", "error", merr)
 	}
 	u.emit(EventError, "config push rejected: "+err.Error(), map[string]any{"cfgversion": ver})
 	u.runner.Kick()
+	return nil
 }
 
-func (u *unitRT) markFirstPush() {
+// markFirstPush notes that a push of this adoption is on the device. It does nothing after a forget.
+func (u *unitRT) markFirstPush(adoption int) {
 	u.mu.Lock()
-	changed := !u.firstPush
-	u.firstPush = true
+	changed := !u.firstPush && u.adoption == adoption
+	u.firstPush = u.firstPush || changed
 	u.mu.Unlock()
 	if changed {
 		u.persistRuntime()

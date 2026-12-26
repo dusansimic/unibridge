@@ -5,12 +5,15 @@ package inform
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -77,6 +80,37 @@ func (s State) String() string {
 	return "unknown"
 }
 
+// SavedState is the state of a session that must survive a restart.
+type SavedState struct {
+	inform.SessionState
+	// Written is a push that was written to the device, but that the session does not report.
+	Written *Written `json:"written,omitempty"`
+}
+
+// Written is a push on the device.
+type Written struct {
+	Push
+	Complete bool `json:"complete"` // false: the write was interrupted, or it has not ended yet
+}
+
+// partVersion is what the unit reports when the device has only a part of a push. A device has this version before its
+// first push, so the controller sends its config again.
+const partVersion = "0"
+
+// reported returns the push that the session can report for w.
+func (w Written) reported() Push {
+	if !w.Complete {
+		return Push{partVersion, w.SystemCfg}
+	}
+	return w.Push
+}
+
+// Push is a config push.
+type Push struct {
+	CfgVersion string `json:"cfgversion"`
+	SystemCfg  string `json:"system_cfg"`
+}
+
 // Options configures a Runner.
 type Options struct {
 	Descriptor inform.Descriptor
@@ -85,17 +119,20 @@ type Options struct {
 	// lock held: it must read cached data only and must not do I/O.
 	Fill func(m map[string]any, now time.Time)
 	// Resume is the saved session state, or nil.
-	Resume *inform.SessionState
+	Resume *SavedState
 	// OnChange saves a changed session state.
-	OnChange func(inform.SessionState) error
+	OnChange func(SavedState) error
 
 	// Hooks. All are optional and run on the runner goroutine (or the caller of
-	// MarkApplied for OnChange), so they must not block for long.
+	// MarkApplied, StartWrite and MarkWritten), so they must not block for long.
 	OnEvent      func(kind, message string, data map[string]any)
 	OnCfgPending func(cfgversion string)
-	OnState      func(State)
-	OnInform     func(at time.Time)     // a round trip finished with an HTTP 200 reply
-	Record       func(record.RoundTrip) // gets each sent inform and its answer, with the secrets, before the reply is applied
+	// OnCfgBack is called when the controller has gone back from the pending push to the applied one. Then nothing is
+	// pending, or the applied push is pending again because the device has a newer config (see MarkWritten).
+	OnCfgBack func()
+	OnState   func(State)
+	OnInform  func(at time.Time)     // a round trip finished with an HTTP 200 reply
+	Record    func(record.RoundTrip) // gets each sent inform and its answer, with the secrets, before the reply is applied
 
 	HTTPClient *http.Client // default: a client with DefaultTimeout
 	Interval   time.Duration
@@ -124,7 +161,11 @@ type Runner struct {
 	failStreak int
 	lastReply  string // the last error reply that has an event in this fail streak
 
-	pushMu sync.Mutex // held while a reply or MarkApplied changes the session, so that the pending push stays the same
+	pushMu  sync.Mutex // held while the session or written changes, so that the pending push stays the same
+	written *Written   // see SavedState
+	writing bool       // between StartWrite and MarkWritten
+	// rebasing is true during rebase: its steps are not saved, because a restart cannot go on in the middle of it.
+	rebasing bool
 
 	rejects int // HTTP 400 replies in a row that can mean a forget; only InformOnce uses it
 }
@@ -153,10 +194,18 @@ func NewRunner(o Options) *Runner {
 		done:     make(chan struct{}),
 		interval: o.Interval,
 	}
-	so := inform.SessionOptions{
-		Resume:          o.Resume,
-		OnChange:        o.OnChange,
-		DeferCfgVersion: true,
+	so := inform.SessionOptions{DeferCfgVersion: true}
+	if o.OnChange != nil {
+		// The session changes only with pushMu held, so written can be read here.
+		so.OnChange = func(st inform.SessionState) error {
+			if r.rebasing {
+				return nil
+			}
+			return o.OnChange(SavedState{st, r.written})
+		}
+	}
+	if o.Resume != nil {
+		so.Resume, r.written = &o.Resume.SessionState, o.Resume.Written
 	}
 	if o.Fill != nil {
 		so.Payload = inform.PayloadFunc(func(m map[string]any, now time.Time, _ inform.SessionState) { o.Fill(m, now) })
@@ -164,6 +213,12 @@ func NewRunner(o Options) *Runner {
 	r.sess = inform.NewSessionWith(o.Descriptor, o.InformURL, o.Now(), so)
 	if r.sess.Adopted() {
 		r.state = StateAdopting // a resumed session is connected after the first answered inform
+	}
+	// The controller went back to the applied push during a write, and the process ended before MarkWritten.
+	if _, _, ok := r.sess.Pending(); r.written != nil && !ok && r.applied().SystemCfg != "" {
+		if err := r.rebase(*r.written, r.applied()); err != nil {
+			r.log.Warn("saving session state failed", "error", err)
+		}
 	}
 	return r
 }
@@ -257,13 +312,83 @@ func (r *Runner) InformURL() string { return r.sess.InformURL() }
 func (r *Runner) SessionState() inform.SessionState { return r.sess.State() }
 
 // Pending returns the config push that waits for MarkApplied.
-func (r *Runner) Pending() (cfgversion, systemCfg string, ok bool) { return r.sess.Pending() }
+func (r *Runner) Pending() (cfgversion, systemCfg string, ok bool) {
+	r.pushMu.Lock() // not in the middle of rebase
+	defer r.pushMu.Unlock()
+	return r.sess.Pending()
+}
 
-// apply gives a reply to the session.
-func (r *Runner) apply(reply []byte) []inform.Effect {
+// apply gives a reply to the session. back is true when the controller has gone back from the pending push to the
+// applied one: the session drops the pending push then, and has no effect for it.
+func (r *Runner) apply(reply []byte) (effects []inform.Effect, back bool) {
 	r.pushMu.Lock()
 	defer r.pushMu.Unlock()
-	return r.sess.Apply(r.o.Now(), reply)
+	_, _, before := r.sess.Pending()
+	effects = r.sess.Apply(r.o.Now(), reply)
+	if slices.ContainsFunc(effects, func(e inform.Effect) bool { return e.Kind == inform.EffectFactoryReset }) {
+		return effects, false
+	}
+	if _, _, after := r.sess.Pending(); !before || after {
+		return effects, false
+	}
+	if r.written != nil && !r.writing { // MarkWritten does it after a write
+		if err := r.rebase(*r.written, r.applied()); err != nil {
+			effects = append(effects, inform.Effect{Kind: inform.EffectStateSaveFailed, Text: err.Error()})
+		}
+	}
+	return effects, true
+}
+
+// applied returns the push that the session reports as live.
+func (r *Runner) applied() Push {
+	st := r.sess.State()
+	return Push{st.CfgVersion, st.SystemCfg}
+}
+
+// save saves the state after a change of written. The session itself saves only its own changes.
+func (r *Runner) save() error {
+	if r.o.OnChange == nil {
+		return nil
+	}
+	return r.o.OnChange(SavedState{r.sess.State(), r.written})
+}
+
+// rebase makes the session report what is on the device, with the push that the controller wants pending.
+// Call it with pushMu held.
+func (r *Runner) rebase(written Written, wanted Push) error {
+	p := written.reported()
+	if p.CfgVersion == wanted.CfgVersion {
+		p.CfgVersion = partVersion // else the controller would take the wanted push as applied
+	}
+	r.rebasing = true
+	err := errors.Join(r.setPending(p), r.sess.MarkApplied(p.CfgVersion), r.setPending(wanted))
+	r.rebasing, r.written = false, nil
+	return errors.Join(err, r.save())
+}
+
+// setPending gives a push to the session as if the controller had sent it.
+func (r *Runner) setPending(p Push) error {
+	reply, err := json.Marshal(map[string]string{"_type": "setparam", "cfgversion": p.CfgVersion, "system_cfg": p.SystemCfg})
+	if err != nil {
+		return err
+	}
+	for _, e := range r.sess.Apply(r.o.Now(), reply) {
+		if e.Kind == inform.EffectStateSaveFailed {
+			err = errors.New(e.Text)
+		}
+	}
+	return err
+}
+
+// wentBack reports that the controller has gone back to the applied push.
+func (r *Runner) wentBack() {
+	if ver, _, ok := r.Pending(); ok {
+		r.event(EventCfgPending, "the controller went back to cfgversion "+ver+", but the device has a newer config: planning it again",
+			map[string]any{"cfgversion": ver})
+	}
+	if r.o.OnCfgBack != nil {
+		r.o.OnCfgBack()
+	}
 }
 
 // MarkApplied reports the push with this cfgversion and content as live; the next inform carries its cfgversion.
@@ -272,13 +397,84 @@ func (r *Runner) apply(reply []byte) []inform.Effect {
 func (r *Runner) MarkApplied(cfgversion, systemCfg string) error {
 	r.pushMu.Lock()
 	defer r.pushMu.Unlock()
-	if _, cfg, ok := r.sess.Pending(); !ok || cfg != systemCfg {
+	if ver, cfg, ok := r.sess.Pending(); !ok || ver != cfgversion || cfg != systemCfg {
 		return nil
 	}
+	return r.markPending(cfgversion)
+}
+
+func (r *Runner) markPending(cfgversion string) error {
+	r.written = nil
 	if err := r.sess.MarkApplied(cfgversion); err != nil {
 		return fmt.Errorf("inform: save session state: %w", err)
 	}
 	return nil
+}
+
+// ErrNotPending is returned by StartWrite when the controller does not want the push any more.
+var ErrNotPending = errors.New("inform: the push is not pending any more")
+
+// StartWrite saves that the device gets the content of this push now. After an error nothing may be written: when the
+// controller goes back to the applied push, only this mark tells that the device needs that push again. The mark stays
+// until a push is marked as applied, also after a restart. Call MarkWritten at the end of the write.
+func (r *Runner) StartWrite(cfgversion, systemCfg string) error {
+	r.pushMu.Lock()
+	defer r.pushMu.Unlock()
+	if ver, cfg, ok := r.sess.Pending(); !ok || ver != cfgversion || cfg != systemCfg {
+		return ErrNotPending
+	}
+	before := r.written
+	r.written = &Written{Push: Push{cfgversion, systemCfg}}
+	if err := r.save(); err != nil {
+		r.written = before
+		return fmt.Errorf("inform: save session state: %w", err)
+	}
+	r.writing = true
+	return nil
+}
+
+// MarkWritten is MarkApplied for a push that was written to the device after StartWrite. When another push has replaced
+// it in the meantime, the device still has this one. So the unit reports this push, and the one that the controller wants
+// is pending.
+//
+// done is false when the push must not count as applied, for example because the write was interrupted. The push then
+// stays pending if it still is, and the unit never reports its version.
+func (r *Runner) MarkWritten(cfgversion, systemCfg string, done bool) error {
+	r.pushMu.Lock()
+	r.writing = false
+	back, err := r.markWritten(Push{cfgversion, systemCfg}, done)
+	r.pushMu.Unlock()
+	if back {
+		r.wentBack()
+	}
+	if err != nil {
+		return fmt.Errorf("inform: save session state: %w", err)
+	}
+	return nil
+}
+
+func (r *Runner) markWritten(p Push, done bool) (back bool, err error) {
+	ver, cfg, ok := r.sess.Pending()
+	applied, written := r.applied(), Written{Push: p, Complete: done}
+	switch {
+	case ok && p == Push{ver, cfg}:
+		if !done {
+			return false, nil
+		}
+		return false, r.markPending(ver)
+	case applied.SystemCfg == "":
+		// Nothing was applied since the adoption, so the controller has no push to go back to. It can also have
+		// forgotten the unit during the work: then this push does not count any more.
+		return false, nil
+	case ok && ver == written.reported().CfgVersion:
+		// With this version the controller would take the pending push as applied. So only the mark tells it.
+		r.written = &written
+		return false, r.save()
+	case ok:
+		return false, r.rebase(written, Push{ver, cfg})
+	default:
+		return true, r.rebase(written, applied)
+	}
 }
 
 func (r *Runner) setState(s State) {
@@ -403,7 +599,11 @@ func (r *Runner) InformOnce(ctx context.Context) {
 		return
 	}
 	r.record(resp, body, pkt.Payload)
-	r.handle(r.apply(pkt.Payload), ForgetSetDefault)
+	effects, back := r.apply(pkt.Payload)
+	r.handle(effects, ForgetSetDefault)
+	if back {
+		r.wentBack()
+	}
 }
 
 // record passes a round trip to the recorder. resp is nil when there was no complete answer.
@@ -423,7 +623,8 @@ func (r *Runner) record(resp *http.Response, body, reply []byte) {
 // that only once, then it answers 400 to every inform with the forgotten key.
 func (r *Runner) forget() {
 	r.log.Warn("the controller refuses the inform key, going back to pending adoption", "replies", r.o.ForgetAfter)
-	r.handle(r.apply([]byte(`{"_type":"setdefault"}`)), ForgetHTTP400)
+	effects, _ := r.apply([]byte(`{"_type":"setdefault"}`))
+	r.handle(effects, ForgetHTTP400)
 }
 
 // ipHost reports whether the host of an inform URL is an IP literal.

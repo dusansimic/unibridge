@@ -52,14 +52,20 @@ func (p *pushUnit) push(ver, cfg string) {
 	p.answer(map[string]any{"_type": "setparam", "cfgversion": ver, "system_cfg": cfg})
 }
 
-// reconcileWoken does one round of the reconcile loop. The loop must have a reason to run.
-func (p *pushUnit) reconcileWoken() {
+// woken checks that the reconcile loop has a reason to run.
+func (p *pushUnit) woken() {
 	p.t.Helper()
 	select {
 	case <-p.wake:
 	default:
 		p.t.Fatal("the reconcile loop does not run for the pending push")
 	}
+}
+
+// reconcileWoken does one round of the reconcile loop. The loop must have a reason to run.
+func (p *pushUnit) reconcileWoken() {
+	p.t.Helper()
+	p.woken()
 	if p.reconcile(p.t.Context()) {
 		p.t.Fatal("planning failed")
 	}

@@ -61,6 +61,9 @@ func (c *configService) fail(err error) error {
 	case errors.Is(err, core.ErrDriverStuck):
 		return connect.NewError(connect.CodeDeadlineExceeded, // not unavailable: that means that nobody answers
 			errors.New("nothing was saved: the driver of this target does not stop. The target does not run now, and starts again with its old config when the driver ends. Then try again. If it does not start, restart unibridge"))
+	case errors.Is(err, core.ErrUnsaved):
+		return connect.NewError(connect.CodeDeadlineExceeded,
+			errors.New("nothing was changed: the result of the last apply of this target is not saved yet. Try again later"))
 	case errors.Is(err, context.Canceled):
 		return connect.NewError(connect.CodeCanceled, errors.New("canceled"))
 	}

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"oddparts.dev/unifi-emu/catalog"
-	"oddparts.dev/unifi-emu/inform"
 
 	"github.com/dusansimic/unibridge/internal/class"
 	"github.com/dusansimic/unibridge/internal/config"
@@ -67,6 +66,7 @@ type unitRT struct {
 	lastError   string
 	heldPlanID  int64
 	firstPush   bool
+	adoption    int // counts the forgets: work that started before a forget must not mark anything after it
 	adopted     *bool
 	portMap     class.PortMap
 	// sysNotOnUnit: the target has the system facet, but this unit does not list it. Set by prepare, then read only.
@@ -80,6 +80,7 @@ type unitRT struct {
 	stopped       bool // the target stops: nothing more is applied
 	held          *heldPlan
 	retry         planRetry
+	unsaved       *outcome // the store does not have it yet, so its push is not marked as applied
 	unhandledSeen map[string]bool
 
 	wake       chan struct{}
@@ -241,6 +242,9 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 		return fmt.Errorf("save unit: %w", err)
 	}
 	if oldMAC != "" {
+		u.mu.Lock()
+		u.adoption++ // a result from before the restart must not mark anything for the new device
+		u.mu.Unlock()
 		u.log.Warn("the unit has a new MAC, the adoption is reset", "old_mac", oldMAC, "mac", ident.Descriptor.MAC)
 		u.emit(EventForgotten, "new MAC address: the controller sees a new device, the adoption is reset",
 			map[string]any{"reason": ForgetNewMAC})
@@ -249,9 +253,9 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	if err != nil {
 		return fmt.Errorf("load unit: %w", err)
 	}
-	var resume *inform.SessionState
+	var resume *finform.SavedState
 	if row.SessionState != "" {
-		var s inform.SessionState
+		var s finform.SavedState
 		if err := json.Unmarshal([]byte(row.SessionState), &s); err != nil {
 			u.log.Warn("stored session state is unreadable, starting unadopted", "error", err)
 		} else {
@@ -289,6 +293,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 		},
 		OnInform:     u.onInform,
 		OnCfgPending: func(string) { u.wakeUp() },
+		OnCfgBack:    u.wakeUp,
 		HTTPClient:   u.e.tun.httpClient,
 		Interval:     u.e.tun.informInterval,
 		ForgetAfter:  u.e.cfg.Controller.ForgetAfter,
@@ -305,7 +310,8 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	u.mu.Lock()
 	u.runner, u.info, u.sw, u.sys, u.tgt = runner, sinf, sw, sys, tg
 	u.mac, u.serial = ident.Descriptor.MAC, ident.Descriptor.Serial
-	u.firstPush, u.adopted = row.FirstPushDone, row.Adopted
+	// The process can end between the save of a forget and the save of the first-push mark.
+	u.firstPush, u.adopted = row.FirstPushDone && runner.Adopted(), row.Adopted
 	u.portMap = pm
 	u.lastError = ""
 	u.heldPlanID = 0
@@ -384,7 +390,7 @@ func (u *unitRT) fill(info *modelv1.SwitchInfo) func(map[string]any, time.Time) 
 	}
 }
 
-func (u *unitRT) saveSession(st inform.SessionState) error {
+func (u *unitRT) saveSession(st finform.SavedState) error {
 	b, err := json.Marshal(st) //nolint:gosec // the inform key must be stored to keep the adoption
 	if err != nil {
 		return fmt.Errorf("encode session state: %w", err)
@@ -440,29 +446,36 @@ func (u *unitRT) onRunnerEvent(kind, msg string, data map[string]any) {
 	case finform.EventAdopted:
 		u.persistRuntime()
 	case finform.EventForgotten:
+		// At once, because onForgotten waits for a running apply, and the unit can get its next first push before that.
+		u.mu.Lock()
+		u.adoption++
+		u.firstPush = false
+		u.mu.Unlock()
+		u.persistRuntime()
 		// The caller is the runner goroutine, which the group counts, so the stop waits for this one too.
 		u.t.wg.Go(u.onForgotten)
 	}
 }
 
-// onForgotten resets the state that belongs to an adoption.
+// onForgotten drops the held plan and the commit errors of the adoption.
 func (u *unitRT) onForgotten() {
 	u.applyMu.Lock()
 	defer u.applyMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	_ = u.finishUnsaved() // it logs the error
 	u.held = nil
 	u.commit.Store(nil)
-	u.mu.Lock()
-	u.firstPush = false
-	u.heldPlanID = 0
-	u.mu.Unlock()
 	if n, err := u.e.st.SupersedeHeld(ctx, u.id); err != nil {
 		u.log.Warn("supersede held plans failed", "error", err)
-	} else if n > 0 {
-		u.emit(EventPlanSuperseded, "held plan dropped: the controller forgot the unit", nil)
+		u.wakeUp() // the reconciler tries it again
+	} else {
+		u.setHeldID(0)
+		if n > 0 {
+			u.emit(EventPlanSuperseded, "held plan dropped: the controller forgot the unit", nil)
+		}
 	}
-	u.persistRuntime()
+	u.wakeForPending() // a push of the next adoption
 }
 
 // start runs the unit goroutines.

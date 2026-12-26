@@ -27,6 +27,7 @@ type tuning struct {
 	openBackoffMax time.Duration
 	collectTimeout time.Duration
 	applyTimeout   time.Duration
+	stopGrace      time.Duration
 	retryDelay     time.Duration
 	retryDelayMax  time.Duration
 	httpClient     *http.Client
@@ -39,6 +40,7 @@ func defaultTuning() tuning {
 		openBackoffMax: 30 * time.Second,
 		collectTimeout: 20 * time.Second,
 		applyTimeout:   60 * time.Second,
+		stopGrace:      5 * time.Second, // a container has often only 10 s to stop
 		retryDelay:     30 * time.Second,
 		retryDelayMax:  5 * time.Minute,
 		now:            time.Now,
@@ -64,6 +66,9 @@ const shutdownTimeout = 10 * time.Second
 // stopTimeout is longer than each work of a unit that respects its timeouts: a plan of the ports and one of the system
 // settings, an apply and two reads.
 func (t *tuning) stopTimeout() time.Duration { return 3*t.applyTimeout + 2*t.collectTimeout }
+
+// WithStopGrace sets how long a shutdown waits for a running apply before it interrupts the apply.
+func WithStopGrace(d time.Duration) Option { return func(t *tuning) { t.stopGrace = d } }
 
 // WithRetryDelay sets the delay before a failed plan step is tried again. It doubles with each failure of the same push.
 func WithRetryDelay(d time.Duration) Option { return func(t *tuning) { t.retryDelay = d } }
@@ -95,6 +100,15 @@ type Engine struct {
 	cancel  context.CancelFunc
 	closed  bool // no goroutine may start any more
 
+	// applyCtx is the context of the device writes and of what belongs to them. It is not the one of Run, of a target or
+	// of a request, because an apply that has started must end with a result. It ends stopGrace after the start of a
+	// shutdown.
+	applyCtx  context.Context
+	stopApply context.CancelFunc
+	// quit ends at the start of a shutdown. No apply starts after that.
+	quit     context.Context
+	stopping context.CancelFunc
+
 	wg       sync.WaitGroup // the goroutines of the engine itself; each target has its own group
 	shutOnce sync.Once
 	closing  chan struct{} // closed when the shutdown starts
@@ -114,6 +128,8 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 	for _, o := range opts {
 		o(&e.tun)
 	}
+	e.applyCtx, e.stopApply = context.WithCancel(context.Background())
+	e.quit, e.stopping = context.WithCancel(context.Background())
 	e.bus = newBus(st, log, e.tun.now)
 	if dir := cfg.Debug.RecordDir; dir != "" {
 		log.Warn("the record mode is on: every inform and its reply is saved, with secrets masked. Switch it off after the recording",
@@ -177,7 +193,8 @@ func (e *Engine) startAll(ctx context.Context, cancel context.CancelFunc) bool {
 	return true
 }
 
-// Close stops all goroutines, closes the targets and ends the event subscriptions.
+// Close stops all goroutines, closes the targets and ends the event subscriptions. A running apply gets the stop grace
+// time to end, and its result is saved.
 // It is safe to call more than once, without Run, while Run starts and during ReplaceTarget.
 func (e *Engine) Close() error {
 	e.shutdown()
@@ -190,11 +207,17 @@ func (e *Engine) shutdown() {
 		e.closed = true
 		cancel := e.cancel
 		e.mu.Unlock()
+		e.stopping()
 		if cancel != nil {
 			cancel()
 		}
-		e.closeBy = time.Now().Add(min(shutdownTimeout, e.tun.stopTimeout()))
+		limit := min(shutdownTimeout, e.tun.stopTimeout())
+		e.closeBy = time.Now().Add(limit)
 		close(e.closing)
+		// The rest of the time is for a driver that ends its writes, and for the store.
+		grace := time.AfterFunc(min(e.tun.stopGrace, limit/2), e.stopApply)
+		defer grace.Stop()
+		defer e.stopApply()
 		// All targets stop now: a ReplaceTarget that waits for a stuck driver must not use up the time of the others.
 		for _, t := range e.targetList() {
 			t.beginStop()
@@ -277,8 +300,18 @@ func (e *Engine) DroppedEvents() uint64 { return e.bus.dropped.Load() }
 // ErrStalePlan is returned by ApprovePlan when the plan no longer matches the pending push.
 var ErrStalePlan = fmt.Errorf("core: plan is stale: %w", store.ErrConflict)
 
-// ApprovePlan implements Runtime: it applies a held plan now and reports the config push as done.
+// errStopping is returned by ApprovePlan after the start of a shutdown.
+var errStopping = errors.New("core: unibridge is stopping")
+
+// ApprovePlan implements Runtime: it applies a held plan now and reports the config push as done. The end of ctx stops it
+// only before the first write to the device, as the start of a shutdown does.
 func (e *Engine) ApprovePlan(ctx context.Context, planID int64, user string) error {
+	if e.quit.Err() != nil {
+		return errStopping
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(e.quit, cancel)()
 	p, err := e.st.GetPlan(ctx, planID)
 	if err != nil {
 		return fmt.Errorf("core: approve plan %d: %w", planID, err)

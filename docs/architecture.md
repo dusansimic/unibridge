@@ -79,8 +79,9 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
 
 A change to a protected port is refused and reported in `commit_errors`. When a push has only refused settings,
-there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held plan stays held until an admin approves it, another push supersedes it, or the
-controller forgets the unit. A restart or an edit that loosens the gate does not release it.
+there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held
+plan stays held until an admin approves it, another push supersedes it, the controller goes back to the applied push, or
+the controller forgets the unit. A restart or an edit that loosens the gate does not release it.
 Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
 
 A push is its `cfgversion` and the SHA-256 of its `system_cfg`. The controller can send other content with the same
@@ -89,11 +90,38 @@ so unibridge compares both:
 
 - Other content is always planned again, also when the version or the changes are the same. The new plan supersedes the
   held plan, and the safety gate checks it. Only when the controller goes back to the push that is
-  already applied, nothing is pending: there is no new plan, and an approval of the held plan is refused.
+  already applied, nothing is pending: there is no new plan, and the held plan is superseded.
 - An approval is for the content of the plan. When the pending push has other content, unibridge refuses the approval
-  (`ErrStalePlan`), writes nothing and plans the new content.
-- When the content changes while unibridge applies a plan, only the old content is on the device. unibridge does not
-  report the push as applied, and plans the push that is pending then.
+  (`ErrStalePlan`), writes nothing and plans the new content. It checks this again directly before the first write.
+- When the content changes while unibridge applies a plan, only the old content is on the device. unibridge plans the push
+  that is pending then. It reports the version of the old content only when the pending push has another version and it is
+  not the first push after an adoption.
+- When the controller goes back to the applied push while unibridge applies a newer one, the device has the newer config.
+  So the unit reports the newer version (or `0`, when both have the same version), and the applied push is pending again.
+  It gets a plan and goes through the safety gate, as each other push. The controller does not need to send it again.
+
+## Apply
+
+An apply that has started always ends with a result, and the result is saved:
+
+- It has its own time limit (60 seconds for the writes). It does not end when the approval request ends, for example
+  because the browser tab closes. A request that ends before the first write starts no apply.
+- unibridge saves the result first, and marks the push as applied after that. When the result cannot be saved, unibridge
+  keeps it in memory, tries again every 30 seconds, and does nothing else with the unit before it is saved.
+- A push does not go on while its older held plan cannot be superseded. unibridge tries it again after 30 seconds, or after
+  the longer delay when the planning of this push failed before.
+- Before the first write, unibridge saves in the session state which push it writes. When the controller goes back to the
+  applied push later, unibridge knows by this mark that the device can have other content, also after a restart or when
+  the process was killed in the middle. When the mark cannot be saved, the apply does not start.
+- A shutdown waits 5 seconds for a running apply, then it interrupts the writes. The plan is then `failed`, but the push
+  is not marked as applied: the next start plans it again. When the controller goes back to the applied push then, the
+  unit reports the version `0`, because the device has only a part of the newer push. No apply starts after the start of a
+  shutdown, and an approval that still plans ends at once. After 10 seconds unibridge ends also when a driver ignores the
+  interruption. That apply has no result then, as when the process is killed.
+- An edit of a target waits for a running apply and saves its result first. When the result cannot be saved, the edit fails
+  and the old config starts again with the result, which is saved later.
+- When the process is killed during an apply, there is no result. The push is still pending then, and the next start plans
+  it again.
 
 ## Config of the targets
 
@@ -151,7 +179,8 @@ is masked. To record a set, see [upgrade-unifi.md](upgrade-unifi.md).
 
 When an admin forgets a unit, the controller sends `setdefault` one time, as the reply to the next inform. The unit
 goes back to pending adoption: unibridge writes a `forgotten` event with the reason `setdefault`, drops the held plan
-and clears the first-push mark.
+and clears the first-push mark. The mark is cleared at once, also during an apply. The result of that apply is saved, but
+it does not mark a push of the next adoption as applied.
 
 The unit can miss that reply. A network error can lose it, and a controller restart before the next inform drops it.
 Then the controller refuses every inform with the old key. This is what the controllers do (measured with the
