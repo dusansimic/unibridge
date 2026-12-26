@@ -80,6 +80,7 @@ func TestEvaluate(t *testing.T) {
 			Switch:   sw(enables(1, 2)...), System: sys(ch(kOther, 0, 0, "a", "b"), ch(kOther, 0, 0, "c", "d")),
 		}},
 		{name: "mirror counts destination and sources", cfg: def, in: Input{
+			MgmtVLAN: 10, Ports: []*modelv1.PortConfig{{Index: 4, Untagged: []int32{5}}},
 			Switch: sw(ch(kMirror, 4, 0, "off", "dst=4 src=1,2")),
 		}, want: []Rule{WideChange}},
 		{name: "LAG counts members", cfg: def, in: Input{
@@ -116,6 +117,14 @@ func TestEvaluate(t *testing.T) {
 		{name: "disable a port that is not listed", cfg: def, in: Input{MgmtVLAN: 10, Ports: []*modelv1.PortConfig{{Index: 2, Untagged: []int32{5}}}, Switch: sw(enables(1)...)}, want: []Rule{MgmtPath}},
 		{name: "disable a port in no VLAN", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{NoVlan: true}), Switch: sw(enables(1)...)}},
 		{name: "disable a port without mgmt", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{Untagged: []int32{20}, Pvid: ptr(int32(20))}), Switch: sw(enables(1)...)}},
+		{name: "mirror to a port of mgmt", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{Untagged: []int32{1}, Tagged: []int32{10}}), Switch: sw(ch(kMirror, 1, 0, "off", "dst=1 src=2"))}, want: []Rule{MgmtPath}},
+		{name: "mirror moves to a port of mgmt", cfg: with(func(c *Config) { c.MaxPorts = 3 }), in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{Untagged: []int32{10}}), Switch: sw(ch(kMirror, 1, 0, "dst=11 src=2", "dst=1 src=2"))}, want: []Rule{MgmtPath}},
+		{name: "mirror with unknown mgmt VLAN", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kMirror, 1, 0, "off", "dst=1 src=2"))}, want: []Rule{MgmtPath}},
+		{name: "mirror to a port with unknown VLANs", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{}), Switch: sw(ch(kMirror, 1, 0, "off", "dst=1 src=2"))}, want: []Rule{MgmtPath}},
+		{name: "mirror to a port that is not listed", cfg: def, in: Input{MgmtVLAN: 10, Ports: []*modelv1.PortConfig{{Index: 2, Untagged: []int32{5}}}, Switch: sw(ch(kMirror, 1, 0, "off", "dst=1 src=2"))}, want: []Rule{MgmtPath}},
+		{name: "mirror to a port without mgmt", cfg: def, in: Input{MgmtVLAN: 10, Ports: port1(&modelv1.PortConfig{Untagged: []int32{20}}), Switch: sw(ch(kMirror, 1, 0, "off", "dst=1 src=2"))}},
+		{name: "mirror gets another source", cfg: with(func(c *Config) { c.MaxPorts = 3 }), in: Input{MgmtVLAN: 0, Switch: sw(ch(kMirror, 1, 0, "dst=1 src=2", "dst=1 src=3"))}},
+		{name: "mirror off", cfg: def, in: Input{MgmtVLAN: 0, Switch: sw(ch(kMirror, 1, 0, "dst=1 src=2", "off"))}},
 		{name: "system mgmt vlan change", cfg: def, in: Input{System: sys(ch(kMgmt, 0, 20, "1", "20"))}, want: []Rule{MgmtPath}},
 		{name: "system mgmt vlan change with mgmt unknown", cfg: def, in: Input{MgmtVLAN: 0, System: sys(ch(kMgmt, 0, 20, "", "20"))}, want: []Rule{MgmtPath}},
 		{name: "system other change", cfg: def, in: Input{MgmtVLAN: 1, System: sys(ch(kOther, 0, 0, "UTC", "CET"))}},

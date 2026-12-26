@@ -354,7 +354,7 @@ func (u *unitRT) checkGate(ctx context.Context, ps *planSet) (hold bool, reasons
 	first := !u.firstPush
 	u.mu.RUnlock()
 	in := gate.Input{Switch: ps.sw, System: ps.sys, FirstPush: first, MgmtVLAN: uc.MgmtVLAN}
-	if gate.DisablesPort(ps.sw) {
+	if gate.ClosesPort(ps.sw) {
 		in.Ports = u.currentPorts(ctx)
 	}
 	dec := gate.Evaluate(u.gateCfg, in)

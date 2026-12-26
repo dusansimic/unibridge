@@ -170,9 +170,9 @@ The desired config of a port has one of these forms. A port must never carry a V
 - UniFi sends the same push for a disabled port and for a port that blocks all VLANs. Such a port has `enabled: false`, and
   also `no_vlan` with the capability.
 - The destination port of a mirror session also has `no_vlan` with the capability. The port must still send the copies of
-  frames. If the device cannot do that for a port in no VLAN, refuse the mirror change with an error.
-- Report the VLANs of each port in `CollectPorts`. The safety gate reads them when a plan disables a port: it holds the
-  plan when the port carries the management VLAN, or when its VLANs are not known.
+  frames. If the device cannot do that for a port in no VLAN, do not set the capability.
+- Report the VLANs of each port in `CollectPorts`. The safety gate reads them when a plan disables a port or makes it a
+  mirror port: it holds the plan when the port carries the management VLAN, or when its VLANs are not known.
 - When the plan removes a VLAN, look at the ports that are not managed too. If the device cannot have a port in no
   VLAN, refuse to remove the last VLAN of a port.
 - `diff.Switch` knows these forms. The new value of a change to `no_vlan` is `none`.

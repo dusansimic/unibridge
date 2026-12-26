@@ -273,6 +273,17 @@ func TestMirrorOnTPLinkESS(t *testing.T) {
 		t.Fatalf("mirror %v", m)
 	}
 	wantPort3("accepted", cfg)
+
+	// Only the mirror changes on a port that has the management VLAN 1 as a tagged VLAN. The gate must see it.
+	trunk := strings.NewReplacer("switch.vlan.1.port.4.mode=untagged", "switch.vlan.1.port.4.mode=tagged",
+		"switch.vlan.2.port.4.mode=exclude", "switch.vlan.2.port.4.mode=untagged").Replace(demoCfg(t))
+	h.pushAndApprove("v3", trunk)
+	writes := sw.WriteCount()
+	h.ctl.push("v4", mirrorPort(trunk, 4, "5"))
+	h.wantHeld("v4", "mgmt-path")
+	if n := sw.WriteCount() - writes; n != 0 {
+		t.Fatalf("%d writes for a held plan", n)
+	}
 }
 
 // The port of the refused LAG has no change of its own, so only the delete of the VLAN shows the danger.
