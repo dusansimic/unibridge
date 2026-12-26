@@ -78,7 +78,7 @@ Rules:
 2. Return an **error** from Plan only for a request that cannot work (invalid value, a table that is too small). Put
    everything else in the plan.
 3. **`Apply*` is idempotent.** Read the device first and skip what is done. Applying the same plan twice must write
-   nothing the second time.
+   nothing the second time. A plan without changes is valid: write nothing and return no results.
 4. Apply returns one `ChangeResult` per change, in order: `ok`, or `error` with a reason. A failed change must not
    stop the other changes unless they depend on it.
 5. Use a safe order. For a VLAN switch: create VLANs, memberships, PVIDs, port settings, mirror and LAG, then delete
@@ -102,8 +102,9 @@ Core removes protected ports from the desired state before it calls the driver. 
 ### Tests
 
 - Call the shared conformance test, package `internal/driver/drivertest`, with an open target and a fake device that
-  answers. It checks the unit rule and the facet list. It does not check that a refused `Apply*` writes nothing, so
-  test that in your driver (see `TestUnknownUnit` in `internal/driver/sim`):
+  answers. It checks the unit rule and the facet list. It does not check that a refused `Apply*` writes nothing (see
+  `TestUnknownUnit` in `internal/driver/sim`) or that `PlanSystem` accepts NTP, timezone and syslog settings. Test both
+  in your driver.
 
   ```go
   func TestConformance(t *testing.T) { drivertest.Run(t, openFake(t)) }

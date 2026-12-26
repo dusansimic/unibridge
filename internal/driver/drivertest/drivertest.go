@@ -34,9 +34,11 @@ const timeout = time.Minute
 //   - Each method of a listed facet accepts each unit. Core reads the facets of the target only, not those of a unit.
 //     Only CurrentSystem can answer errors.ErrUnsupported.
 //   - Each facet method returns an error for a unit that Describe does not list, also when the facet is not listed.
-//     A timeout or a lost connection to a driver server does not count as a refusal.
+//     A context timeout or a lost connection to a driver server does not count as a refusal. Run cannot see other
+//     timeouts, for example of a socket or a device library: these count as a refusal.
+//   - Apply accepts a plan without changes that Plan returned.
 //
-// Run does not check that a refused Apply writes nothing.
+// Run does not check that a refused Apply writes nothing, and it calls PlanSystem only with the current settings.
 func Run(t *testing.T, tg driver.Target) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
