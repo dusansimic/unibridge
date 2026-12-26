@@ -50,6 +50,10 @@ func (t *Target) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInf
 			MgmtVlan:     false,
 			PortNames:    false,
 			PortNoVlan:   false, // see "Port in no VLAN" in docs/drivers/tplink-ess.md
+			// Not measured: a port always has a PVID, and it is not known if the switch drops untagged frames when the port is not
+			// in that VLAN. True also needs a driver that moves the PVID out of the VLANs of the port. See "Port with only tagged
+			// VLANs" in docs/drivers/tplink-ess.md.
+			PortTaggedOnly: false,
 		},
 	}
 	for i := 1; i <= n; i++ {

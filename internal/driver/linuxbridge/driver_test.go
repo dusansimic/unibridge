@@ -316,7 +316,7 @@ func TestDescribeInfoCollect(t *testing.T) {
 		t.Fatal(err)
 	}
 	if sw.PortCount != 3 || sw.Ports[1].Name != "p2" || !slices.Equal(sw.Ports[1].SpeedCapsMbps, ids{100, 1000}) ||
-		sw.Caps.ByteCounters || sw.Caps.PortSpeed || !sw.Caps.PortEnable || !sw.Caps.PortNoVlan || sw.Caps.VlanMax != 4094 {
+		sw.Caps.ByteCounters || sw.Caps.PortSpeed || !sw.Caps.PortEnable || !sw.Caps.PortNoVlan || !sw.Caps.PortTaggedOnly || sw.Caps.VlanMax != 4094 {
 		t.Fatalf("switch info: %v", sw)
 	}
 

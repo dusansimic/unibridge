@@ -198,6 +198,7 @@ const CAP_KEYS = [
   "mgmt_vlan",
   "port_names",
   "port_no_vlan",
+  "port_tagged_only",
 ] as const;
 
 function mapCapabilities(u: PbUnit): Record<string, boolean | number> {
@@ -219,6 +220,7 @@ function mapCapabilities(u: PbUnit): Record<string, boolean | number> {
     mgmt_vlan: caps.mgmtVlan,
     port_names: caps.portNames,
     port_no_vlan: caps.portNoVlan,
+    port_tagged_only: caps.portTaggedOnly,
   };
 }
 

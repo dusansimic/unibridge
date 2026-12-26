@@ -52,6 +52,10 @@ message Capabilities {
   // core never sends no_vlan and the port keeps its VLANs. Core then reports a commit error for the port,
   // except when the push only disables the port or makes it the destination of a mirror session.
   bool port_no_vlan = 15;
+  // The device drops the untagged frames that come in on a port with only tagged VLANs (UniFi: native
+  // network "none"). When it is false, the port gets its tagged VLANs (only with vlan_8021q), and core
+  // reports a commit error for the port, except when the push disables it.
+  bool port_tagged_only = 16;
 }
 
 message PortInfo {
@@ -106,6 +110,8 @@ message PortConfig {
   optional bool enabled = 2;
   optional int32 pvid = 3;
   repeated int32 untagged = 4;
+  // A port with tagged VLANs and without an untagged one must drop untagged frames. It has no pvid then,
+  // unless the device always has one. See Capabilities.port_tagged_only.
   repeated int32 tagged = 5;
   // UniFi "Allow All": the port carries every VLAN tagged.
   bool tag_all = 6;

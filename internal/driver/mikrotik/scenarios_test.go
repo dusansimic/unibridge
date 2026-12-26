@@ -805,7 +805,7 @@ func scenarioDescribe(t *testing.T, e *env) {
 	if sw.GetPortCount() != int32(len(e.ports)) || !slices.Equal(names, e.ports) {
 		t.Errorf("ports %d %v, want %v", sw.GetPortCount(), names, e.ports)
 	}
-	caps := &modelv1.Capabilities{Vlan_8021Q: true, VlanMax: 4094, VlanIdMax: 4094, Pvid: true, PortEnable: true, ByteCounters: true, PortNoVlan: true}
+	caps := &modelv1.Capabilities{Vlan_8021Q: true, VlanMax: 4094, VlanIdMax: 4094, Pvid: true, PortEnable: true, ByteCounters: true, PortNoVlan: true, PortTaggedOnly: true}
 	if !proto.Equal(sw.GetCaps(), caps) {
 		t.Errorf("capabilities %v, want %v", sw.GetCaps(), caps)
 	}

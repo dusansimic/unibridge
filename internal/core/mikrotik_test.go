@@ -93,6 +93,10 @@ func TestMikroTikPush(t *testing.T) {
 	if l, _ := h.ctl.LastInform(); strings.Contains(fmt.Sprint(l.Fields["commit_errors"]), "switch.port.3") {
 		t.Fatalf("commit errors: %v", l.Fields["commit_errors"])
 	}
+	h.pushAndApprove("v3a", taggedOnly(t))
+	if p, _ := d.Port("ether3"); p.FrameTypes != "admit-only-vlan-tagged" || strings.Contains(h.commitErrors(), "switch.port.3") {
+		t.Fatalf("ether3 must drop untagged frames: %+v, commit errors %s", p, h.commitErrors())
+	}
 	h.pushAndApprove("v4", demoCfg(t))
 	for port, vlan := range map[string]int{"ether3": 10, "ether5": 20} {
 		if p, _ := d.Port(port); p.PVID != vlan || p.FrameTypes != "admit-all" || p.Disabled {

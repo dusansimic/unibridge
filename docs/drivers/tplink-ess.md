@@ -32,6 +32,7 @@ firmware build that escp-go did not verify (see `allow_unverified_firmware`).
 | `mgmt_vlan` | false | No management VLAN on this switch |
 | `port_names` | false | Port names are stored in the bridge only |
 | `port_no_vlan` | false | See [Port in no VLAN](#port-in-no-vlan) |
+| `port_tagged_only` | false | See [Port with only tagged VLANs](#port-with-only-tagged-vlans) |
 
 Counters: `rx_packets`/`tx_packets` are the "good" frame counters. Bad frames go to `rx_errors`/`tx_errors`.
 The counters are 32 bit and wrap. Ports: 8, media `GE`, speeds 10, 100, 1000 Mbps.
@@ -123,6 +124,25 @@ When a write fails or an apply is interrupted, no port is in no VLAN because of 
 
 A test on real hardware can change this (issue #13).
 
+### Port with only tagged VLANs
+
+UniFi can set the native network of a port to "none" and allow only tagged VLANs. Such a port must drop untagged frames. The
+switch always has a PVID for each port. It is not known what it does with an untagged frame when the port is not in the VLAN
+of its PVID: it can drop the frame, or put it into that VLAN. When the old native VLAN stays on the port as a tagged VLAN,
+the port is in the VLAN of its PVID, and the driver expects that untagged frames go into it. So:
+
+- The port gets its tagged VLANs and leaves its old native VLAN, or keeps it as a tagged VLAN. Its PVID does not change.
+- The push gets a commit error for `switch.port.N.pvid`, now and with each later push. There is no error while UniFi disables
+  the port.
+- The other ports of the push are not affected.
+
+To have a safe port without this error, set the native network to one that nothing else uses.
+
+A test on real hardware can change this (issue #13). When the switch drops the frames of a port that is not in the VLAN of its
+PVID, two changes are necessary together: the driver must give each such port a PVID of a VLAN that the port is not in, and the
+capability `port_tagged_only` in `internal/driver/tplinkess/facet.go` becomes true. The capability alone is not sufficient,
+because the PVID can be one of the tagged VLANs of the port. Then the error would go away and the frames would still get in.
+
 ### Apply order
 
 1. VLAN mode
@@ -163,6 +183,8 @@ What is not measured on a real TL-SG108E (issue #13):
   and the change gets an error.
 - Which traffic a port in two untagged VLANs gets. The driver expects that untagged frames from the port go to the VLAN
   of its PVID, and that the port gets the frames of both VLANs.
+- If the switch drops the untagged frames of a port that is not in the VLAN of its PVID (see
+  [Port with only tagged VLANs](#port-with-only-tagged-vlans)).
 
 ## Protected ports
 

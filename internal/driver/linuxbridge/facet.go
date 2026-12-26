@@ -28,13 +28,14 @@ func (t *Target) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInf
 	info := &modelv1.SwitchInfo{
 		PortCount: int32(len(t.ports)),
 		Caps: &modelv1.Capabilities{
-			Vlan_8021Q:   true,
-			VlanMax:      maxVLANID,
-			VlanIdMax:    maxVLANID,
-			Pvid:         true,
-			PortEnable:   true,
-			ByteCounters: true,
-			PortNoVlan:   true,
+			Vlan_8021Q:     true,
+			VlanMax:        maxVLANID,
+			VlanIdMax:      maxVLANID,
+			Pvid:           true,
+			PortEnable:     true,
+			ByteCounters:   true,
+			PortNoVlan:     true,
+			PortTaggedOnly: true, // without a PVID, the kernel drops untagged frames
 		},
 	}
 	for i, name := range t.ports {

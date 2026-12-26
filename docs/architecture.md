@@ -75,6 +75,7 @@ A port must never carry more VLANs than UniFi says. A push names the VLANs of a 
 | --- | --- |
 | No line for the port | "Allow All": each VLAN of the push |
 | Lines, and not all are `exclude` | The VLANs of the lines |
+| Only `tagged` (and `exclude`) lines: native network "none" | The port gets its tagged VLANs and drops untagged frames. A driver without the capability `port_tagged_only` gives a commit error for `switch.port.N.pvid`, and the port gets its tagged VLANs all the same. There is no error when the push disables the port. A driver without `vlan_8021q` gives the error when VLAN 1 is `tagged`: the port keeps it untagged. |
 | Only `exclude` lines. UniFi sends this for a port with native network "none" when the last network that it allows is deleted. | `no_vlan`: the port carries nothing. A driver without the capability `port_no_vlan` (or without `vlan_8021q`) gives a commit error, and the port keeps its VLANs. |
 | Only lines that are refused, for example for a VLAN over the device limit | There is a commit error for each line, and the port keeps its VLANs. |
 | `status=disabled` and no line. UniFi sends this when a user disables the port, and also when a user sets native network "none" and blocks all tagged VLANs. | The port is disabled and gets `no_vlan`. A driver without the capability `port_no_vlan` only disables the port, and the port keeps its VLANs. When the driver cannot disable a port, there is a commit error. |
@@ -87,6 +88,10 @@ push ("Allow All"), and stays disabled when it has another one. For this, unibri
 is disabled and stays disabled has a commit error for `switch.port.N.status` that gives the reason. When the read fails,
 unibridge plans the push again later. To open the port, make it a normal port in UniFi first: then the push sets its VLANs. A
 port that is enabled stays enabled.
+
+A port with only tagged VLANs is not such a port, also when the driver does not have `port_tagged_only`: it leaves its old VLANs
+and only its PVID is not certain. So a push can enable it, with the commit error. Without this, a trunk port that UniFi disables
+could not be enabled again.
 
 ## Safety gate
 
