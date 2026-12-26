@@ -162,10 +162,13 @@ A LAG that no group can have is refused alone, with a commit error for `switch.p
 - A LAG with ports in 1-4 and in 5-8, for example ports 4 and 5.
 - A second LAG in the same group. The group goes to the LAG that has more ports of the LAG that the switch has now. When there
   is no difference, it goes to the one with the lower number in UniFi. So a new LAG does not remove one that works.
+- A LAG that changes a protected port. It does not take the group from another LAG.
 
 The ports of a refused LAG stay as they are (see below). So when all ports of a LAG of the switch are in the refused LAG, for
 example when UniFi adds port 5 to a LAG of ports 3 and 4, the switch keeps the LAG that it has. If the driver removed it, the
-two links could make a loop. A LAG of the switch that has one more port goes away, because UniFi does not have it any more.
+two links could make a loop. The group is then not free for another LAG. A LAG of the switch that has one more port goes away, because UniFi does not have it any more.
+
+In a plan, `lag:1` and `lag:2` are the groups of the switch. A higher number is a LAG that is refused.
 
 The switch takes a LAG only when its ports fit together. If not, it refuses the whole LAG, and the error names the reason:
 
@@ -184,7 +187,7 @@ the LAG first, reads it back, and changes the VLANs only when the LAG is in effe
 - When only the ports of the LAG would be in VLAN 1, one other port (not of a LAG, if possible) stays in VLAN 1, with an
   error: this VLAN must always have a port.
 - The ports can also keep a VLAN that the push deletes. When the table (32 VLANs) is then too small for the new VLANs, the
-  driver changes nothing else, and each change gets an error.
+  driver changes nothing else, and each change gets an error. When the plan finds this, there is one error for `switch`.
 
 A disabled port that must be enabled in a LAG:
 

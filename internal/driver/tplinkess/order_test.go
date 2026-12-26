@@ -22,6 +22,7 @@ import (
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/driver/tplinkess"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/model/diff"
 )
 
 // The types of the 802.1Q settings, see PROTOCOL.md of escp-go.
@@ -462,6 +463,9 @@ func tableFor(cfg *modelv1.SwitchConfig) model.Dot1Q {
 }
 
 func changeName(c *modelv1.Change) string {
+	if id := diff.LAGID(c); id > model.LAGGroupCount { // refused; it can have the same lowest port as the LAG of a group
+		return fmt.Sprintf("CHANGE_KIND_LAG refused %d", id)
+	}
 	return fmt.Sprintf("%s port=%d vlan=%d", c.GetKind(), c.GetPort(), c.GetVlan())
 }
 

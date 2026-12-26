@@ -29,38 +29,49 @@ import (
 // assignLAGs returns the LAGs of the config with the group numbers of the switch. A LAG that the switch cannot have gets a
 // number above model.LAGGroupCount: planLAGs refuses it. The plan has the result, so that Apply uses the same groups.
 //
+// A LAG that is not possible for certain gets no group: its ports are in no group, or it changes a protected port. Each of its
+// ports stays as it is. So when all ports of a LAG of the switch are in it, that LAG stays too, and keeps its group.
+// Without it, two links to the same device would be a loop.
+//
 // When two LAGs fit one group, the group goes to the one that has more ports of the LAG that the switch has now. So a LAG
-// that is in effect stays, and a second plan for the same config gives the same groups. When the ports of a LAG of the
-// switch are all in a refused LAG, it stays too, as each port of a refused LAG stays as it is. Without it, two links to the
-// same device would be a loop.
-func (s *state) assignLAGs(des []*modelv1.Lag) []*modelv1.Lag {
+// that is in effect stays, and a second plan for the same config gives the same groups.
+func (s *state) assignLAGs(des []*modelv1.Lag, prot model.PortSet) []*modelv1.Lag {
 	des = slices.SortedFunc(slices.Values(des), func(a, b *modelv1.Lag) int { return int(a.GetId()) - int(b.GetId()) })
 	ports := make([]model.PortSet, len(des))
-	owner := map[model.LAGID]int{} // index in des
+	groups := make([]model.LAGID, len(des)) // that the LAG can have, or 0
+	stays := map[model.LAGID]bool{}
 	for i, l := range des {
 		ports[i], _ = portSetOf(l.GetPorts(), s.allPorts(), "") // planLAGs reports a port that does not exist
-		if g := groupFor(ports[i]); g != 0 {
-			have := s.lag(g)
-			if o, taken := owner[g]; !taken || ports[i].Intersect(have).Len() > ports[o].Intersect(have).Len() {
-				owner[g] = i
+		groups[i] = groupFor(ports[i])
+		if groups[i] != 0 && (ports[i].Intersect(prot).IsEmpty() || ports[i] == s.lag(groups[i])) {
+			continue
+		}
+		groups[i] = 0
+		for _, have := range s.lags {
+			if !have.Ports.IsEmpty() && have.Ports.Minus(ports[i]).IsEmpty() {
+				stays[have.ID] = true
 			}
 		}
 	}
-	var out []*modelv1.Lag
-	var refused model.LAGID
-	stays := map[model.LAGID]bool{}
-	for i, l := range des {
-		g := groupFor(ports[i])
-		if o, ok := owner[g]; !ok || o != i {
-			refused++
-			g = model.LAGGroupCount + refused
-			for _, have := range s.lags {
-				if _, taken := owner[have.ID]; !taken && !have.Ports.IsEmpty() && have.Ports.Minus(ports[i]).IsEmpty() {
-					stays[have.ID] = true
-				}
-			}
+	owner := map[model.LAGID]int{} // index in des
+	for i, g := range groups {
+		if g == 0 || stays[g] {
+			continue
 		}
-		out = append(out, &modelv1.Lag{Id: int32(g), Ports: l.GetPorts()})
+		have := s.lag(g)
+		if o, taken := owner[g]; !taken || ports[i].Intersect(have).Len() > ports[o].Intersect(have).Len() {
+			owner[g] = i
+		}
+	}
+	var out []*modelv1.Lag
+	refused := int32(model.LAGGroupCount)
+	for i, l := range des {
+		id := int32(groups[i])
+		if o, ok := owner[groups[i]]; !ok || o != i {
+			refused++
+			id = refused
+		}
+		out = append(out, &modelv1.Lag{Id: id, Ports: l.GetPorts()})
 	}
 	for _, l := range s.config().GetLags() {
 		if stays[model.LAGID(l.GetId())] {

@@ -299,7 +299,11 @@ func TestRefusedLAGKeepsItsPorts(t *testing.T) {
 					t.Errorf("port %d: error %q, want %q", p, e, tc.why)
 				}
 			}
-			if e := failed["CHANGE_KIND_LAG port=3 vlan=0"]; !strings.Contains(e, tc.why) || len(after.GetLags()) != 0 {
+			lagChange := "CHANGE_KIND_LAG port=3 vlan=0"
+			if tc.protected != nil {
+				lagChange = "CHANGE_KIND_LAG refused 3"
+			}
+			if e := failed[lagChange]; !strings.Contains(e, tc.why) || len(after.GetLags()) != 0 {
 				t.Errorf("LAG: error %q, want %q, LAGs %v", e, tc.why, after.GetLags())
 			}
 			if pc := after.GetPorts()[1]; pc.GetPvid() != 30 || !slices.Equal(pc.GetUntagged(), []int32{30}) {
@@ -579,26 +583,30 @@ func TestGroupOfALAG(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		from, to lags
+		prot     []int32
 		want     string            // the LAGs of the switch
 		refused  map[string]string // the ports of each LAG that is not made, with the reason
 	}{
-		{"first LAG in ports 5-8", nil, lags{lag(1, 5, 6)}, "2:[5 6]", nil},
-		{"only LAG has the ID 2", nil, lags{lag(2, 2, 3)}, "1:[2 3]", nil},
-		{"opposite IDs", nil, lags{lag(1, 7, 8), lag(2, 1, 2, 3, 4)}, "1:[1 2 3 4] 2:[7 8]", nil},
-		{"ID above 2", nil, lags{lag(7, 6, 8)}, "2:[6 8]", nil},
-		{"LAG that exists", lags{lag(1, 2, 3)}, lags{lag(1, 2, 3)}, "1:[2 3]", nil},
-		{"LAG that exists gets another ID", lags{lag(1, 2, 3)}, lags{lag(2, 2, 3), lag(1, 5, 6)}, "1:[2 3] 2:[5 6]", nil},
-		{"other ports in the group", lags{lag(1, 5, 6, 7)}, lags{lag(1, 6, 8)}, "2:[6 8]", nil},
-		{"moves to the other group", lags{lag(1, 2, 3)}, lags{lag(1, 6, 7)}, "2:[6 7]", nil},
-		{"both change places", lags{lag(1, 2, 3), lag(2, 5, 6)}, lags{lag(1, 7, 8), lag(2, 1, 2)}, "1:[1 2] 2:[7 8]", nil},
+		{"first LAG in ports 5-8", nil, lags{lag(1, 5, 6)}, nil, "2:[5 6]", nil},
+		{"only LAG has the ID 2", nil, lags{lag(2, 2, 3)}, nil, "1:[2 3]", nil},
+		{"opposite IDs", nil, lags{lag(1, 7, 8), lag(2, 1, 2, 3, 4)}, nil, "1:[1 2 3 4] 2:[7 8]", nil},
+		{"ID above 2", nil, lags{lag(7, 6, 8)}, nil, "2:[6 8]", nil},
+		{"LAG that exists", lags{lag(1, 2, 3)}, lags{lag(1, 2, 3)}, nil, "1:[2 3]", nil},
+		{"LAG that exists gets another ID", lags{lag(1, 2, 3)}, lags{lag(2, 2, 3), lag(1, 5, 6)}, nil, "1:[2 3] 2:[5 6]", nil},
+		{"other ports in the group", lags{lag(1, 5, 6, 7)}, lags{lag(1, 6, 8)}, nil, "2:[6 8]", nil},
+		{"moves to the other group", lags{lag(1, 2, 3)}, lags{lag(1, 6, 7)}, nil, "2:[6 7]", nil},
+		{"both change places", lags{lag(1, 2, 3), lag(2, 5, 6)}, lags{lag(1, 7, 8), lag(2, 1, 2)}, nil, "1:[1 2] 2:[7 8]", nil},
 
-		{"over the border", nil, lags{lag(1, 4, 5)}, "", map[string]string{"4,5": border}},
-		{"over the border, and a good one", nil, lags{lag(1, 4, 5), lag(2, 2, 3)}, "1:[2 3]", map[string]string{"4,5": border}},
-		{"one more port over the border: the LAG stays", lags{lag(1, 3, 4)}, lags{lag(1, 3, 4, 5)}, "1:[3 4]", map[string]string{"3,4,5": border}},
-		{"another port over the border: the LAG goes away", lags{lag(1, 3, 4)}, lags{lag(1, 4, 5)}, "", map[string]string{"4,5": border}},
-		{"two in one group", nil, lags{lag(2, 1, 2), lag(1, 3, 4)}, "1:[3 4]", map[string]string{"1,2": second + "1-4, and that is the LAG of the ports 3,4"}},
-		{"second one in a group", lags{lag(1, 7, 8)}, lags{lag(1, 5, 6), lag(2, 7, 8)}, "2:[7 8]", map[string]string{"5,6": second + "5-8, and that is the LAG of the ports 7,8"}},
-		{"second one, and the first changes", lags{lag(1, 1, 2, 3)}, lags{lag(1, 3, 4), lag(2, 1, 2)}, "1:[1 2]", map[string]string{"3,4": second + "1-4"}},
+		{"over the border", nil, lags{lag(1, 4, 5)}, nil, "", map[string]string{"4,5": border}},
+		{"over the border, and a good one", nil, lags{lag(1, 4, 5), lag(2, 2, 3)}, nil, "1:[2 3]", map[string]string{"4,5": border}},
+		{"one more port over the border: the LAG stays", lags{lag(1, 3, 4)}, lags{lag(1, 3, 4, 5)}, nil, "1:[3 4]", map[string]string{"3,4,5": border}},
+		{"another port over the border: the LAG goes away", lags{lag(1, 3, 4)}, lags{lag(1, 4, 5)}, nil, "", map[string]string{"4,5": border}},
+		{"two in one group", nil, lags{lag(2, 1, 2), lag(1, 3, 4)}, nil, "1:[3 4]", map[string]string{"1,2": second + "1-4, and that is the LAG of the ports 3,4"}},
+		{"second one in a group", lags{lag(1, 7, 8)}, lags{lag(1, 5, 6), lag(2, 7, 8)}, nil, "2:[7 8]", map[string]string{"5,6": second + "5-8, and that is the LAG of the ports 7,8"}},
+		{"second one, and the first changes", lags{lag(1, 1, 2, 3)}, lags{lag(1, 3, 4), lag(2, 1, 2)}, nil, "1:[1 2]", map[string]string{"3,4": second + "1-4"}},
+		{"a refused LAG keeps the group of the LAG that stays", lags{lag(1, 3, 4)}, lags{lag(1, 3, 4, 5), lag(2, 1, 2)}, nil, "1:[3 4]", map[string]string{"3,4,5": border, "1,2": second + "1-4, and that is the LAG of the ports 3,4"}},
+		{"a LAG with a protected port takes no group", nil, lags{lag(1, 1, 2), lag(2, 3, 4)}, []int32{1}, "1:[3 4]", map[string]string{"1,2": "protected ports 1"}},
+		{"a LAG with a protected port that exists", lags{lag(1, 1, 2)}, lags{lag(1, 3, 4), lag(2, 1, 2)}, []int32{1}, "1:[1 2]", map[string]string{"3,4": second + "1-4, and that is the LAG of the ports 1,2"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -606,7 +614,7 @@ func TestGroupOfALAG(t *testing.T) {
 			from.Lags = tc.from
 			to := withLAGs(config(vlanList(1, 20, 30)), nil)
 			to.Lags = tc.to
-			var refused []int32
+			refused := slices.Clone(tc.prot) // the ports that stay as they are
 			for _, l := range tc.to {
 				reason := tc.refused[strings.Trim(strings.ReplaceAll(fmt.Sprint(l.GetPorts()), " ", ","), "[]")]
 				for _, p := range l.GetPorts() {
@@ -623,8 +631,18 @@ func TestGroupOfALAG(t *testing.T) {
 			}
 			to.Ports[free-1] = access(free, 30, 20) // also in VLAN 20, because a VLAN without a port cannot exist
 			to.Ports[free-1].Enabled, to.Ports[free-1].SpeedMbps = b(true), i32(0)
-			r := newOrderRig(t, nil, "2s")
-			r.reset(from)
+			r := newOrderRig(t, tc.prot, "2s")
+			if len(tc.prot) == 0 {
+				r.reset(from)
+			} else { // the driver cannot do it
+				var rows [][]byte
+				for _, l := range tc.from {
+					rows = append(rows, append([]byte{byte(l.GetId())}, setOf(l.GetPorts()).Mask()...))
+				}
+				if rows != nil {
+					r.sw.EnableRows(tlvLAG, rows...)
+				}
+			}
 			before := r.config()
 			plan, res := r.apply(r.table(), to, none, 0)
 			cfg, failed := r.config(), failedChanges(plan, res)
@@ -645,7 +663,7 @@ func TestGroupOfALAG(t *testing.T) {
 				case modelv1.ChangeKind_CHANGE_KIND_LAG:
 					ports := strings.TrimPrefix(c.GetNewValue(), "ports=")
 					e := res.GetResults()[i].GetError()
-					if reason, bad := tc.refused[ports]; bad && !strings.Contains(e, "the LAG of the ports "+ports+" is not made: "+reason) || !bad && e != "" {
+					if reason, bad := tc.refused[ports]; bad && (!strings.Contains(e, "the LAG of the ports "+ports+" ") || !strings.Contains(e, reason)) || !bad && e != "" {
 						t.Errorf("LAG of %s: error %q, want %q", ports, e, reason)
 					}
 				default:
