@@ -45,8 +45,8 @@ The port media comes from the default interface name: `ether` is `GE`, `sfp` is 
 
 ## Options
 
-Set in the target `options` map. Credentials come from the target `credentials` (`username`, `password`). Both are
-required.
+Set in the target `options` map of the config file, or as options of the target in the admin UI. The user name and
+the password come from the credentials of the target. Both are required.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -143,7 +143,10 @@ unibridge host you can also run:
 openssl s_client -connect 192.0.2.10:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
 ```
 
-Compare the two values. For `ca_file` in place of `cert_sha256`, save the certificate that `openssl s_client` shows
+Compare the two values. In the admin UI, write the fingerprint with colons, as `openssl` shows it. Without colons it
+looks like a secret, and the UI accepts it only when you mark the option as a secret.
+
+For `ca_file` in place of `cert_sha256`, save the certificate that `openssl s_client` shows
 (`openssl s_client ... | openssl x509 > mikrotik-ca.pem`) and compare its fingerprint too.
 
 ### 5. Make the bridge layout
