@@ -252,9 +252,10 @@ frames from an enabled port, for example spanning tree (`protocol-mode=rstp`) an
 - RouterOS always has a PVID for a port. The driver does not change it here, and does not report it: no frame gets it.
 - When you enable the port again in UniFi, UniFi sends its VLANs, and the driver sets them again.
 
-A port of a LAG is another case: the driver refuses the LAG, and the port keeps its VLANs. When UniFi then removes one of
-these VLANs, the VLAN stays on the device, and the change gets an error (`still has members`). Each later push gets this
-error again and waits for approval (`vlan-removal`). Remove the LAG in UniFi to end this.
+A port of a LAG or a mirror port is another case: this device type has no LAG and no mirror in unibridge, so UniFi gets a
+commit error, and the port keeps its VLANs. When UniFi then removes one of these VLANs, the VLAN stays on the device, and
+the change gets an error (`still has members`). Each later push gets this error again and waits for approval
+(`vlan-removal`). Remove the LAG or the mirror session in UniFi to end this.
 
 ### Apply order
 
@@ -286,7 +287,8 @@ A failed step does not stop the steps that do not depend on it. The changes of a
 - When a step of a port fails, the driver does not do step 4 for this port, so it keeps its old VLANs. It also does not
   remove a VLAN entry that the port must leave first.
 - When a VLAN or PVID change of a port fails, the driver does not enable this port. It could come up in a VLAN that UniFi
-  blocks. A disable is always done.
+  blocks. A disable does not wait for the VLANs of the port. But it is in step 5: when the time limit of the apply (60 s)
+  ends before that, for example because the device does not answer, the port stays enabled and the change gets an error.
 - One case can cut off a device: a port that goes from untagged to tagged in a VLAN sends this VLAN with a tag from
   step 1 or 2 on. When a later step of this port fails, a device that does not know tags has no connection. Push the
   configuration again, or set the port by hand.
