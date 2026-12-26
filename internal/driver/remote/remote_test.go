@@ -405,11 +405,16 @@ func TestAddressValidation(t *testing.T) {
 		{"https://10.0.0.5:9000", map[string]string{"insecure_skip_verify": "maybe"}, false},
 		{"https://10.0.0.5:9000", map[string]string{"ca_file": "/nonexistent.pem"}, false},
 		{"ftp://x", nil, false},
+		{"admin:S3cret", nil, false},
+		{"https://admin:S3cret", nil, false},
 		{"", nil, false},
 	} {
 		_, err := remote.New(driver.TargetConfig{Address: tc.addr, Options: tc.opts})
 		if (err == nil) != tc.ok {
 			t.Errorf("%q %v: err=%v, want ok=%v", tc.addr, tc.opts, err, tc.ok)
+		}
+		if err != nil && strings.Contains(err.Error(), "S3") {
+			t.Errorf("%q: the password is in the error: %v", tc.addr, err)
 		}
 	}
 }

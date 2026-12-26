@@ -79,6 +79,9 @@ func cmdDriverServe(ctx context.Context, args []string) error {
 		return errors.New("--option needs the form NAME=VALUE")
 	}
 	logs.AddSecrets(config.SecretOptions(opts)...)
+	if err := config.CheckAddress(*address); err != nil {
+		return fmt.Errorf("--address %w. Use --username-env and --password-env", err)
+	}
 	if *name == "" || *listen == "" {
 		return errors.New("--driver and --listen are required")
 	}

@@ -30,6 +30,7 @@ import (
 	"oddparts.dev/unifi-emu/inform"
 
 	"github.com/dusansimic/unibridge/internal/devctl"
+	"github.com/dusansimic/unibridge/internal/driver"
 )
 
 // syncBuffer is an output that a test can read while a process writes it.
@@ -222,6 +223,38 @@ func TestErrorsHaveNoSecret(t *testing.T) {
 	_, stderr, _ := output(t, env, "run", "--config", writeFile(t, target+"    poll: 15 s"+unit))
 	if !strings.Contains(stderr, "15 s") {
 		t.Errorf("the value is not in %s", stderr)
+	}
+}
+
+// An address with credentials stops the start for each driver, and no part of them is in the output.
+func TestAddressWithCredentials(t *testing.T) {
+	t.Parallel()
+	for _, d := range driver.List() {
+		for _, addr := range []string{"https://S3user:S3cret@192.0.2.5", "S3user:S3@cr/et@192.0.2.5", "S3user:S3cret%40192.0.2.5"} {
+			cfg := writeFile(t, fmt.Sprintf(`
+controller: { inform_url: "http://127.0.0.1:8080/inform" }
+admin: { listen: "127.0.0.1:0" }
+database: { path: %q }
+targets: [{ name: lab, driver: %s, address: %q, units: [{ model: US8 }] }]
+`, filepath.Join(t.TempDir(), "u.db"), d.Name, addr))
+			for _, format := range []string{"text", "json"} {
+				for want, args := range map[string][]string{
+					"targets[0].address must not have a user name or a password": {"run", "--config", cfg},
+					"Use credentials.username_env and credentials.password_env":  {"config", "check", "--config", cfg},
+					"Use --username-env and --password-env":                      {"driver", "serve", "--driver", d.Name, "--listen", "unix:///nonexistent/x", "--address", addr},
+				} {
+					stdout, stderr, code := output(t, []string{logFormatEnv + "=" + format, logLevelEnv + "=debug"}, args...)
+					if code != 1 || !strings.Contains(stderr, want) || strings.Contains(stdout+stderr, "S3") || strings.Contains(stdout+stderr, "et@") {
+						t.Errorf("%s %s %q %s: code %d, %s%s", d.Name, format, addr, args[0], code, stdout, stderr)
+					}
+					if format == "json" {
+						jsonLines(t, stderr)
+					} else if !strings.Contains(stderr, "level=ERROR") {
+						t.Errorf("not text: %s", stderr)
+					}
+				}
+			}
+		}
 	}
 }
 

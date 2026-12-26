@@ -440,6 +440,9 @@ func (c *Config) Validate() error {
 		if t.Driver == "" {
 			add("%s.driver is required", where)
 		}
+		if err := CheckAddress(t.Address); err != nil {
+			add("%s.address %w. Use credentials.username_env and credentials.password_env", where, err)
+		}
 		if t.Poll < time.Second {
 			add("%s.poll must be at least 1s", where)
 		}
@@ -499,6 +502,29 @@ func validateUnit(where string, u *Unit, seen map[int32]bool) []error {
 		}
 	}
 	return errs
+}
+
+// CheckAddress refuses a driver address with user information, such as https://user:password@host. The address gets into
+// errors and logs, and no driver takes credentials from it. The error does not show the address.
+//
+// It looks for the "@" and does not trust the parts of url.Parse: a password with a "/" moves the "@" into the path. So
+// a URL path must have its "@" as %40. An "@" is normal only in the path or the abstract name of a unix socket.
+func CheckAddress(addr string) error {
+	if path, ok := strings.CutPrefix(addr, "unix://"); ok && path != "" && strings.ContainsRune("/.@", rune(path[0])) {
+		return nil
+	}
+	if !strings.Contains(addr, "@") {
+		if !strings.Contains(addr, "%40") {
+			return nil
+		}
+		if u, err := url.Parse(addr); err == nil && u.Host != "" { // url.Parse refuses %40 in the host
+			return nil
+		}
+		if _, err := netip.ParseAddr(addr); err == nil { // an IPv6 zone
+			return nil
+		}
+	}
+	return errors.New(`must not have a user name or a password (write an "@" in a URL path as %40)`)
 }
 
 func validateInformURL(raw string) error {

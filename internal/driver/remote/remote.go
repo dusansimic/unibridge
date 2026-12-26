@@ -119,7 +119,7 @@ func buildTransport(cfg driver.TargetConfig) (string, *http.Transport, error) {
 	case strings.HasPrefix(addr, "http://"), strings.HasPrefix(addr, "https://"):
 		u, err := url.Parse(addr)
 		if err != nil || u.Host == "" {
-			return "", nil, fmt.Errorf("remote: bad address %q", addr)
+			return "", nil, errors.New("remote: the address is not a valid URL") // a wrong address can have a password
 		}
 		if u.Scheme == "http" && !isLocalhost(u.Hostname()) {
 			return "", nil, fmt.Errorf("remote: plain http is only allowed for localhost, use https for %q", u.Hostname())
@@ -145,7 +145,7 @@ func buildTransport(cfg driver.TargetConfig) (string, *http.Transport, error) {
 		}
 		return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/"), tr, nil
 	default:
-		return "", nil, fmt.Errorf("remote: address %q must start with unix://, https:// or http://", addr)
+		return "", nil, errors.New("remote: the address must start with unix://, https:// or http://")
 	}
 }
 

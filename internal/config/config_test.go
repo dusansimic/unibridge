@@ -153,6 +153,40 @@ func TestValidation(t *testing.T) {
 	}
 }
 
+func TestAddress(t *testing.T) {
+	parse := func(addr string) (*Config, error) {
+		return Parse([]byte(strings.Replace(minimal, "driver: sim", "driver: sim\n    address: \"${A}\"", 1)), env(map[string]string{"A": addr}))
+	}
+	for _, addr := range []string{
+		"", "192.0.2.5", "192.0.2.5:9000", "switch.example", "switch.example:9000", "2001:db8::1", "[2001:db8::1]:9000", "fe80::1%40g0",
+		"http://127.0.0.1:9000", "https://driver.example:9443", "https://[2001:db8::1]:9443/", "https://driver.example/lab%401",
+		"unix:///run/unibridge/sim.sock", "unix:///run/driver@1.sock", "unix:///run/driver%401.sock", "unix://@abstract", "unix://./driver@1.sock",
+	} {
+		if cfg, err := parse(addr); err != nil || cfg.Targets[0].Address != addr {
+			t.Errorf("%q must be valid: %v", addr, err)
+		}
+	}
+	for _, addr := range []string{
+		"https://admin:S3cret@192.0.2.5:9443", "HTTPS://admin:S3cret@h", "https://S3token@h", "https://:S3cret@h", "https://admin:S3@cret@h",
+		"https://admin:S3/cret@h", "https://S3/token@h", "https://admin:12/S3@h", "https://admin:S3?c#ret@h", "https://admin:S3 cret@h",
+		"https://admin:S3%zzcret@h", "https://admin:S3%40cret@h", "https://admin:S3cret%40h", "https://admin%3AS3cret%40h",
+		"https://admin:S3/cret%40h", "admin:S3cret@192.0.2.5", "admin:S3cret%40192.0.2.5", "S3token@h", "//admin:S3cret@h", "admin:S3/cret@h",
+		"unix://admin:S3cret@/run/x.sock", "unix://admin:S3/cret@/run/x.sock", "unix://S3token@/run/x.sock", "unix://admin:S3cret%40/run/x.sock",
+		"tcp://admin:S3cret@h:1", "http:/admin:S3cret@h", `https:\\admin:S3cret@h`,
+	} {
+		_, err := parse(addr)
+		if err == nil || strings.Contains(err.Error(), "S3") || strings.Contains(err.Error(), "admin") {
+			t.Errorf("%q: %v", addr, err)
+			continue
+		}
+		for _, want := range []string{"targets[0].address", "credentials.username_env", "credentials.password_env"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%q: no %s in %v", addr, want, err)
+			}
+		}
+	}
+}
+
 func TestYAMLTags(t *testing.T) {
 	src := strings.Replace(minimal, "driver: sim", "driver: sim\n    options: { a: !!str 12, b: \"!x\", c: \"${V}\" }", 1)
 	cfg, err := Parse([]byte(src), env(map[string]string{"V": "!y"}))
