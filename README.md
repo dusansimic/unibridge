@@ -56,10 +56,10 @@ simulated switches. CI runs both.
 | Safety gate: plans are held for approval (first push, wide change, management VLAN path, VLAN removal, VLAN mode change) | works |
 | Protected ports (the uplink is always protected) | works |
 | Admin API, sessions, users, event stream | works |
-| Web UI (units, plans, events, users) | works, still changing |
+| Web UI (units, plans, events, targets, users) | works, still changing |
 | Remote driver and `unibridge driver serve` (unix socket or TCP with token and TLS) | works |
 | SQLite storage with migrations, backup command | works |
-| Targets in the database, edited with the admin API (imported from the config file at the first start) | API works, no web UI yet |
+| Targets in the database, edited with the admin API (imported from the config file at the first start) | works in tests, new |
 | Container image (amd64 and arm64) | works, see `docs/deploy.md` |
 | Debian package with systemd service (amd64 and arm64) | works in tests; not yet tested on a real Raspberry Pi, see `docs/deploy.md` |
 | Other drivers | not yet; see `docs/adding-a-driver.md` |

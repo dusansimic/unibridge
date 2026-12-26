@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Smoke flow against the real binary with the sim targets of config/dev.yaml and the fake
-// controller. It approves plans, so it needs UB_UI_SIM=1; see scripts/test-ui-real.sh.
-import { expect, test } from "@playwright/test";
+// controller. It approves plans and changes targets, so it needs UB_UI_SIM=1; see
+// scripts/test-ui-real.sh.
+import { expect, test, type Page } from "@playwright/test";
 import { noHorizontalOverflow, openSignedIn, REAL } from "./helpers";
 
 test.skip(!REAL || process.env.UB_UI_SIM !== "1", "needs the sim backend (mise run test:ui:real)");
+
+// The tests share one server and change it, so they run in this order.
+test.describe.configure({ mode: "default" });
 
 const viewports = [
   { name: "phone", width: 390, height: 844 },
@@ -52,5 +56,66 @@ test.describe("approval", () => {
     // The demo scenario moves port 3 to VLAN 10; the switch reports it on the next poll (5 s).
     await page.getByRole("link", { name: "lab-8/1" }).click();
     await expect(pvid).toHaveText("10", { timeout: 15_000 });
+  });
+});
+
+test.describe("config", () => {
+  // A second try would start from the state of the first one.
+  test.describe.configure({ retries: 0 });
+
+  const save = (page: Page) => page.getByTestId("save-bar").getByRole("button", { name: "Save" });
+
+  test("edit a protected port of lab-8", async ({ page }) => {
+    await openSignedIn(page, "/config/lab-8");
+    const port = page.getByRole("button", { name: "Protect port 3", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Apply these changes to lab-8?" });
+    await expect(port).toHaveAttribute("aria-pressed", "false");
+    await port.click();
+    await save(page).click();
+    await expect(dialog).toContainText("Unit 1: protected ports 1 → 1, 3");
+    await dialog.getByRole("button", { name: "Apply changes" }).click();
+    await expect(page).toHaveURL(/\/config$/, { timeout: 90_000 });
+    await expect(page.getByTestId("target-lab-8")).toContainText("protected ports 1, 3");
+
+    await page.goto("/units/lab-8%2F1");
+    await expect(page.getByTestId("port-3")).toHaveAttribute("aria-label", /protected/, {
+      timeout: 15_000,
+    });
+
+    await page.goto("/events");
+    const row = page.getByTestId("event-row").filter({ hasText: "config.updated" });
+    await expect(row.first()).toContainText("target lab-8 changed by");
+
+    // Back to the config of the file, with the warning of the lost protection.
+    await page.goto("/config/lab-8");
+    await port.click();
+    await save(page).click();
+    await expect(dialog.getByTestId("safety-warning")).toContainText(
+      "port 3 is no longer protected",
+    );
+    await dialog.getByRole("button", { name: "Apply changes" }).click();
+    await expect(page).toHaveURL(/\/config$/, { timeout: 90_000 });
+  });
+
+  test("add and delete a sim target", async ({ page }) => {
+    await openSignedIn(page, "/config");
+    await page.getByRole("link", { name: "Add target" }).click();
+    await page.getByLabel("Name", { exact: true }).fill("e2e-sim");
+    await page.getByLabel("Driver").selectOption("sim");
+    await page.getByRole("button", { name: "Add option" }).click();
+    await page.getByTestId("option-row").getByLabel("Name").fill("ports");
+    await page.getByLabel("Value of ports").fill("5");
+    await page.getByLabel("Model", { exact: true }).selectOption("USMINI");
+    await save(page).click();
+    await expect(page).toHaveURL(/\/config$/, { timeout: 90_000 });
+    const card = page.getByTestId("target-e2e-sim");
+    await expect(card).toContainText("USMINI");
+    await expect(card.getByTestId("target-problem")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Delete e2e-sim" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(card).toHaveCount(0, { timeout: 90_000 });
+    await page.goto("/units");
+    await expect(page.getByTestId("port-strip")).toHaveCount(2);
   });
 });

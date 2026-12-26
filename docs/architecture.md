@@ -109,8 +109,9 @@ The database holds the targets. The config file holds only the settings that uni
   saved. The target does not run until its driver ends, then the old config starts again.
 - **Safety changes**: an update that changes the uplink, the protected ports, the port map, the driver, the address, an
   option, the model, MAC or serial, or that makes the gate looser, or that removes a unit, needs `confirmed`. After a
-  change of a port, of the device or of the identity, the gate holds the next push of the unit as a first push. The
-  adoption stays. A delete always needs `confirmed`. A new unit needs it when its gate does not hold the first push:
+  change of a port, of the device or of the identity, the next push of the unit counts as a first push: the gate holds
+  it, but not when the gate is off or when `first-push` is in `auto_approve`. The adoption stays, except when the unit
+  gets another MAC address. A delete always needs `confirmed`. A new unit needs it when its gate does not hold the first push:
   after a delete, a unit with the same id gets the old adoption back, and with it a push that was held.
 - **Broken target**: a stored target that cannot be used (for example a variable is not set, or the key file is
   missing) does not stop unibridge. Its units show the error and do nothing. It can be edited and deleted. When the
@@ -118,6 +119,8 @@ The database holds the targets. The config file holds only the settings that uni
 - **Events**: `config.imported`, `config.created`, `config.updated` and `config.deleted` name the target, the user and
   the changed fields. Each one is written in the transaction of its change. They never have a secret value, and no value
   of an address or an option, because all users can read events.
+- **Web UI**: an admin does these edits on the "Configuration" page. It asks before a safety change and never shows a
+  stored secret value.
 
 ## Record mode and replay tests
 

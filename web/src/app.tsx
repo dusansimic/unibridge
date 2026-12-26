@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { createBrowserRouter, Navigate, Route, Routes } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import { PageSkeleton } from "@/components/table-skeleton";
 import { AppShell } from "@/layout/app-shell";
 import { RequireAuth } from "@/layout/require-auth";
@@ -16,6 +17,8 @@ const PlansPage = lazyPage(() => import("@/pages/plans-page"), "PlansPage");
 const PlanDetailPage = lazyPage(() => import("@/pages/plan-detail-page"), "PlanDetailPage");
 const EventsPage = lazyPage(() => import("@/pages/events-page"), "EventsPage");
 const UnhandledPage = lazyPage(() => import("@/pages/unhandled-page"), "UnhandledPage");
+const ConfigPage = lazyPage(() => import("@/pages/config-page"), "ConfigPage");
+const ConfigEditPage = lazyPage(() => import("@/pages/config-edit-page"), "ConfigEditPage");
 const UsersPage = lazyPage(() => import("@/pages/users-page"), "UsersPage");
 const NotFoundPage = lazyPage(() => import("@/pages/not-found-page"), "NotFoundPage");
 
@@ -43,6 +46,9 @@ export function AppRoutes() {
           <Route path="/plans/:id" element={page(<PlanDetailPage />)} />
           <Route path="/events" element={page(<EventsPage />)} />
           <Route path="/unhandled" element={page(<UnhandledPage />)} />
+          <Route path="/config" element={page(<ConfigPage />)} />
+          <Route path="/config/new" element={page(<ConfigEditPage />)} />
+          <Route path="/config/:name" element={page(<ConfigEditPage />)} />
           <Route path="/users" element={page(<UsersPage />)} />
           <Route path="*" element={page(<NotFoundPage />)} />
         </Route>
@@ -51,10 +57,9 @@ export function AppRoutes() {
   );
 }
 
+// A data router, because the leave guard of the target form needs one. The routes stay in AppRoutes.
+const router = createBrowserRouter([{ path: "*", element: <AppRoutes /> }]);
+
 export function App() {
-  return (
-    <BrowserRouter>
-      <AppRoutes />
-    </BrowserRouter>
-  );
+  return <RouterProvider router={router} />;
 }

@@ -214,9 +214,9 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	mac := u.cfg.MAC
 	if hw, err := net.ParseMAC(deviceMAC); !u.fixedMAC() && (err != nil || len(hw) != 6) {
 		// The driver reports no MAC, now or never: the unit stays the device that the controller knows. Only a unit
-		// without a stored MAC gets the fallback from its name.
+		// without a stored MAC gets the fallback from its name, or one whose MAC another unit took over.
 		switch row, err := st.GetUnit(ctx, u.id); {
-		case err == nil && row.MAC != "":
+		case err == nil && row.MAC != "" && !u.e.macInUse(row.MAC, u.id):
 			mac = row.MAC
 		case err != nil && !errors.Is(err, store.ErrNotFound):
 			return fmt.Errorf("load unit: %w", err)
