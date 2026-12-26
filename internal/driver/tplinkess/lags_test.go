@@ -15,6 +15,7 @@ import (
 
 	"github.com/davidlukac/escp-go/model"
 
+	"github.com/dusansimic/unibridge/internal/driver"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
 
@@ -113,10 +114,10 @@ func TestFailedWriteOfALAG(t *testing.T) {
 					}
 					for i, was := range tc.from.GetPorts() {
 						is, want := cfg.GetPorts()[i], tc.to.GetPorts()[i]
-						if was.GetEnabled() || !is.GetEnabled() || f == refusedOn { // refusedOn: the port cannot be disabled again
+						if was.GetEnabled() || !is.GetEnabled() || sameVLANs(is, want) {
 							continue
 						}
-						if is.GetPvid() != want.GetPvid() || !slices.Equal(is.GetUntagged(), want.GetUntagged()) || !slices.Equal(is.GetTagged(), want.GetTagged()) {
+						if f != refusedOn || !anyContains(failed, fmt.Sprintf("port %d is enabled, and it was not possible to disable it again", i+1)) {
 							t.Errorf("%s: port %d was disabled, and it is open without its VLANs: %v", where, i+1, is)
 						}
 					}
@@ -303,6 +304,109 @@ func TestMirrorIsRemovedBeforeALAG(t *testing.T) {
 	}
 }
 
+func sameVLANs(a, b *modelv1.PortConfig) bool {
+	return a.GetPvid() == b.GetPvid() && slices.Equal(a.GetUntagged(), b.GetUntagged()) && slices.Equal(a.GetTagged(), b.GetTagged())
+}
+
+func anyContains(failed map[string]string, text string) bool {
+	for _, e := range failed {
+		if strings.Contains(e, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// The switch does not answer for some time after a write. The port that was enabled for the LAG must be disabled again, or an
+// error must say that it is open.
+func TestOutageAfterALAGWrite(t *testing.T) {
+	from := withLAGs(config(vlanList(1, 20), access(3, 20), access(4, 1)), []int32{3})
+	to := withLAGs(config(vlanList(1, 20), access(3, 1, 20), access(4, 1, 20)), nil, 3, 4)
+	for _, tc := range []struct {
+		name  string
+		write model.Method
+		lose  int
+		open  bool
+		error string
+	}{
+		{"the read after the LAG", model.MethodSetLAG, 4, false, "read switch after the LAG writes"},
+		{"everything after the LAG", model.MethodSetLAG, 1000, true, "read switch after the LAG writes"},
+		{"everything after a VLAN write", model.MethodSetDot1QVLAN, 1000, true, "could not verify"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newOrderRig(t, nil, "200ms")
+			r.reset(from)
+			lost := false
+			r.onWrite = func(op model.Operation) {
+				if op.Name == tc.write && !lost {
+					lost = true
+					r.mu.Lock()
+					r.lose = tc.lose
+					r.mu.Unlock()
+				}
+			}
+			plan, err := r.tg.PlanPorts(ctx(t), 1, to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.from, r.to, r.closed = r.table(), to, model.PortID(3).AsSet()
+			res, err := r.tg.ApplyPorts(ctx(t), 1, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.to = nil
+			r.mu.Lock()
+			r.lose = 0
+			r.mu.Unlock()
+			pc, failed := r.config().GetPorts()[2], failedChanges(plan, res)
+			if !lost || pc.GetEnabled() != tc.open || sameVLANs(pc, to.Ports[2]) || !anyContains(failed, tc.error) {
+				t.Errorf("port 3 %v, errors %v", pc, failed)
+			}
+			if anyContains(failed, "port 3 is enabled, and it was not possible to disable it again") != tc.open {
+				t.Errorf("open %v, errors %v", tc.open, failed)
+			}
+		})
+	}
+}
+
+// A disabled port has only a tagged VLAN, and its PVID is an old one. It must not open with this PVID.
+func TestOldPVIDOfADisabledLAGPort(t *testing.T) {
+	r := newOrderRig(t, nil, "2s")
+	r.reset(withLAGs(config(vlanList(1, 20, 40), access(3, 1, 20), access(4, 1), access(5, 40)), []int32{3}))
+	q := r.table()
+	port3 := model.PortID(3).AsSet()
+	for i := range q.VLANs {
+		q.VLANs[i].Untagged = q.VLANs[i].Untagged.Minus(port3)
+	}
+	for i := range q.PVIDs {
+		if q.PVIDs[i].Port == 3 {
+			q.PVIDs[i].PVID = 40
+		}
+	}
+	r.seed(q)
+	plan, res := applyResult(t, r.tg, withLAGs(config(vlanList(1, 20, 40), access(3, 1, 20), access(4, 1, 20), access(5, 40)), nil, 3, 4))
+	if failed := failedChanges(plan, res); !strings.Contains(failed["CHANGE_KIND_LAG port=3 vlan=0"], "it has VLAN 40") {
+		t.Errorf("errors: %v", failed)
+	}
+	if r.config().GetPorts()[2].GetEnabled() {
+		t.Error("port 3 is open")
+	}
+}
+
+func applyResult(t *testing.T, tg driver.SwitchFacet, cfg *modelv1.SwitchConfig) (*modelv1.SwitchPlan, *modelv1.ApplyResult) {
+	t.Helper()
+	plan, err := tg.PlanPorts(ctx(t), 1, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := tg.ApplyPorts(ctx(t), 1, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan, res
+}
+
 // The ports of a refused LAG keep a VLAN that other ports need too: the rest of the push must work all the same.
 func TestRestOfThePushWithoutTheLAG(t *testing.T) {
 	refusedLAG := func(cfg *modelv1.SwitchConfig) *modelv1.SwitchConfig {
@@ -335,6 +439,23 @@ func TestRestOfThePushWithoutTheLAG(t *testing.T) {
 			t.Errorf("errors: %v", failed)
 		}
 	})
+	t.Run("the port that stays in VLAN 1 is not of the other LAG", func(t *testing.T) {
+		t.Parallel()
+		r := newOrderRig(t, nil, "2s")
+		r.reset(withLAGs(others(config(vlanList(1, 20), access(1, 20), access(3, 20), access(4, 20)), 1), nil))
+		to := refusedLAG(others(config(vlanList(1, 20, 30), access(1, 20), access(3, 1, 20), access(4, 1, 20)), 30))
+		to.Ports[1] = proto.CloneOf(to.Ports[0]) // port 2 leaves VLAN 1 too, but it must not be the only choice
+		to.Ports[1].Index = 2
+		to.Lags = append(to.Lags, &modelv1.Lag{Id: 2, Ports: []int32{5, 6}})
+		from := r.config()
+		from.Ports[1] = proto.CloneOf(to.Ports[1])
+		r.reset(from)
+		plan, res := r.apply(r.table(), to, none, 0)
+		cfg, failed := r.config(), failedChanges(plan, res)
+		if p := cfg.GetPorts(); len(cfg.GetLags()) != 1 || p[4].GetPvid() != 30 || p[5].GetPvid() != 30 || p[6].GetPvid() != 1 || p[7].GetPvid() != 30 {
+			t.Fatalf("config %v, errors %v", cfg, failed)
+		}
+	})
 	t.Run("the LAG has the PVID of a deleted VLAN", func(t *testing.T) {
 		t.Parallel()
 		r := newOrderRig(t, nil, "2s")
@@ -360,6 +481,23 @@ func TestFullTableWithoutTheLAG(t *testing.T) {
 	failed := failedChanges(plan, res)
 	if e := failed["CHANGE_KIND_PORT_MEMBERSHIP port=6 vlan=0"]; !strings.Contains(e, "at most 3 VLANs") || !strings.Contains(e, "auto-negotiation") {
 		t.Errorf("errors: %v", failed)
+	}
+}
+
+// The switch makes one LAG and refuses the other one, and then the table is full. The port that was enabled for the good LAG
+// does not get its VLANs, so it must be disabled again.
+func TestFullTableClosesThePortOfTheOtherLAG(t *testing.T) {
+	r := newOrderRig(t, nil, "2s")
+	r.max = 3
+	r.reset(withLAGs(config(vlanList(1, 20, 40), access(2, 20), access(3, 1), access(5, 40), access(6, 40)), []int32{3}))
+	to := withLAGs(config(vlanList(1, 20, 30), access(2, 20), access(3, 1, 30), access(4, 1, 30), access(5, 1), access(6, 1)), nil, 3, 4)
+	to.Lags = append(to.Lags, &modelv1.Lag{Id: 2, Ports: []int32{5, 6}})
+	to.Ports[5].SpeedMbps = i32(100)
+	r.seed(r.table())
+	plan, res := r.apply(r.table(), to, none, 0)
+	cfg, failed := r.config(), failedChanges(plan, res)
+	if !strings.Contains(failed["CHANGE_KIND_PORT_ENABLE port=3 vlan=0"], "at most 3 VLANs") || len(cfg.GetLags()) != 1 || cfg.GetPorts()[2].GetEnabled() {
+		t.Errorf("config %v, errors %v", cfg, failed)
 	}
 }
 

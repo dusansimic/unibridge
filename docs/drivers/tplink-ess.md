@@ -160,8 +160,8 @@ the LAG first, reads it back, and changes the VLANs only when the LAG is in effe
   with the reason. The rest of the push is applied.
 - Each later push tries again. When a change of these ports needs approval, for example a change in VLAN 1 (`mgmt-path`),
   each later push waits for it too, until the LAG is correct.
-- When only the ports of the LAG would be in VLAN 1, one other port stays in VLAN 1, with an error: this VLAN must always
-  have a port.
+- When only the ports of the LAG would be in VLAN 1, one other port (not of a LAG, if possible) stays in VLAN 1, with an
+  error: this VLAN must always have a port.
 - The ports can also keep a VLAN that the push deletes. When the table (32 VLANs) is then too small for the new VLANs, the
   driver changes nothing else, and each change gets an error.
 

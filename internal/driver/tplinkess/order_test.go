@@ -73,6 +73,7 @@ type orderRig struct {
 	cancel context.CancelFunc
 
 	onWrite func(model.Operation) // called before each write, or nil
+	lose    int                   // how many packets after the running write do not arrive; onWrite sets it, and it ends with the next write
 
 	mu       sync.Mutex
 	armed    fault // for the relay: act on the second request from now and its retries (the first one checks the session)
@@ -160,6 +161,9 @@ func (r *orderRig) request() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.requests++
+	if r.requests > 2 && r.requests <= 2+r.lose { // the second request is the write
+		return false
+	}
 	return r.armed != requestLost || r.requests < 2 || r.requests > 2+orderRetries
 }
 
@@ -228,6 +232,9 @@ func (r *orderRig) beforeWrite(ctx context.Context, sw model.Reader, op model.Op
 	r.mu.Unlock()
 	r.writes++
 	if r.onWrite != nil {
+		r.mu.Lock()
+		r.lose = 0
+		r.mu.Unlock()
 		r.onWrite(op)
 	}
 	name := fmt.Sprintf("%s vlan=%d ports=%s", op.Name, op.Replaces.Dot1QVLAN, op.Ports)

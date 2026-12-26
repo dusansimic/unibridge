@@ -278,7 +278,17 @@ func buildStepsHolding(st *state, des *modelv1.SwitchConfig, sc scope, prot mode
 			if vid == defaultVLAN {
 				if leaving := cur[vid]; hold == nil && noLAG != "" && leaving != nil && !leaving.members().IsEmpty() {
 					// The refused LAG would be in VLAN 1. One port stays there, so that the other changes are possible.
-					p := leaving.members().Ports()[0]
+					// It is not a port of a LAG, if possible: the ports of a LAG need the same VLANs.
+					free := leaving.members()
+					for _, l := range des.GetLags() {
+						for _, n := range l.GetPorts() {
+							free = free.Minus(model.PortID(n).AsSet())
+						}
+					}
+					if free.IsEmpty() {
+						free = leaving.members()
+					}
+					p := free.Ports()[0]
 					return buildStepsHolding(st, des, sc, prot, failed, map[model.PortID]string{p: "VLAN 1 must have a member port, and " + noLAG})
 				}
 				return nil, fmt.Errorf("VLAN 1 would have no member ports; it cannot be deleted, so at least one port must stay in it")

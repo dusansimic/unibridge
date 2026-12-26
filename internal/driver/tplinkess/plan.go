@@ -3,6 +3,7 @@
 package tplinkess
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -204,17 +205,22 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 				opened = append(opened, s.enables)
 			}
 		}
-		if noLAG, st, err = t.makeLAGs(ctx, b.lags); err != nil {
-			return failAll(fmt.Errorf("read switch after the LAG writes: %w", err))
-		}
-		if b, err = buildSteps(st, desired, sc, t.protected, noLAG); err != nil {
-			err = fmt.Errorf("after the LAG writes: %w", err)
+		closeAll := func(err error) error {
 			for _, p := range opened {
-				if cerr := t.closePort(ctx, st, p); cerr != nil {
+				cp, _ := st.port(p)
+				if cerr := t.closePort(ctx, cp); cerr != nil {
 					err = fmt.Errorf("%w; %w", err, cerr)
 				}
 			}
-			return failAll(err)
+			return err
+		}
+		failed, after, err := t.makeLAGs(ctx, b.lags)
+		if err != nil {
+			return failAll(closeAll(fmt.Errorf("read switch after the LAG writes: %w", err)))
+		}
+		noLAG, st = failed, after
+		if b, err = buildSteps(st, desired, sc, t.protected, noLAG); err != nil {
+			return failAll(closeAll(fmt.Errorf("after the LAG writes: %w", err)))
 		}
 	}
 	vres := t.writeVLANs(ctx, b.vlans, st.dot1q)
@@ -231,10 +237,11 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 	}
 	stillOpen := map[key]error{}
 	for _, p := range opened {
-		if !notSet(p) {
+		cp, _ := st.port(p)
+		if !cp.Enabled || !notSet(p) {
 			continue
 		}
-		if err := t.closePort(ctx, st, p); err != nil {
+		if err := t.closePort(ctx, cp); err != nil {
 			stillOpen[membershipKey(p)], stillOpen[pvidKey(p)] = err, err
 			continue
 		}
@@ -277,6 +284,9 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 	if verifyErr != nil {
 		for k, err := range vres.failed {
 			failures[k] = err
+		}
+		for k, err := range stillOpen {
+			failures[k] = fmt.Errorf("%w (%w)", cmp.Or(failures[k], verifyErr), err)
 		}
 	}
 
