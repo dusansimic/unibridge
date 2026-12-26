@@ -3,6 +3,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,12 +11,15 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"oddparts.dev/unifi-emu/catalog"
+	"oddparts.dev/unifi-emu/inform"
 
 	"github.com/dusansimic/unibridge/internal/class"
 	"github.com/dusansimic/unibridge/internal/config"
@@ -26,8 +30,6 @@ import (
 	"github.com/dusansimic/unibridge/internal/record"
 	"github.com/dusansimic/unibridge/internal/store"
 )
-
-var errWirelessUnit = errors.New("this unit is a wireless access point, unibridge does not support wireless units yet: remove it from the units of the target")
 
 // healthSaveEvery limits how often the last inform time is written to the database.
 const healthSaveEvery = 30 * time.Second
@@ -47,6 +49,7 @@ type unitRT struct {
 
 	// Cached state read by the inform payload provider. Never needs I/O.
 	snap   atomic.Pointer[modelv1.SwitchSnapshot]
+	wsnap  atomic.Pointer[modelv1.WirelessSnapshot]
 	uc     atomic.Pointer[class.UnitContext]
 	commit atomic.Pointer[[]class.CommitError]
 
@@ -55,7 +58,7 @@ type unitRT struct {
 	info        *modelv1.SwitchInfo
 	sw          driver.SwitchFacet
 	sys         driver.SystemFacet
-	tgt         driver.Target
+	wifi        driver.WirelessFacet // wireless units only
 	driverName  string
 	mac, serial string
 	health      Health
@@ -81,6 +84,7 @@ type unitRT struct {
 	held          *heldPlan
 	retry         planRetry
 	unsaved       *outcome // the store does not have it yet, so its push is not marked as applied
+	fix           *wifiFix // the WLAN changes that failed, nil when there are none
 	unhandledSeen map[string]bool
 
 	wake       chan struct{}
@@ -119,6 +123,72 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 		u.rec = e.rec.Unit(fmt.Sprintf("%s-%d", t.cfg.Name, cfg.Index), "unit", id, "target", t.cfg.Name, "driver", t.cfg.Driver)
 	}
 	return u
+}
+
+// wireless reports whether the unit presents an access point.
+func (u *unitRT) wireless() bool { return u.prof.Type == finform.TypeAccessPoint }
+
+// refuse keeps the unit off and says why. The other units of the target run.
+func (u *unitRT) refuse(err error) {
+	u.mu.Lock()
+	u.runner = nil // one of an earlier try to open the target
+	u.mu.Unlock()
+	u.log.Error("unit cannot start", "error", err)
+	u.setOpenError(err)
+}
+
+// facetError says why the device cannot be presented as the model of the unit, nil when it can.
+func (u *unitRT) facetError(facets []modelv1.Facet, sw driver.SwitchFacet, wifi driver.WirelessFacet) error {
+	switch {
+	case u.wireless() && wifi == nil:
+		return fmt.Errorf("this unit has no wireless access point, unibridge cannot present it as the access point model %q", u.cfg.Model)
+	case !u.wireless() && sw == nil && slices.Contains(facets, modelv1.Facet_FACET_WIRELESS):
+		return fmt.Errorf("this unit is a wireless access point, not a switch: use an access point model (for example UAL6) instead of %q", u.cfg.Model)
+	case !u.wireless() && sw == nil:
+		return fmt.Errorf("this unit has no switch, unibridge cannot present it as the switch model %q", u.cfg.Model)
+	}
+	return nil
+}
+
+// bandCodes are the UniFi radio codes of the bands that unibridge presents.
+var bandCodes = map[modelv1.WifiBand]string{
+	modelv1.WifiBand_WIFI_BAND_2G4: "ng",
+	modelv1.WifiBand_WIFI_BAND_5G:  "na",
+}
+
+// radioMap maps each radio of the profile to the first radio of the device in the same band. Other radios of the device
+// are not managed.
+func (u *unitRT) radioMap(profile []inform.Radio, info *modelv1.WirelessInfo) []class.Radio {
+	byIndex := slices.SortedFunc(slices.Values(info.GetRadios()), func(a, b *modelv1.RadioInfo) int {
+		return cmp.Compare(a.GetIndex(), b.GetIndex())
+	})
+	var out []class.Radio
+	used := map[int32]bool{}
+	for _, r := range profile {
+		for _, d := range byIndex {
+			if bandCodes[d.GetBand()] == r.Radio {
+				out = append(out, class.Radio{Name: r.Name, Code: r.Radio, Index: d.GetIndex()})
+				used[d.GetIndex()] = true
+				break
+			}
+		}
+	}
+	for _, d := range byIndex {
+		if !used[d.GetIndex()] {
+			u.log.Info("a radio of the device is not managed", "radio", d.GetName(), "band", d.GetBand().String())
+		}
+	}
+	return out
+}
+
+// radioName is the UniFi name of a device radio.
+func (u *unitRT) radioName(index int32) string {
+	for _, r := range u.uc.Load().Radios {
+		if r.Index == index {
+			return r.Name
+		}
+	}
+	return strconv.Itoa(int(index))
 }
 
 // fixedMAC reports whether the config gives the MAC.
@@ -183,23 +253,40 @@ func buildPortMap(cfg *config.Unit, prof catalog.ModelProfile, info *modelv1.Swi
 // prepare reads the device facts and builds the inform runner. It does not start any goroutine.
 func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.TargetInfo) error {
 	facets := driver.UnitFacets(info, u.index)
-	// Core presents switches only. A unit that is only an access point stays off and says why. The other units run.
-	if !slices.Contains(facets, modelv1.Facet_FACET_SWITCH) && slices.Contains(facets, modelv1.Facet_FACET_WIRELESS) {
-		u.log.Error("unit cannot start", "error", errWirelessUnit)
-		u.setOpenError(errWirelessUnit)
+	var (
+		sw    driver.SwitchFacet
+		sys   driver.SystemFacet
+		wifi  driver.WirelessFacet
+		sinf  *modelv1.SwitchInfo
+		winfo *modelv1.WirelessInfo
+		bands []string
+		err   error
+	)
+	if f, ok := tg.(driver.SwitchFacet); ok && !u.wireless() && slices.Contains(facets, modelv1.Facet_FACET_SWITCH) {
+		sw = f
+	}
+	if f, ok := tg.(driver.WirelessFacet); ok && slices.Contains(facets, modelv1.Facet_FACET_WIRELESS) {
+		wifi = f
+	}
+	if err := u.facetError(facets, sw, wifi); err != nil {
+		u.refuse(err)
 		return nil
 	}
-	var (
-		sw   driver.SwitchFacet
-		sys  driver.SystemFacet
-		sinf *modelv1.SwitchInfo
-		err  error
-	)
-	if f, ok := tg.(driver.SwitchFacet); ok && slices.Contains(facets, modelv1.Facet_FACET_SWITCH) {
-		sw = f
-		if sinf, err = sw.SwitchInfo(ctx, u.index); err != nil {
-			return fmt.Errorf("switch info: %w", err)
+	if u.wireless() {
+		if winfo, err = wifi.WirelessInfo(ctx, u.index); err != nil {
+			return fmt.Errorf("wireless info: %w", err)
 		}
+		for _, r := range winfo.GetRadios() {
+			if code := bandCodes[r.GetBand()]; code != "" {
+				bands = append(bands, code)
+			}
+		}
+		if len(bands) == 0 {
+			u.refuse(errors.New("the device has no 2.4 GHz or 5 GHz radio"))
+			return nil
+		}
+	} else if sinf, err = sw.SwitchInfo(ctx, u.index); err != nil {
+		return fmt.Errorf("switch info: %w", err)
 	}
 	if f, ok := tg.(driver.SystemFacet); ok && slices.Contains(facets, modelv1.Facet_FACET_SYSTEM) {
 		sys = f
@@ -226,12 +313,13 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	informURL := u.e.cfg.Controller.InformURL
 	ident, err := finform.ResolveIdentity(finform.IdentityInput{
 		Target: u.t.cfg.Name, Index: u.index, Hostname: u.name, Model: u.cfg.Model,
-		MAC: mac, Serial: u.cfg.Serial, DeviceMAC: deviceMAC, IP: finform.OutboundIP(informURL),
+		MAC: mac, Serial: u.cfg.Serial, DeviceMAC: deviceMAC, IP: finform.OutboundIP(informURL), Bands: bands,
 	})
-	if err != nil {
-		return err
+	if err != nil { // a setting of this unit is wrong: the other units of the target must run
+		u.refuse(err)
+		return nil
 	}
-	oldMAC, err := u.resetForNewMAC(ctx, ident.Descriptor.MAC) // set when the adoption was reset
+	reset, oldMAC, err := u.resetForNewDevice(ctx, ident.Descriptor.MAC)
 	if err != nil {
 		return err
 	}
@@ -241,10 +329,17 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	}); err != nil {
 		return fmt.Errorf("save unit: %w", err)
 	}
-	if oldMAC != "" {
+	if reset != "" {
 		u.mu.Lock()
 		u.adoption++ // a result from before the restart must not mark anything for the new device
 		u.mu.Unlock()
+	}
+	switch reset {
+	case ForgetNewKind:
+		u.log.Warn("the unit changed between a switch and an access point, the adoption is reset", "model", ident.Descriptor.Model)
+		u.emit(EventForgotten, "the unit changed between a switch and an access point, the adoption is reset: "+
+			"remove the old device in the controller, then adopt the new one", map[string]any{"reason": ForgetNewKind})
+	case ForgetNewMAC:
 		u.log.Warn("the unit has a new MAC, the adoption is reset", "old_mac", oldMAC, "mac", ident.Descriptor.MAC)
 		u.emit(EventForgotten, "new MAC address: the controller sees a new device, the adoption is reset",
 			map[string]any{"reason": ForgetNewMAC})
@@ -271,13 +366,19 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 		return fmt.Errorf("load unhandled keys: %w", err)
 	}
 
-	pm := buildPortMap(u.cfg, ident.Profile, sinf)
-	uc := class.UnitContext{Model: ident.Descriptor.Model, PortMap: pm, Caps: sinf.GetCaps()}
+	var pm class.PortMap // an access point has none
+	uc := class.UnitContext{Model: ident.Descriptor.Model}
+	if u.wireless() {
+		uc.Radios, uc.Wireless = u.radioMap(ident.Descriptor.Radios, winfo), winfo
+	} else {
+		pm = buildPortMap(u.cfg, ident.Profile, sinf)
+		uc.PortMap, uc.Caps = pm, sinf.GetCaps()
+	}
 	u.uc.Store(&uc)
 	// A failed read does not stop the start: the VLAN stays unknown and plan reads it again.
 	if err := u.loadMgmtVLAN(ctx, sys); err != nil {
 		u.log.Warn("reading the management VLAN failed", "error", err)
-	} else if u.uc.Load().MgmtVLAN == 0 {
+	} else if !u.wireless() && u.uc.Load().MgmtVLAN == 0 {
 		u.log.Warn("the driver does not report the management VLAN, every PVID and VLAN membership change needs approval")
 	}
 
@@ -308,7 +409,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	runner.Pause()
 
 	u.mu.Lock()
-	u.runner, u.info, u.sw, u.sys, u.tgt = runner, sinf, sw, sys, tg
+	u.runner, u.info, u.sw, u.sys, u.wifi = runner, sinf, sw, sys, wifi
 	u.mac, u.serial = ident.Descriptor.MAC, ident.Descriptor.Serial
 	// The process can end between the save of a forget and the save of the first-push mark.
 	u.firstPush, u.adopted = row.FirstPushDone && runner.Adopted(), row.Adopted
@@ -328,36 +429,49 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	return nil
 }
 
-// resetForNewMAC drops the adoption and the held plans when the stored MAC of the unit is not mac: for the controller it
-// is a new device, so the inform key and the first-push mark belong to another one. It returns the old MAC when it did
-// that. Call it before the new MAC is stored: after an error the old MAC stays and the reset runs again.
-func (u *unitRT) resetForNewMAC(ctx context.Context, mac string) (old string, err error) {
+// resetForNewDevice drops the adoption and the held plans when the unit is a new device for the controller: its stored MAC
+// is not mac, or it changed between a switch and an access point. The inform key and the first-push mark then belong to
+// another device, and the controller could send a push of the old kind. It returns the reason (ForgetNewMAC,
+// ForgetNewKind) and the old MAC when it did that. Call it before the unit is stored: after an error the old values stay
+// and the reset runs again.
+func (u *unitRT) resetForNewDevice(ctx context.Context, mac string) (reason, oldMAC string, err error) {
 	row, err := u.e.st.GetUnit(ctx, u.id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return "", nil
+		return "", "", nil
 	case err != nil:
-		return "", fmt.Errorf("load unit: %w", err)
-	case row.MAC == "" || strings.EqualFold(row.MAC, mac):
-		return "", nil
+		return "", "", fmt.Errorf("load unit: %w", err)
+	case row.MAC != "" && !strings.EqualFold(row.MAC, mac):
+		reason = ForgetNewMAC
+	case row.Model != "" && IsAccessPoint(row.Model) != u.wireless():
+		reason = ForgetNewKind
+	default:
+		return "", "", nil
 	}
 	if err := u.e.st.ResetAdoption(ctx, u.id); err != nil {
-		return "", fmt.Errorf("reset adoption: %w", err)
+		return "", "", fmt.Errorf("reset adoption: %w", err)
 	}
 	if _, err := u.e.st.SupersedeHeld(ctx, u.id); err != nil {
-		return "", fmt.Errorf("supersede held plans: %w", err)
+		return "", "", fmt.Errorf("supersede held plans: %w", err)
 	}
-	return row.MAC, nil
+	return reason, row.MAC, nil
 }
 
 // loadCaps reads the capabilities again. A driver server can be replaced while unibridge runs, and an older one
 // ignores the fields that it does not know: with the old capabilities, unibridge would not see that.
 func (u *unitRT) loadCaps(ctx context.Context) error {
-	if u.sw == nil {
-		return nil
-	}
 	rctx, cancel := context.WithTimeout(ctx, u.e.tun.collectTimeout)
 	defer cancel()
+	if u.wireless() {
+		info, err := u.wifi.WirelessInfo(rctx, u.index)
+		if err != nil {
+			return fmt.Errorf("wireless info: %w", u.t.maskErr(err))
+		}
+		uc := *u.uc.Load()
+		uc.Wireless = info
+		u.uc.Store(&uc)
+		return nil
+	}
 	info, err := u.sw.SwitchInfo(rctx, u.index)
 	if err != nil {
 		return fmt.Errorf("switch info: %w", u.t.maskErr(err))
@@ -371,9 +485,21 @@ func (u *unitRT) loadCaps(ctx context.Context) error {
 	return nil
 }
 
+// caps returns the capabilities that loadCaps read.
+func (u *unitRT) caps() proto.Message {
+	uc := u.uc.Load()
+	if u.wireless() {
+		return uc.Wireless.GetCaps()
+	}
+	return uc.Caps
+}
+
 // loadMgmtVLAN reads the management VLAN from the device into the unit context. After an
 // error, or when the driver cannot report it, the VLAN is 0 (unknown), never a guess.
 func (u *unitRT) loadMgmtVLAN(ctx context.Context, sys driver.SystemFacet) error {
+	if u.wireless() {
+		return nil // only the port changes of a switch can cut the management path this way
+	}
 	uc := *u.uc.Load()
 	uc.MgmtVLAN = 0
 	var err error
@@ -400,7 +526,9 @@ func (u *unitRT) loadMgmtVLAN(ctx context.Context, sys driver.SystemFacet) error
 // fill returns the payload provider. It only reads cached state.
 func (u *unitRT) fill(info *modelv1.SwitchInfo) func(map[string]any, time.Time) {
 	return func(m map[string]any, _ time.Time) {
-		if uc := u.uc.Load(); uc != nil {
+		if uc := u.uc.Load(); uc != nil && uc.Wireless != nil {
+			class.FillAccessPoint(m, *uc, uc.Wireless, u.wsnap.Load())
+		} else if uc != nil {
 			class.FillSwitch(m, *uc, info, u.snap.Load())
 		}
 		if ce := u.commit.Load(); ce != nil && len(*ce) > 0 {
@@ -412,6 +540,10 @@ func (u *unitRT) fill(info *modelv1.SwitchInfo) func(map[string]any, time.Time) 
 }
 
 func (u *unitRT) saveSession(st finform.SavedState) error {
+	if u.wireless() || st.HasConfig(class.HasWifiSettings) {
+		// The config of an access point has the Wi-Fi keys: it never gets into the database.
+		st = st.WithoutConfig()
+	}
 	b, err := json.Marshal(st) //nolint:gosec // the inform key must be stored to keep the adoption
 	if err != nil {
 		return fmt.Errorf("encode session state: %w", err)
@@ -485,7 +617,7 @@ func (u *unitRT) onForgotten() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = u.finishUnsaved() // it logs the error
-	u.held = nil
+	u.held, u.fix = nil, nil
 	u.commit.Store(nil)
 	if n, err := u.e.st.SupersedeHeld(ctx, u.id); err != nil {
 		u.log.Warn("supersede held plans failed", "error", err)
@@ -536,13 +668,14 @@ func (u *unitRT) collectOnce(ctx context.Context) {
 	cctx, cancel := context.WithTimeout(ctx, u.e.tun.collectTimeout)
 	defer cancel()
 	var (
-		snap *modelv1.SwitchSnapshot
-		err  error
+		snap  *modelv1.SwitchSnapshot
+		wsnap *modelv1.WirelessSnapshot
+		err   error
 	)
-	if u.sw != nil {
-		snap, err = u.sw.CollectPorts(cctx, u.index)
+	if u.wireless() {
+		wsnap, err = u.wifi.CollectWireless(cctx, u.index)
 	} else {
-		err = u.tgt.Health(cctx)
+		snap, err = u.sw.CollectPorts(cctx, u.index)
 	}
 	if ctx.Err() != nil {
 		return
@@ -553,6 +686,12 @@ func (u *unitRT) collectOnce(ctx context.Context) {
 	}
 	if snap != nil {
 		u.snap.Store(snap)
+	}
+	if wsnap != nil {
+		for _, w := range wsnap.GetConfig().GetWlans() {
+			w.Passphrase = "" // a driver does not send one; the admin API must never get one
+		}
+		u.wsnap.Store(wsnap)
 	}
 	u.collectOK()
 }
@@ -648,7 +787,13 @@ func (u *unitRT) status() UnitStatus {
 	st := UnitStatus{
 		ID: u.id, Name: u.name, Target: u.t.cfg.Name, Driver: u.driverName,
 		Model: u.cfg.Model, ModelDisplay: u.prof.ModelDisplay,
-		Snapshot: u.snap.Load(),
+		Snapshot: u.snap.Load(), Wireless: u.wsnap.Load(),
+	}
+	if u.wireless() {
+		st.Kind = KindWireless
+		if uc := u.uc.Load(); uc != nil {
+			st.WirelessInfo = uc.Wireless
+		}
 	}
 	st.Inform = u.informState()
 	u.mu.RLock()

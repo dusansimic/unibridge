@@ -617,3 +617,27 @@ func TestRegistered(t *testing.T) {
 	}
 	_ = tg.Close()
 }
+
+// leakyTarget breaks the rule that a snapshot has no passphrase.
+type leakyTarget struct{ *sim.Sim }
+
+func (l leakyTarget) CollectWireless(ctx context.Context, unit int32) (*modelv1.WirelessSnapshot, error) {
+	snap, err := l.Sim.CollectWireless(ctx, unit)
+	if err == nil {
+		snap.Config.Wlans = append(snap.Config.Wlans, &modelv1.WlanConfig{Radio: 1, Id: "w1", Ssid: "home", Passphrase: "correct-horse"})
+	}
+	return snap, err
+}
+
+func TestSnapshotPassphraseIsDropped(t *testing.T) {
+	device, err := sim.New(driver.TargetConfig{Name: "lab", Options: map[string]string{"radios": "2g"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(serve.NewHandler(leakyTarget{device}, ""))
+	defer srv.Close()
+	snap, err := open(t, srv.URL, nil).CollectWireless(t.Context(), 1)
+	if err != nil || len(snap.GetConfig().GetWlans()) != 1 || strings.Contains(snap.String(), "correct-horse") {
+		t.Fatalf("got %v %v", snap, err)
+	}
+}

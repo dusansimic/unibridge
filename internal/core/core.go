@@ -55,8 +55,20 @@ const (
 	EventConfigDeleted  = "config.deleted"
 )
 
+// UnitKind says what a unit presents to the controller.
+type UnitKind int
+
+// UnitKind values. The UniFi model of the unit decides the kind.
+const (
+	KindSwitch UnitKind = iota
+	KindWireless
+)
+
 // ForgetNewMAC is the "reason" in the data of an EventForgotten when the unit got a new MAC address.
 const ForgetNewMAC = "new-mac"
+
+// ForgetNewKind is the reason when the model of the unit changed between a switch and an access point.
+const ForgetNewKind = "new-kind"
 
 // UnitStatus is a point-in-time view of a unit.
 type UnitStatus struct {
@@ -71,6 +83,9 @@ type UnitStatus struct {
 	PortMap                                                    class.PortMap
 	HeldPlanID                                                 int64
 	ControllerURL                                              string
+	Kind                                                       UnitKind
+	WirelessInfo                                               *modelv1.WirelessInfo     // wireless units only
+	Wireless                                                   *modelv1.WirelessSnapshot // wireless units only; no passphrases
 }
 
 // Event is a runtime event.

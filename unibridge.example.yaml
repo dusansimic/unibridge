@@ -42,6 +42,8 @@ targets:
     poll: 15s              # collect interval
     unhealthy_after: 3     # consecutive collect failures before the unit stops informing
     units:
+      # A switch model (for example US8) makes a switch unit, an access point model (for example UAL6) a wireless unit
+      # (experimental, docs/wireless.md). A wireless unit has no ports settings.
       - index: 1
         model: US8         # UniFi model profile; must have at least as many ports as the device
         mac: auto          # "auto" or a MAC address

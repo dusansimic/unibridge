@@ -19,7 +19,7 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `internal/config` | YAML config, `${VAR}` expansion, defaults, validation |
 | `internal/targets` | The target config in the database: import from the YAML file, checks, safety changes, edits |
 | `internal/secretbox` | Encryption of the stored secrets with a key file |
-| `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet`, `WirelessFacet` interfaces (core does not present wireless units yet) |
+| `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet`, `WirelessFacet` interfaces |
 | `internal/driver/{sim,tplinkess,linuxbridge,remote,serve}` | Drivers and the remote driver adapter and server |
 | `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
 | `internal/gate` | Safety gate rules |
@@ -36,7 +36,8 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 
 ## Unit runtime
 
-Each unit has three loops.
+The UniFi model of a unit decides its kind: a switch (`usw`) or a wireless access point (`uap`, experimental, see
+[wireless.md](wireless.md)). Each unit has three loops.
 
 - **collector**: every `poll` it reads the device through the driver and stores a snapshot.
   After `unhealthy_after` failures the unit is unhealthy. One success makes it healthy again.
@@ -46,12 +47,17 @@ Each unit has three loops.
   protected ports, asks the driver for a plan, runs the safety gate, then applies the plan or holds it. It saves every
   plan and its result.
 
+The `system_cfg` of an access point has the Wi-Fi keys. unibridge keeps it only in memory: the stored inform state of a
+wireless unit has no `system_cfg` and the version `?`, so after a restart the controller sends the push again. Core masks
+the keys of each push of the process in every text of a driver, and gives them to the log before the driver gets them.
+
 ### Errors from the driver while planning
 
 - **Refused** (`driver.RefusedError`, permanent): the setting goes to `commit_errors` and to the plan, and the rest of the
   push is planned. A refused system setting does not stop the port changes. Refused port settings are refused together,
   because they depend on each other. Then the management VLAN is not changed either, and the push does not count as the
-  first push for the safety gate.
+  first push for the safety gate. The same is true for refused Wi-Fi settings of an access point, and for a push of an
+  access point that has no Wi-Fi settings or changes nothing.
 - **Every other error** (temporary): nothing of the push is planned. unibridge tries again after 30 seconds and doubles
   the delay with each failure, up to 5 minutes. A new push starts again at 30 seconds. When an
   unhealthy unit becomes healthy, unibridge tries again at once. Only the first failure of a push
@@ -76,9 +82,10 @@ A port must never carry more VLANs than UniFi says. A push names the VLANs of a 
 | --- | --- |
 | `first-push` | The first `system_cfg` after adoption, after a new target, or after an edit of a port, the device or the identity |
 | `wide-change` | The plan changes more than `gate.max_ports` ports (default 2) |
-| `mgmt-path` | The plan changes PVID or membership of the management VLAN, disables a port that carries it, deletes it, or changes the management VLAN itself |
+| `mgmt-path` | The plan changes PVID or membership of the management VLAN, disables a port that carries it, deletes it, or changes the management VLAN itself, or a change has the tag `mgmt-path` |
 | `vlan-removal` | The plan deletes a VLAN that a port uses |
 | `vlan-mode` | A change has the tag `vlan-mode-change` (the device is not in 802.1Q mode; the switch resets its VLAN table). `gate.auto_approve` cannot skip this rule |
+| `country` | The plan changes the Wi-Fi country. `gate.auto_approve` cannot skip this rule |
 
 The uplink port is always protected: unibridge adds it to `ports.protected` when it is not listed, and
 `protected` defaults to `[uplink]`. A target without a system facet (for example `tplink-ess`) accepts the NTP,
@@ -96,7 +103,7 @@ A change to a protected port is refused and reported in `commit_errors`. When a 
 there is no plan, and the `plan.applied` event lists them. Unsupported keys are refused and saved as unhandled keys. A held
 plan stays held until an admin approves it, another push supersedes it, the controller goes back to the applied push, or
 the controller forgets the unit. A restart or an edit that loosens the gate does not release it.
-Rules in `gate.auto_approve` are skipped (except `vlan-mode`).
+Rules in `gate.auto_approve` are skipped (except `vlan-mode` and `country`).
 
 A push is its `cfgversion` and the SHA-256 of its `system_cfg`. The controller can send other content with the same
 `cfgversion` (measured with Network 11.1.61: a change was undone while the push was held, and the controller restarted),
@@ -230,9 +237,9 @@ first push is held.
 - `mac: auto`: the device MAC with the locally-administered bit set. Fallback: first 6 bytes of SHA-256 of `target/index`.
   When the driver reports no MAC, the unit keeps the last MAC that it had, also after an edit from a fixed MAC to `auto`.
 - `serial: auto`: 12 upper-case hex characters of the unit MAC. A serial must have 12 characters or less.
-- A new MAC (from the config or the device) is a new device for the
-  controller. unibridge resets the adoption and the
-  first-push mark, drops the held plan and writes a `forgotten` event with the reason `new-mac`.
+- A new MAC (from the config or the device) is a new device for the controller, and so is a unit whose model changes
+  between a switch and an access point. unibridge resets the adoption and the first-push mark, drops the held plan and
+  writes a `forgotten` event with the reason `new-mac` or `new-kind`.
 - `inform_url` must be an IP literal. unibridge does not send UniFi L2 discovery packets.
 
 ## Drivers

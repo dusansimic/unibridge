@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/dusansimic/unibridge/internal/config"
+	"github.com/dusansimic/unibridge/internal/core"
 	adminv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1"
 	"github.com/dusansimic/unibridge/internal/redact"
 )
@@ -94,12 +95,15 @@ func canonical(s *adminv1.TargetSpec, t *config.Target) {
 		enabled := u.Gate.GateEnabled()
 		s.Units[i] = &adminv1.UnitSpec{
 			Index: u.Index, Model: u.Model, Mac: u.MAC, Serial: u.Serial,
-			Ports: &adminv1.PortSpec{
-				Uplink: u.Ports.Uplink, Protected: slices.Clone(u.Ports.Protected), Map: maps.Clone(u.Ports.Map),
-			},
 			Gate: &adminv1.GateSpec{
 				Enabled: &enabled, MaxPorts: toInt32(u.Gate.MaxPorts), AutoApprove: slices.Clone(u.Gate.AutoApprove),
 			},
+		}
+		// An access point has no ports settings. The check refuses them, so the spec keeps only wrong ones.
+		if !core.IsAccessPoint(u.Model) || !core.DefaultPorts(&u.Ports) {
+			s.Units[i].Ports = &adminv1.PortSpec{
+				Uplink: u.Ports.Uplink, Protected: slices.Clone(u.Ports.Protected), Map: maps.Clone(u.Ports.Map),
+			}
 		}
 	}
 }

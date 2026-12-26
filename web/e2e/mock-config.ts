@@ -43,7 +43,16 @@ export const CONFIG_OPTIONS = {
       ["USM8P", "USW-Ultra", 8],
       ["USMINI", "Unifi Switch Mini", 5],
     ] as const
-  ).map(([model, display, portCount]) => ({ model, display, portCount })),
+  )
+    .map(([model, display, portCount]) => ({
+      model: model as string,
+      display: display as string,
+      portCount: portCount as number,
+      kind: "UNIT_KIND_SWITCH",
+    }))
+    .concat([
+      { model: "UAL6", display: "UniFi 6 Lite", portCount: 0, kind: "UNIT_KIND_ACCESS_POINT" },
+    ]),
   gateRules: ["first-push", "wide-change", "mgmt-path", "vlan-removal"],
 };
 
@@ -192,7 +201,15 @@ function check(spec: TargetSpec, others: MockTarget[]): string[] {
   spec.units.forEach((u, i) => {
     const n = portCount(u.model);
     const uplink = u.ports?.uplink ?? 1;
-    if (uplink > n) {
+    const accessPoint =
+      CONFIG_OPTIONS.models.find((m) => m.model === u.model)?.kind === "UNIT_KIND_ACCESS_POINT";
+    if (accessPoint) {
+      if (u.ports) {
+        errors.push(
+          `units[${i}].ports: model "${u.model}" is an access point, it has no ports settings`,
+        );
+      }
+    } else if (uplink > n) {
       errors.push(
         `units[${i}].ports.uplink: port ${uplink} is not a port of ${u.model} (1 to ${n})`,
       );

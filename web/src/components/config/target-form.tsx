@@ -521,12 +521,14 @@ export function TargetFormView({
                   variant="outline"
                   size="sm"
                   data-invalid={error("units") ? true : undefined}
-                  onClick={() =>
+                  onClick={() => {
+                    const units = field.state.value;
+                    const last = units.at(-1);
                     field.handleChange([
-                      ...field.state.value,
-                      newUnit(nextIndex(field.state.value), field.state.value.at(-1)?.model),
-                    ])
-                  }
+                      ...units,
+                      newUnit(nextIndex(units), last?.model, last?.accessPoint),
+                    ]);
+                  }}
                 >
                   <Plus /> Add unit
                 </Button>

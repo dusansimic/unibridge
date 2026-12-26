@@ -63,6 +63,30 @@ func TestResolveIdentity(t *testing.T) {
 	}
 }
 
+// An access point gets the radios of the bands that the device has, with the names that the controller needs.
+func TestResolveIdentityAccessPoint(t *testing.T) {
+	for _, tc := range []struct {
+		model string
+		bands []string
+		want  string // empty: an error
+	}{
+		{"UAL6", []string{"ng", "na"}, "ra0/ng rai0/na"},
+		{"UAL6", []string{"na"}, "rai0/na"},
+		{"U6ENT", []string{"ng", "na", "6e"}, "ra0/ng rai0/na"}, // 6 GHz is not supported
+		{"UAL6", nil, ""},
+		{"UGW3", []string{"ng"}, ""},
+	} {
+		id, err := ResolveIdentity(IdentityInput{Target: "lab", Index: 1, Model: tc.model, Bands: tc.bands})
+		var got []string
+		for _, r := range id.Descriptor.Radios {
+			got = append(got, r.Name+"/"+r.Radio)
+		}
+		if strings.Join(got, " ") != tc.want || (err != nil) != (tc.want == "") {
+			t.Errorf("%s %v: %v %v", tc.model, tc.bands, got, err)
+		}
+	}
+}
+
 func TestOutboundIP(t *testing.T) {
 	if ip := OutboundIP("http://127.0.0.1:8080/inform"); ip != "127.0.0.1" {
 		t.Fatalf("got %q", ip)

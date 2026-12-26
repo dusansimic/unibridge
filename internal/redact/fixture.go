@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"oddparts.dev/unifi-emu/inform"
@@ -42,8 +43,14 @@ func NewFixtureCheck() *Fixture { return &Fixture{check: true} }
 var (
 	// fixtureSecret finds a secret by a part of its key. It is checked before the other rules.
 	fixtureSecret = regexp.MustCompile(`(?i)pass|psk|secret|token|cookie|cred|auth|cert|private|shadow|community|key|hash|signature|salt|licen|login|account|mail|phone|ssid`)
-	// notSecret has the exceptions of fixtureSecret: the setting name that unibridge itself reports, and a flag.
-	notSecret = regexp.MustCompile(`^(commit_errors\.key|_default_key)$`)
+	// notSecret has the exceptions of fixtureSecret: the setting name that unibridge itself reports, a flag, and the
+	// settings and states of Wi-Fi security that hold no key.
+	notSecret = regexp.MustCompile(`^(commit_errors\.key|_default_key|` +
+		`aaa\.\d+\.(wpa|wpa\.key\.\d+\.mgmt|wpa\.\d+\.pairwise|wpa\.group_rekey|wpa3\.(support|transition|ft\.status)|` +
+		`hide_ssid|eapol_version|auth_cache|dynamic_vlan|sae\.psk\.\d+\.mac)|wireless\.\d+\.(authmode|hide_ssid)|` +
+		`vap_table\.(bssid|sta_table\.authorized))$`)
+	// ssidKeys hold a network name: it becomes a pseudonym, so that a recording keeps which WLANs are the same.
+	ssidKeys = regexp.MustCompile(`^((aaa|wireless)\.\d+\.ssid|vap_table\.essid)$`)
 
 	// plainWord is safe under a known key that is not secret and not freeText. Numbers are not: a PIN is a number too.
 	plainWord = regexp.MustCompile(`^(true|false|enabled|disabled|on|off|auto|none|yes|no|any|all|unknown|default)$`)
@@ -52,7 +59,8 @@ var (
 	freeText = regexp.MustCompile(`(^|\.)(name|user|username|comment|value|server|shell|type)$`)
 
 	// objects has the known objects. The names of the fields in other objects can be data, for example an SSID.
-	objects = regexp.MustCompile(`^(outlet_table|if_table|ethernet_table|port_table(\.mac_table)?|commit_errors|switch_caps|udapi_version|sys_stats)$`)
+	objects = regexp.MustCompile(`^(outlet_table|if_table|ethernet_table|port_table(\.mac_table)?|commit_errors|switch_caps|udapi_version|sys_stats|` +
+		`radio_table|radio_table_stats|vap_table(\.sta_table)?)$`)
 	// fields has the known names at the top and in the objects.
 	fields = words(`
 		_default_key _type blocked_sta bootrom_version cfgversion cmd commit_errors default ethernet_table fw_caps hostname
@@ -67,7 +75,11 @@ var (
 		tx_broadcast tx_bytes tx_bytes-r tx_dropped tx_errors tx_multicast tx_packets
 		feature_caps igmp_snoop_caps max_aggregate_sessions max_mirror_sessions storm_control_caps stp_caps vlan_caps
 		cpu mem_buffer mem_total mem_used
-		source_interface outlet_table index`)
+		source_interface outlet_table index
+		wifi_caps country_code num_sta user-num_sta guest-num_sta radio_table radio_table_stats vap_table sta_table
+		radio channel ht min_txpower max_txpower nss tx_power tx_power_mode radio_caps radio_caps2 antenna_gain
+		builtin_antenna builtin_ant_gain cu_total cu_self_tx cu_self_rx noise essid bssid radio_name bw usage t id rssi
+		signal tx_rate rx_rate idletime authorized ccq`)
 
 	numberKeys = regexp.MustCompile(`^(` + strings.Join([]string{
 		`interval`, `port`, `port_idx`, `unit_id`, `outlet_table\.index`, `time`, `uptime`, `state`, `(fw|hw|udapi)_caps`,
@@ -80,6 +92,17 @@ var (
 		// system_cfg.
 		`switch\.(managementvlan|mtu|stp\.priority)`, `switch\.vlan\.\d+\.id`,
 		`switch\.port\.\d+\.(pvid|speed|lag|mirror_port|egress_rate_limit_kbps)`, `syslog\.(level|remote\.port)`,
+		`radio\.countrycode`,
+		`radio\.\d+\.(acktimeout|antenna|antenna\.gain|channel|clksel|countrycode|cwm\.(enable|mode)|forbiasauto|freq|green_ap|txpower)`,
+		`aaa\.\d+\.(dynamic_vlan|eapol_version|pmf\.mode|verbose|wpa|wpa\.group_rekey)`,
+		`wireless\.\d+\.(authmode|beacon_rate|dtim_period|mcast\.enhance|mcastrate|mgmt_rate|minrate_data|pureg|puren)`,
+		`bridge\.\d+\.fd`, `vlan\.\d+\.id`, `stamgr\.interval`, `stamgr\.\d+\.minrssi\.rssi`,
+		// Wi-Fi fields of the inform.
+		`wifi_caps`, `country_code`, `num_sta|user-num_sta|guest-num_sta`,
+		`radio_table\.(channel|ht|min_txpower|max_txpower|nss|tx_power|radio_caps2?|antenna_gain|builtin_ant_gain)`,
+		`radio_table_stats\.(channel|tx_power|num_sta|user-num_sta|guest-num_sta|cu_total|cu_self_tx|cu_self_rx|noise)`,
+		`vap_table\.(channel|tx_power|bw|num_sta|ccq|(rx|tx)_(bytes|packets))`,
+		`vap_table\.sta_table\.(rssi|signal|noise|channel|tx_rate|rx_rate|(rx|tx)_(bytes|packets)|uptime|idletime|state|ccq)`,
 	}, "|") + `)$`)
 	number = regexp.MustCompile(`^-?\d{1,6}$`)
 
@@ -94,7 +117,24 @@ var (
 		textKey(`model_display`, `(UniFi )?Switch [A-Za-z0-9 +-]{1,24}`),
 		textKey(`version|udapi_version\.version|unifi\.version`, `v?\d{1,3}(\.\d{1,5}){1,3}`),
 		textKey(`uplink|(if|ethernet)_table\.name|port_table\.ifname|(netconf|dhcpc)\.\d+\.devname|sshd\.\d+\.ifname`,
-			`(eth|br|lo|switch|vlan)\d{0,4}(\.\d{1,4})?`),
+			`(eth|br|lo|switch|vlan)\d{0,4}(\.\d{1,4})?|br-trunk|`+wifiIf),
+		// Wi-Fi: interfaces and security enums. They are needed to replay the parser.
+		textKey(`(aaa|wireless|macacl)\.\d+\.devname|radio\.\d+\.(devname|phyname|virtual\.\d+\.devname)|wireless\.\d+\.parent|`+
+			`(radio_table|radio_table_stats)\.name|vap_table\.(name|radio_name)`, wifiIf),
+		textKey(`aaa\.\d+\.br\.devname|bridge\.\d+\.devname`, `br\d{1,2}(\.\d{1,4})?|br-trunk`),
+		textKey(`bridge\.\d+\.port\.\d+\.devname|vlan\.\d+\.devname`, `eth\d(\.\d{1,4})?|`+wifiIf),
+		textKey(`radio\.\d+\.ieee_mode`, `11[a-z]{1,8}(20|40|80|160)(plus|minus|\+|-)?`),
+		textKey(`radio\.\d+\.txpower_mode|radio_table\.tx_power_mode`, `auto|custom|low|medium|high|disabled`),
+		textKey(`aaa\.\d+\.wpa\.key\.\d+\.mgmt`, `(`+akm+`)( (`+akm+`))*`),
+		textKey(`aaa\.\d+\.wpa\.\d+\.pairwise`, `(CCMP|TKIP|GCMP)( (CCMP|TKIP|GCMP))*`),
+		textKey(`aaa\.\d+\.pmf\.cipher`, `AES-128-CMAC|BIP-GMAC-256`),
+		textKey(`wireless\.\d+\.mac_acl\.policy|macacl\.\d+\.acl\.policy`, `allow|deny`),
+		textKey(`(radio|wireless)\.\d+(\.virtual\.\d+)?\.mode`, `master|managed|monitor|sta`),
+		textKey(`wireless\.\d+\.usage|vap_table\.usage`, `user|guest`),
+		textKey(`wireless\.\d+\.schedule_(sun|mon|tue|wed|thu|fri|sat)`, `\d{4}-\d{4}(,\d{4}-\d{4}){0,8}`),
+		textKey(`(radio_table|radio_table_stats|vap_table)\.radio|stamgr\.\d+\.radio`, `ng|na|6e`),
+		textKey(`vap_table\.state`, `RUN|INIT`),
+		textKey(`vap_table\.t`, `vap`),
 		textKey(`source_interface`, `if!(eth|br|lo|switch|vlan)\d{0,4}(\.\d{1,4})?`),
 		textKey(`port_table\.media`, `[A-Z0-9+]{2,8}`),
 		textKey(`port_table\.op_mode|switch\.port\.\d+\.opmode`, `switch|mirror|aggregate`),
@@ -124,6 +164,16 @@ var (
 			`this target has no switch support`,
 			`this target cannot change the management VLAN \(requested \d{1,6}\)`,
 			`not changed, because the port settings of the same push were refused`,
+			`changing the management VLAN is not supported by this device`,
+			// Wi-Fi.
+			`band steering is not supported`, `minimum RSSI is not supported`, `load balancing is not supported`,
+			`Wi-Fi is not on in this push, all WLANs are removed`,
+			`the change failed, the WLAN is removed`,
+			`the push has no Wi-Fi settings, unibridge does not change the Wi-Fi`,
+			`the device cannot (turn the radio off|set the TX power|change the country|use channel \d{1,4})`,
+			`the radio cannot do a width of \d{1,4} MHz(, it uses \d{1,4} MHz)?`,
+			`channel \d{1,4} cannot take a width of \d{1,4} MHz(, it uses \d{1,4} MHz)?`,
+			`the TX power range of the radio is not known`, `the radios have different countries`, `unknown country code`,
 		}, "|")),
 		textKey(`switch\.vlan\.\d+\.(port\.\d+\.)?mode`, `tagged|untagged|exclude`),
 		textKey(`switch\.port\.\d+\.duplex`, `full|half`),
@@ -133,7 +183,8 @@ var (
 	zoneKeys = regexp.MustCompile(`^(system|locale)\.timezone$`)
 	hostKeys = regexp.MustCompile(`^(ntpclient\.\d+\.server|syslog\.remote\.ip)$`)
 	urlKeys  = regexp.MustCompile(`^(inform_url|mgmt_url|stun_url|uri|url)$`)
-	idKeys   = regexp.MustCompile(`^(request_id|unifi\.(anonymous_controller_id|anonymous_site_id|reporterid|siteid))$`)
+	idKeys   = regexp.MustCompile(`^(request_id|unifi\.(anonymous_controller_id|anonymous_site_id|reporterid|siteid)|` +
+		`(aaa|wireless)\.\d+\.id|vap_table\.id)$`)
 
 	cfgIndex   = regexp.MustCompile(`^\d{1,3}$`)
 	cfgNumber  = regexp.MustCompile(`^\d{1,3}([^0-9A-Za-z]|$)`) // a part that can belong to an address: 44, 44/24 or 44:80
@@ -171,7 +222,30 @@ var cfgKeys = cfgTree(`
 	syslog.level|status syslog.remote.ip|port|status
 	unifi.anonymous_controller_id|anonymous_site_id|idp|key|mcip|reporterid|siteid|version
 	unifi.feature.always_send_crash_logs
-	users.status users.N.name|password|shell|status`)
+	users.status users.N.name|password|shell|status
+	radio.status|countrycode|outdoor|lowpfmode
+	radio.N.acktimeout|acsdfs|antenna|blklst|channel|clksel|countrycode|devname|forbiasauto|freq|green_ap|ieee_mode|mode|phyname
+	radio.N.rfscan|status|txpower|txpower_mode
+	radio.N.ack.auto radio.N.ampdu.status radio.N.antenna.gain radio.N.cwm.enable|mode radio.N.rate.auto|mcs
+	radio.N.bcmc_l2_filter|bgscan|hard_noisefloor.status radio.N.virtual.N.devname|mode|status
+	aaa.status
+	aaa.N.auth_cache|bss_transition|country_beacon|devname|driver|dynamic_vlan|eapol_version|hide_ssid|iapp_key|id|is_guest
+	aaa.N.p2p|p2p_cross_connect|proxy_arp|ssid|status|tdls_prohibit|verbose|wpa
+	aaa.N.11k|ft|hs20.status aaa.N.br.devname aaa.N.pmf.cipher|mode|status
+	aaa.N.radius.auth.N.ip|port|secret aaa.N.radius.macacl.status aaa.N.sae.psk.N.mac|psk
+	aaa.N.wpa.group_rekey|psk aaa.N.wpa.key.N.mgmt aaa.N.wpa.N.pairwise
+	aaa.N.wpa3.support|transition aaa.N.wpa3.ft.status
+	wireless.status
+	wireless.N.addmtikie|advertise_ap_name|authmode|autowds|beacon_rate|devname|dtim_period|element_adopt|hide_ssid|id
+	wireless.N.is_guest|l2_isolation|mcastrate|mgmt_rate|minrate_data|mode|no2ghz_oui|parent|pureg|puren|schedule_enabled
+	wireless.N.security|ssid|status|uapsd|usage|vport|vwire|wds|wmm
+	wireless.N.schedule_sun|schedule_mon|schedule_tue|schedule_wed|schedule_thu|schedule_fri|schedule_sat
+	wireless.N.mac_acl.policy|status wireless.N.mcast.enhance wireless.N.minrate_cck_rates.status
+	wireless.N.multicast.inspect
+	bridge.N.devname|fd bridge.N.stp.status bridge.N.port.N.devname vlan.N.devname|id
+	macacl.status macacl.N.devname|status macacl.N.acl.policy|status macacl.N.acl.N.mac|status|type
+	bandsteering.status mesh.status connectivity.status switch.status
+	stamgr.status|interval stamgr.N.radio|status stamgr.N.loadbalance.status stamgr.N.minrssi.rssi|status`)
 
 type cfgNode struct {
 	words map[string]*cfgNode
@@ -241,6 +315,31 @@ func words(s string) map[string]bool {
 	}
 	return m
 }
+
+const (
+	wifiIf = `(ra|rai|rax|ath|wifi)\d{1,2}` // a Wi-Fi interface
+	akm    = `(WPA|FT)-(PSK|EAP)(-SHA256)?|SAE|OWE`
+)
+
+// wlanMessage is a commit error of one WLAN: the fixed texts of internal/class and of diff.ValidateWireless, after the
+// quoted SSID.
+var wlanMessage = regexp.MustCompile(`^WLAN ("(?:[^"\\]|\\.)*"): ((` + strings.Join([]string{
+	`its settings do not fit together`, `the device has no radio for it`, `WPA-Enterprise is not supported`,
+	`the guest portal is not supported`, `a WLAN schedule is not supported`, `the MAC address filter is not supported`,
+	`private pre-shared keys are not supported`, `fast roaming \(802\.11r\) is not supported`, `Hotspot 2\.0 is not supported`,
+	`wireless uplink and mesh are not supported`, `dynamic VLAN is not supported`, `its usage is not supported`,
+	`it has a (security )?setting that unibridge does not know`, `its security settings are not supported`,
+	`only the CCMP cipher is supported`, `its VLAN cannot be read from the network bridges`,
+	`the device cannot (hide a WLAN|isolate clients|put a WLAN into a VLAN|do WPA3)`,
+	`the device has no network for (untagged traffic|VLAN \d{1,4})`, `VLAN \d{1,6} is not 0 to 4094`,
+	`the SSID must have 1 to 32 bytes and no control characters`, `the passphrase must have 8 to 63 printable ASCII characters`,
+	`the id must have 1 to 32 letters, digits, - or _`, `an open WLAN cannot have a passphrase`, `unknown security`, `the radio can have \d{1,3} WLANs`,
+}, "|") + `), the WLAN is not created|(` + strings.Join([]string{
+	`802\.11k`, `turning off BSS transition`, `the country beacon`, `Wi-Fi Direct`, `Wi-Fi Direct cross connect`,
+	`this management frame cipher`, `proxy ARP`, `blocking TDLS`, `addmtikie`, `AP name advertisement`,
+	`multicast enhancement`, `moving fast devices to 5 GHz`, `802\.11n only`, `U-APSD`, `vport`, `turning off WMM`,
+	`multicast filtering`, `optional management frame protection`, `a minimum data rate`,
+}, "|") + `) is not supported, the WLAN works without it)$`)
 
 // The forms of the identities, and of the pseudonyms that replace them.
 var (
@@ -475,6 +574,15 @@ func (f *Fixture) leaf(s, path string) string {
 		return s
 	case (path == "key" || path == "authkey") && (s == inform.DefaultKey || f.check && s == DefaultKeyMask):
 		return DefaultKeyMask
+	case ssidKeys.MatchString(path):
+		return f.pseudo("name", s)
+	case path == "commit_errors.message" && wlanMessage.MatchString(s):
+		m := wlanMessage.FindStringSubmatch(s)
+		ssid, err := strconv.Unquote(m[1])
+		if err != nil {
+			return Mask
+		}
+		return "WLAN " + strconv.Quote(f.pseudo("name", ssid)) + ": " + m[2]
 	case isSecretPath(path):
 		return Mask
 	case idKeys.MatchString(path):

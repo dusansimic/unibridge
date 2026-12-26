@@ -167,6 +167,8 @@ export interface SessionView {
 export interface TargetUnitView {
   index: number;
   model: string;
+  /** A wireless access point: it has no ports settings. */
+  accessPoint: boolean;
   uplink: number;
   protected: number[];
   gateEnabled: boolean;
@@ -194,6 +196,8 @@ export interface ModelOptionView {
   model: string;
   display: string;
   portCount: number;
+  /** A wireless access point: such a unit has no ports settings. */
+  accessPoint: boolean;
 }
 
 export interface ConfigOptionsView {

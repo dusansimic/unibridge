@@ -87,6 +87,25 @@ type SavedState struct {
 	Written *Written `json:"written,omitempty"`
 }
 
+// HasConfig reports whether has is true for one of the configs in s.
+func (s SavedState) HasConfig(has func(systemCfg string) bool) bool {
+	return has(s.SystemCfg) || has(s.PendingSystemCfg) || s.Written != nil && has(s.Written.SystemCfg)
+}
+
+// noVersion is what a device without a config reports. Network 10.6.109 and 11.1.61 then send the config again. With
+// another version than its own, Network 10.6.109 sends nothing: it takes over the version of the device.
+const noVersion = "?"
+
+// WithoutConfig returns s without the content of the pushes. A session that resumes with it asks the controller for its
+// config: without the content nothing tells whether the device has all of it.
+func (s SavedState) WithoutConfig() SavedState {
+	if s.Adopted {
+		s.CfgVersion = noVersion
+	}
+	s.SystemCfg, s.PendingSystemCfg, s.PendingCfgVersion, s.Provisioned, s.Written = "", "", "", nil, nil
+	return s
+}
+
 // Written is a push on the device.
 type Written struct {
 	Push

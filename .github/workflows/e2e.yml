@@ -33,8 +33,17 @@ jobs:
           - network: "10.6"
             label: "10.6.109"
             experimental: true
+          - network: "11.1.61"
+            label: "11.1.61, access point"
+            ap: "1"
+            experimental: true
+          - network: "10.6"
+            label: "10.6.109, access point"
+            ap: "1"
+            experimental: true
     env:
       NETWORK: ${{ matrix.network }}
+      E2E_AP: ${{ matrix.ap || '0' }}
       UB_CTRL_ENGINE: docker
       E2E_LOGS: ${{ github.workspace }}/e2e-logs
     steps:
@@ -54,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() || cancelled() }}
         with:
-          name: e2e-logs-${{ matrix.label }}
+          name: e2e-logs-${{ matrix.network }}-${{ matrix.ap && 'ap' || 'switch' }}
           path: e2e-logs/
           retention-days: 7
           if-no-files-found: ignore

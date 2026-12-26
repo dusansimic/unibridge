@@ -106,6 +106,29 @@ test("create a target", async ({ page }) => {
   expect(page.url()).not.toContain("secret-");
 });
 
+test("a unit with an access point model has no ports settings", async ({ page }) => {
+  const api = await open(page, "/config/new");
+  await page.getByLabel("Name", { exact: true }).fill("wifi");
+  await page.getByLabel("Driver", { exact: true }).selectOption("sim");
+  await expect(toolbar(page)).toBeVisible();
+  await page.getByLabel("Model", { exact: true }).selectOption("UAL6");
+  await expect(page.getByText("A wireless access point has no port settings.")).toBeVisible();
+  await expect(toolbar(page)).toHaveCount(0);
+  await expect(page.getByLabel("Maximum changed ports")).toHaveCount(0);
+  await save(page).click();
+  await expect(page.getByText("Target wifi created.")).toBeVisible();
+  await expect(page.getByTestId("target-wifi")).toContainText("Access point (experimental)");
+  const body = calls(api, "CreateTarget")[0]?.body as { spec: { units: object[] } };
+  expect(body.spec.units[0]).toMatchObject({ model: "UAL6" });
+  expect(body.spec.units[0]).not.toHaveProperty("ports");
+
+  // The loaded unit is an access point too. A switch model brings the ports back.
+  await page.getByTestId("target-wifi").getByRole("link", { name: /edit/i }).click();
+  await expect(page.getByText("A wireless access point has no port settings.")).toBeVisible();
+  await page.getByLabel("Model", { exact: true }).selectOption("US8");
+  await expect(toolbar(page).getByRole("button")).toHaveCount(8);
+});
+
 test("a new target without a gate needs a confirmation", async ({ page }) => {
   const api = await open(page, "/config/new");
   await page.getByLabel("Name", { exact: true }).fill("open-gate");

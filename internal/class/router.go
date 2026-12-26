@@ -17,16 +17,21 @@ import (
 const maxCfgBytes = 4 << 20
 
 // entry is one `key=value` line of system_cfg.
-type entry struct{ key, val string }
+type entry struct {
+	key, val string
+	conflict bool // the key repeats with another value
+}
 
 // splitCfg splits system_cfg into key/value entries. Blank lines, comment
 // lines (`# ...`) and lines without `=` are skipped. When a key repeats, the
-// last value wins and the key keeps the position of its first appearance.
+// last value wins and the key keeps the position of its first appearance; the
+// entry records when the values differ. The value is all that follows the
+// first `=`, only a final \r goes.
 func splitCfg(raw string) []entry {
 	var out []entry
 	pos := map[string]int{}
 	for _, line := range strings.Split(raw, "\n") {
-		line = strings.TrimRight(line, "\r")
+		line = strings.TrimSuffix(line, "\r")
 		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -36,11 +41,12 @@ func splitCfg(raw string) []entry {
 			continue
 		}
 		if i, seen := pos[k]; seen {
+			out[i].conflict = out[i].conflict || out[i].val != v
 			out[i].val = v
 			continue
 		}
 		pos[k] = len(out)
-		out = append(out, entry{k, v})
+		out = append(out, entry{key: k, val: v})
 	}
 	return out
 }
@@ -219,7 +225,13 @@ func ParseSystemCfg(raw string, uc UnitContext) (*Parsed, error) {
 		p.Switch = filtered
 		col.rejected = append(col.rejected, errs...)
 	}
-	p.Rejected = col.rejected
+	p.finish(col.rejected, unhandled)
+	return p, nil
+}
+
+// finish adds the rejected and the unhandled keys to p, in a fixed order.
+func (p *Parsed) finish(rejected []CommitError, unhandled map[string]struct{}) {
+	p.Rejected = rejected
 	sort.SliceStable(p.Rejected, func(i, j int) bool {
 		a, b := p.Rejected[i], p.Rejected[j]
 		if a.Key != b.Key {
@@ -231,7 +243,6 @@ func ParseSystemCfg(raw string, uc UnitContext) (*Parsed, error) {
 		p.Unhandled = append(p.Unhandled, k)
 	}
 	sort.Strings(p.Unhandled)
-	return p, nil
 }
 
 // naturalLess orders strings so that `switch.port.2.x` sorts before
