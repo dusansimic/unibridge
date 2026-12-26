@@ -38,6 +38,7 @@ type Target interface {
 type SwitchFacet interface {
 	SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInfo, error)
 	CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchSnapshot, error)
+	// PlanPorts returns a RefusedError for a config that the device can never take. Core tries again after any other error.
 	PlanPorts(ctx context.Context, unit int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error)
 	ApplyPorts(ctx context.Context, unit int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error)
 }
@@ -49,6 +50,8 @@ type SystemFacet interface {
 	// The error matches errors.ErrUnsupported when the driver cannot read the settings.
 	// In both cases the gate holds every PVID and membership change.
 	CurrentSystem(ctx context.Context, unit int32) (*modelv1.SystemConfig, error)
+	// PlanSystem returns a RefusedError for a setting that the device can never take. Core then plans the push without
+	// that setting. Core tries again after any other error.
 	PlanSystem(ctx context.Context, unit int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error)
 	ApplySystem(ctx context.Context, unit int32, plan *modelv1.SystemPlan) (*modelv1.ApplyResult, error)
 }

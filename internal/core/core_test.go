@@ -106,6 +106,7 @@ type harness struct {
 	unsub func()
 	side  *sidecar     // nil: the driver runs in the engine process
 	log   slog.Handler // nil: no log
+	wrap  store.Store  // the store of the engine; nil: st
 }
 
 func testConfig(t *testing.T, informURL, failFile string) *config.Config {
@@ -174,7 +175,11 @@ func (h *harness) launch() {
 	if log == nil {
 		log = slog.DiscardHandler
 	}
-	e, err := core.New(h.t.Context(), h.cfg, h.st, slog.New(log), h.opts...)
+	st := h.wrap
+	if st == nil {
+		st = h.st
+	}
+	e, err := core.New(h.t.Context(), h.cfg, st, slog.New(log), h.opts...)
 	if err != nil {
 		h.t.Fatal(err)
 	}

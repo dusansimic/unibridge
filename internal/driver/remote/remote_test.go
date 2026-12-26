@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -342,7 +343,7 @@ func TestHealthErrorAndDeadlineMapping(t *testing.T) {
 // systemTarget adds a system facet to fakeTarget.
 type systemTarget struct {
 	fakeTarget
-	readErr error
+	readErr, planErr error
 }
 
 func (s *systemTarget) CurrentSystem(_ context.Context, unit int32) (*modelv1.SystemConfig, error) {
@@ -350,7 +351,7 @@ func (s *systemTarget) CurrentSystem(_ context.Context, unit int32) (*modelv1.Sy
 }
 
 func (s *systemTarget) PlanSystem(context.Context, int32, *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
-	return &modelv1.SystemPlan{}, nil
+	return &modelv1.SystemPlan{}, s.planErr
 }
 
 func (s *systemTarget) ApplySystem(context.Context, int32, *modelv1.SystemPlan) (*modelv1.ApplyResult, error) {
@@ -398,6 +399,71 @@ func TestCAFileMustBeRegular(t *testing.T) {
 		_, err := remote.New(driver.TargetConfig{Address: "https://192.0.2.5", Options: map[string]string{"ca_file": path}})
 		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
 			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
+// Core reports a refusal and does not try again, so the client must not make one from another error.
+func TestPlanRefusal(t *testing.T) {
+	st := &systemTarget{}
+	h := serve.NewHandler(st, "")
+	var proxy http.HandlerFunc // answers instead of the driver server
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if proxy != nil {
+			proxy(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	tg := open(t, srv.URL, nil)
+	refused := func() (*driver.RefusedError, bool) {
+		_, err := tg.PlanSystem(t.Context(), 1, &modelv1.SystemConfig{Timezone: "UTC"})
+		if err == nil {
+			t.Fatal("want an error")
+		}
+		return driver.Refused(err)
+	}
+
+	want := driver.RefusedError{Setting: "timezone", Reason: "read-only"}
+	st.planErr = fmt.Errorf("plan: %w", &want)
+	if r, ok := refused(); !ok || *r != want {
+		t.Fatalf("want %+v, got %+v", want, r)
+	}
+	// The same through two servers.
+	chain := httptest.NewServer(serve.NewHandler(tg, ""))
+	defer chain.Close()
+	_, err := open(t, chain.URL, nil).PlanSystem(t.Context(), 1, &modelv1.SystemConfig{Timezone: "UTC"})
+	if r, ok := driver.Refused(err); !ok || *r != want {
+		t.Fatalf("two servers: want %+v, got %v", want, err)
+	}
+	st.planErr = errors.ErrUnsupported
+	if r, ok := refused(); !ok || r.Setting != "" || r.Reason != "unsupported operation" {
+		t.Fatalf("unsupported: got %+v %v", r, ok)
+	}
+	for _, err := range []error{errors.New("switch down"), context.DeadlineExceeded, context.Canceled} {
+		st.planErr = err
+		if r, ok := refused(); ok {
+			t.Fatalf("%v is temporary, got %+v", err, r)
+		}
+	}
+	// Without the detail an answer can come from a proxy, also when it looks like one of connect.
+	for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusNotImplemented, http.StatusBadGateway} {
+		for _, body := range []string{"no such page", `{"message":"no Route matched with those values"}`, `{"detail":"Not Found"}`, `{"code":"unimplemented"}`} {
+			proxy = func(w http.ResponseWriter, _ *http.Request) {
+				if strings.HasPrefix(body, "{") {
+					w.Header().Set("Content-Type", "application/json")
+				}
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, body)
+			}
+			if r, ok := refused(); ok {
+				t.Fatalf("HTTP %d %s of a proxy is temporary, got %+v", status, body, r)
+			}
+			_, err := open(t, chain.URL, nil).PlanSystem(t.Context(), 1, &modelv1.SystemConfig{Timezone: "UTC"})
+			if r, ok := driver.Refused(err); ok || err == nil {
+				t.Fatalf("two servers: HTTP %d %s of a proxy is temporary, got %+v", status, body, r)
+			}
 		}
 	}
 }

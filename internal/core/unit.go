@@ -74,10 +74,12 @@ type unitRT struct {
 	applyMu       sync.Mutex
 	stopped       bool // the target stops: nothing more is applied
 	held          *heldPlan
+	retry         planRetry
 	unhandledSeen map[string]bool
 
 	wake       chan struct{}
 	collectNow chan struct{}
+	recovered  chan struct{}    // the device answers again: a push that waits for a retry is planned now
 	rec        *record.Recorder // nil: the record mode is off
 }
 
@@ -94,7 +96,7 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 	u := &unitRT{
 		e: e, t: t, cfg: cfg, prof: prof, log: t.log.With("unit", id), id: id, name: name, index: cfg.Index, gateCfg: gc,
 		poll: t.cfg.Poll, unhealthyAfter: t.cfg.UnhealthyAfter, driverName: t.cfg.Driver,
-		wake: make(chan struct{}, 1), collectNow: make(chan struct{}, 1),
+		wake: make(chan struct{}, 1), collectNow: make(chan struct{}, 1), recovered: make(chan struct{}, 1),
 		unhandledSeen: map[string]bool{},
 		firstPush:     row.FirstPushDone, adopted: row.Adopted, lastInform: row.LastInformAt,
 		mac: row.MAC, serial: row.Serial,
@@ -518,6 +520,10 @@ func (u *unitRT) collectOK() {
 		return
 	}
 	r.Resume()
+	select {
+	case u.recovered <- struct{}{}:
+	default:
+	}
 	u.emit(EventHealth, "unit is healthy", map[string]any{"health": "healthy"})
 	u.saveHealth(true)
 	u.persistRuntime()

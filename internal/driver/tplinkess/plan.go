@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/dusansimic/unibridge/internal/driver"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 	"github.com/dusansimic/unibridge/internal/model/diff"
 )
@@ -109,7 +110,14 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 	}
 	b, err := buildSteps(st, dn, scopeOf(changes), t.protected)
 	if err != nil {
-		return nil, fmt.Errorf("tplink-ess plan: %w", err)
+		for _, pc := range dn.GetPorts() {
+			if !st.allPorts().Has(model.PortID(pc.GetIndex())) {
+				// Not a refusal: the port map of unibridge is wrong. The push must wait for the fix.
+				return nil, fmt.Errorf("tplink-ess plan: port %d does not exist on this switch: %w", pc.GetIndex(), err)
+			}
+		}
+		// buildSteps does no I/O: it fails only for a config that this switch cannot take.
+		return nil, fmt.Errorf("tplink-ess plan: %w", &driver.RefusedError{Reason: err.Error()})
 	}
 	for _, c := range changes {
 		k, ok := keyOf(c)

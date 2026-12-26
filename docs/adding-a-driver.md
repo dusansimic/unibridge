@@ -70,9 +70,9 @@ Rules:
   change for approval. After any other error core does not plan the push and tries again later.
 - No `SystemFacet` and `mgmt_vlan: false` in `Capabilities` together tell core that the management VLAN is always
   VLAN 1. If the device can use another management VLAN, implement `CurrentSystem`, also when the driver can only
-  answer `errors.ErrUnsupported`. Only `CurrentSystem` can answer that. `PlanSystem` gets NTP, timezone and syslog
-  settings with almost each push: return a plan without changes for settings that the driver cannot write. After an
-  error core plans nothing, also not the switch part, and tries again.
+  answer `errors.ErrUnsupported`. `PlanSystem` gets NTP, timezone and syslog settings with almost each push: return a
+  plan without changes for settings that the driver does not manage. An error is not the correct answer for them: a
+  refusal shows a commit error in the controller after each push.
 - All device indices are **device** port numbers. Core maps UniFi port numbers.
 - `Health` must prove that the device answers and the credentials work. Keep it cheap.
 - Every method takes a `context.Context`. Respect its deadline: core polls on a timer.
@@ -84,8 +84,25 @@ Rules:
 1. **`Plan*` never writes.** It reads the device, compares it with the desired state and returns a list of
    `Change`. Use `diff.Switch(current, desired)` from `internal/model/diff` for the list, then add the limits of your
    device. Put driver-private data (for example the desired state that Apply needs) in `SwitchPlan.Opaque`.
-2. Return an **error** from Plan only for a request that cannot work (invalid value, a table that is too small). Put
-   everything else in the plan.
+2. Return an **error** from Plan only for a request that cannot work, or when the device does not answer. Put
+   everything else in the plan. Refuse a single change in `Apply`, as an `error` result. Core must know which of the two
+   errors it is:
+
+   | Error | Meaning | What core does |
+   | --- | --- | --- |
+   | `*driver.RefusedError`, or an error that matches `errors.ErrUnsupported` (not one of the operating system, for example `EOPNOTSUPP`) | Permanent: the device can never take this (invalid value, a table that is too small) | Reports the setting as a commit error, plans the rest of the push and does not try again |
+   | Every other error, also each timeout | Temporary: the device does not answer | Plans nothing and tries again, first after 30 seconds, then with a longer delay up to 5 minutes. Only the first failure of a push makes an event |
+
+   - In `PlanSystem`, set `Setting` to the field of `SystemConfig`, for example
+     `&driver.RefusedError{Setting: "ntp_servers", Reason: "the device has no NTP client"}`. Core calls `PlanSystem` again
+     without this field, so refuse one field at a time. Without `Setting`, all system settings of the push are refused.
+   - In `PlanPorts`, a refusal is for all port settings of the push, because they depend on each other. Core then also
+     does not change the management VLAN, and the push does not count as the first push for the safety gate.
+   - `Reason` goes to the admin and to the controller. Do not put credentials into it.
+   - Never return `RefusedError` for a failed read or write: core would drop the push. The same applies to a port that
+     does not exist: the port number comes from the config of unibridge, and the push must wait until that is correct.
+   - `Plan*` must accept the settings that the device has now. The conformance test checks this, so it fails for a driver
+     that always refuses, also with `errors.ErrUnsupported`.
 3. **`Apply*` is idempotent.** Read the device first and skip what is done. Applying the same plan twice must write
    nothing the second time. A plan without changes is valid: write nothing and return no results.
 4. Apply returns one `ChangeResult` per change, in order: `ok`, or `error` with a reason. A failed change must not
@@ -240,6 +257,11 @@ A facet that the server does not have must answer `CodeUnimplemented`, and `Desc
 A server that has the system facet but not the `CurrentSystem` RPC (for example, an older one) also answers
 `CodeUnimplemented` for it, and core treats the management VLAN as unknown.
 Map a deadline to `CodeDeadlineExceeded`. The plan and apply rules of section 1 are the same.
+
+To refuse a setting in `PlanPorts` or `PlanSystem`, answer `CodeFailedPrecondition` with the error detail
+`unibridge.driver.v1.SettingRefused` (`setting`, `reason`). `serve` makes it from a `driver.RefusedError`, and `remote`
+makes the `RefusedError` again. Every error without this detail is temporary, also `CodeUnimplemented`:
+unibridge tries again, because a proxy that answers HTTP 404 causes the same code.
 
 ### Transport and authentication
 

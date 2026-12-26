@@ -112,7 +112,7 @@ func (s *server) PlanPorts(ctx context.Context, req *connect.Request[driverv1.Pl
 	}
 	plan, err := f.PlanPorts(ctx, req.Msg.GetUnit(), desired)
 	if err != nil {
-		return nil, toConnectErr(ctx, err)
+		return nil, planErr(ctx, err)
 	}
 	return connect.NewResponse(&driverv1.PlanPortsResponse{Plan: plan}), nil
 }
@@ -156,7 +156,7 @@ func (s *server) PlanSystem(ctx context.Context, req *connect.Request[driverv1.P
 	}
 	plan, err := f.PlanSystem(ctx, req.Msg.GetUnit(), desired)
 	if err != nil {
-		return nil, toConnectErr(ctx, err)
+		return nil, planErr(ctx, err)
 	}
 	return connect.NewResponse(&driverv1.PlanSystemResponse{Plan: plan}), nil
 }
@@ -175,6 +175,22 @@ func (s *server) ApplySystem(ctx context.Context, req *connect.Request[driverv1.
 		return nil, toConnectErr(ctx, err)
 	}
 	return connect.NewResponse(&driverv1.ApplySystemResponse{Result: res}), nil
+}
+
+// planErr is toConnectErr for the Plan calls. A refusal gets a SettingRefused detail, because the client does not trust
+// a code alone.
+func planErr(ctx context.Context, err error) error {
+	refused, ok := driver.Refused(err)
+	if !ok {
+		return toConnectErr(ctx, err)
+	}
+	out := connect.NewError(connect.CodeFailedPrecondition, err)
+	d, derr := connect.NewErrorDetail(&driverv1.SettingRefused{Setting: refused.Setting, Reason: refused.Reason})
+	if derr != nil {
+		return connect.NewError(connect.CodeInternal, errors.Join(err, derr))
+	}
+	out.AddDetail(d)
+	return out
 }
 
 // toConnectErr keeps connect errors and maps context errors and errors.ErrUnsupported to their codes.

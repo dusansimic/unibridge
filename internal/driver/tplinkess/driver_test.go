@@ -364,8 +364,15 @@ func TestVLAN1WithoutMembersIsRefusedInPlan(t *testing.T) {
 	for p := int32(1); p <= 8; p++ {
 		want.Ports = append(want.Ports, &modelv1.PortConfig{Index: p, Pvid: i32(20), Untagged: []int32{20}})
 	}
-	if _, err := tg.PlanPorts(ctx(t), 1, want); err == nil {
-		t.Fatal("want an error: VLAN 1 would be empty")
+	_, err := tg.PlanPorts(ctx(t), 1, want)
+	if r, ok := driver.Refused(err); !ok || !strings.Contains(r.Reason, "VLAN 1") {
+		t.Fatalf("want a refusal, because VLAN 1 would be empty: %v", err)
+	}
+	// The port numbers come from the config of unibridge, not from the push.
+	want.Ports = append(want.Ports, &modelv1.PortConfig{Index: 9, Pvid: i32(20), Untagged: []int32{20}})
+	_, err = tg.PlanPorts(ctx(t), 1, want)
+	if _, ok := driver.Refused(err); ok || err == nil {
+		t.Fatalf("a port that does not exist is temporary: %v", err)
 	}
 }
 

@@ -27,6 +27,7 @@ type tuning struct {
 	collectTimeout time.Duration
 	applyTimeout   time.Duration
 	retryDelay     time.Duration
+	retryDelayMax  time.Duration
 	httpClient     *http.Client
 	now            func() time.Time
 }
@@ -38,6 +39,7 @@ func defaultTuning() tuning {
 		collectTimeout: 20 * time.Second,
 		applyTimeout:   60 * time.Second,
 		retryDelay:     30 * time.Second,
+		retryDelayMax:  5 * time.Minute,
 		now:            time.Now,
 	}
 }
@@ -58,11 +60,15 @@ func WithTimeouts(collect, apply time.Duration) Option {
 // shutdownTimeout is how long the shutdown waits for the drivers. It fits into the stop time of deploy/compose.yaml.
 const shutdownTimeout = 10 * time.Second
 
-// stopTimeout is longer than each work of a unit that respects its timeouts: a plan, an apply and two reads.
-func (t *tuning) stopTimeout() time.Duration { return 2 * (t.applyTimeout + t.collectTimeout) }
+// stopTimeout is longer than each work of a unit that respects its timeouts: a plan of the ports and one of the system
+// settings, an apply and two reads.
+func (t *tuning) stopTimeout() time.Duration { return 3*t.applyTimeout + 2*t.collectTimeout }
 
-// WithRetryDelay sets the delay before a failed plan step is tried again.
+// WithRetryDelay sets the delay before a failed plan step is tried again. It doubles with each failure of the same push.
 func WithRetryDelay(d time.Duration) Option { return func(t *tuning) { t.retryDelay = d } }
+
+// WithMaxRetryDelay sets the limit of the growing retry delay.
+func WithMaxRetryDelay(d time.Duration) Option { return func(t *tuning) { t.retryDelayMax = d } }
 
 // WithHTTPClient sets the HTTP client used for informs.
 func WithHTTPClient(c *http.Client) Option { return func(t *tuning) { t.httpClient = c } }
