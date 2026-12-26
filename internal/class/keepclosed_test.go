@@ -16,13 +16,15 @@ import (
 // disabled, and it has a commit error that says so.
 func TestPushNeverOpensAPortWithBlockedVLANs(t *testing.T) {
 	const refused = "refused"
+	const oldDriver = "old driver" // it cannot set the VLANs of a LAG
 	modes := []struct {
-		name, kind string // of the setting: "", "aggregate", "mirror" or refused
+		name, kind string // of the setting: "", "aggregate", "mirror", oldDriver or refused
 		lines      []string
 		change     func(*UnitContext)
 	}{
 		{name: "switch"},
 		{name: "LAG", kind: "aggregate", lines: []string{"3.opmode=aggregate", "3.lag=1", "4.opmode=aggregate", "4.lag=1"}},
+		{name: "LAG with an old driver", kind: oldDriver, lines: []string{"3.opmode=aggregate", "3.lag=1", "4.opmode=aggregate", "4.lag=1"}, change: func(uc *UnitContext) { uc.Caps.LagVlans = false }},
 		{name: "LAG not supported", kind: refused, lines: []string{"3.opmode=aggregate", "3.lag=1", "4.opmode=aggregate", "4.lag=1"}, change: func(uc *UnitContext) { uc.Caps.LagStatic = false }},
 		{name: "LAG without id", kind: refused, lines: []string{"3.opmode=aggregate"}},
 		{name: "LAG of one port", kind: refused, lines: []string{"3.opmode=aggregate", "3.lag=1"}},
@@ -121,7 +123,7 @@ func TestPushNeverOpensAPortWithBlockedVLANs(t *testing.T) {
 						if !reported || len(errs) != 1 {
 							t.Errorf("%s: the port stays closed, errors %v", name, errs)
 						}
-						if !extra && mode.kind != refused && vl.name != "only refused" {
+						if !extra && mode.kind != refused && vl.name != "only refused" && mode.kind != oldDriver {
 							t.Errorf("%s: a normal enable must work: %v", name, p.Rejected)
 						}
 					}
@@ -169,11 +171,12 @@ func TestKeepClosedReasons(t *testing.T) {
 	}{
 		{"refused", lag[:1], &modelv1.PortConfig{Untagged: []int32{10}}, "see the other errors"},
 		{"mirror", []string{"switch.port.3.opmode=mirror", "switch.port.3.mirror_port=4"}, &modelv1.PortConfig{Untagged: []int32{10}}, "make it a mirror port"},
-		{"LAG, VLAN is not in UniFi", lag, &modelv1.PortConfig{Untagged: []int32{1}, Tagged: []int32{10}}, "add it to the aggregate"},
-		{"LAG, PVID is not in UniFi", lag, &modelv1.PortConfig{Tagged: []int32{20}, Pvid: ptr(int32(10))}, "add it to the aggregate"},
-		{"LAG, VLANs not known", lag, &modelv1.PortConfig{}, "add it to the aggregate"},
+		// The push sets the VLANs of a port of an accepted aggregate, so it does not matter which ones the port has.
+		{"LAG, VLAN is not in UniFi", lag, &modelv1.PortConfig{Untagged: []int32{1}, Tagged: []int32{10}}, ""},
+		{"LAG, PVID is not in UniFi", lag, &modelv1.PortConfig{Tagged: []int32{20}, Pvid: ptr(int32(10))}, ""},
+		{"LAG, VLANs not known", lag, &modelv1.PortConfig{}, ""},
 		{"LAG, VLANs are in UniFi", lag, &modelv1.PortConfig{Untagged: []int32{1}, Tagged: []int32{20}, Pvid: ptr(int32(1))}, ""},
-		{"LAG, VLANs of the device are not in UniFi", lag, &modelv1.PortConfig{Untagged: []int32{1}, TagAll: true}, "add it to the aggregate"},
+		{"LAG, VLANs of the device are not in UniFi", lag, &modelv1.PortConfig{Untagged: []int32{1}, TagAll: true}, ""},
 		{"LAG, no VLAN", lag, &modelv1.PortConfig{NoVlan: true}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,7 +187,7 @@ func TestKeepClosedReasons(t *testing.T) {
 			tc.have.Index, tc.have.Enabled = 5, ptr(false)
 			errs := KeepClosed(desired, snapOf(&modelv1.PortConfig{Index: 3, Enabled: ptr(true)}, tc.have), uc)
 			if tc.want == "" {
-				if len(errs) != 0 || !portOf(t, desired, 5).GetEnabled() {
+				if pc := portOf(t, desired, 5); len(errs) != 0 || !pc.GetEnabled() || !pc.GetTagAll() {
 					t.Fatalf("the push must enable the port: %v, %v", portOf(t, desired, 5), errs)
 				}
 				return

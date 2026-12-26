@@ -131,6 +131,7 @@ func TestPortStaysClosedOnTPLinkESS(t *testing.T) {
 	}
 
 	// UniFi deletes network 10. The switch keeps it for port 3, so the aggregate must not open the port.
+	h.pushAndApprove("v5a", demoCfg(t))
 	h.pushAndApprove("v6", disabled)
 	h.pushAndApprove("v7", regexp.MustCompile(`(?m)^switch\.vlan\.2\..*\n`).ReplaceAllString(lag, ""))
 	if pc := config().GetPorts()[2]; pc.GetEnabled() || !slices.Equal(pc.GetUntagged(), []int32{10}) {

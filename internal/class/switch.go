@@ -411,15 +411,16 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 		default:
 			s.col.reject(key("vlan"), "blocking all VLANs on a port is not supported by this device; the port keeps its VLANs")
 		}
+	case mode == modeLAG && !caps.GetLagVlans() && (explicit || len(lines) == 0 && f["status"] != "disabled"):
+		// The driver would change the VLANs of the port also when the device refuses the aggregate.
+		s.col.reject(key("vlan"), "the driver cannot set the VLANs of an aggregate; the port keeps its VLANs, update the driver server")
+		keepVLANs(pc)
 	case explicit:
 		pc.Untagged, pc.Tagged = untagged, tagged
 		pc.Pvid = s.choosePVID(untagged, pvid)
 	case len(lines) > 0:
 		// A port with only refused VLAN keys has no usable ones. That is not "Allow All": the port keeps its VLANs.
 		keepVLANs(pc)
-	case mode == modeLAG:
-		// A member of an "Allow All" aggregate has no VLAN keys. The membership stays unset (not managed), so the
-		// port keeps its VLANs. KeepClosed checks that UniFi allows them before the push enables the port.
 	case mode == modeMirror, f["status"] == "disabled":
 		// UniFi never sends VLAN keys for a mirror port. The port only sends copies of frames, so it needs no VLAN.
 		// UniFi sends a port that blocks all VLANs as a disabled port without VLAN keys.
@@ -427,8 +428,10 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 		if pc.NoVlan = caps.GetPortNoVlan(); !pc.NoVlan {
 			keepClosed(pc)
 		}
+	case mode == modeLAG && len(table.ids) == 0:
+		keepVLANs(pc) // "Allow All" of a push without a VLAN says nothing about the VLANs that the port has now
 	default:
-		// No lines: UniFi "Allow All". Every VLAN tagged, native VLAN untagged.
+		// No lines: UniFi "Allow All", also for a port of an accepted aggregate. Every VLAN tagged, native VLAN untagged.
 		native := table.nativeID
 		if pvid != 0 {
 			native = pvid
@@ -481,26 +484,15 @@ func keepClosed(pc *modelv1.PortConfig) {
 // NeedsCurrentPorts reports whether KeepClosed needs the ports of the device.
 func NeedsCurrentPorts(desired *modelv1.SwitchConfig, uc UnitContext) bool {
 	return slices.ContainsFunc(desired.GetPorts(), func(pc *modelv1.PortConfig) bool {
-		return uc.Caps.GetPortEnable() && (pc.Enabled == nil || opensWithOwnVLANs(pc, uc))
+		return uc.Caps.GetPortEnable() && pc.Enabled == nil
 	})
 }
 
-// opensWithOwnVLANs reports whether pc enables a port and leaves the VLANs that it has: a port of an accepted
-// aggregate without VLAN keys.
-func opensWithOwnVLANs(pc *modelv1.PortConfig, uc UnitContext) bool {
-	return uc.Caps.GetVlan_8021Q() && pc.GetEnabled() && !pc.GetNoVlan() && !pc.GetTagAll() && len(pc.GetUntagged())+len(pc.GetTagged()) == 0
-}
-
 // KeepClosed returns a commit error for each port that is disabled in current and that desired leaves disabled although
-// UniFi asked to enable it. It changes desired: it also leaves a port of an aggregate as it is when the port has a VLAN
-// that is not in the push. current is what the device has now.
+// UniFi asked to enable it. current is what the device has now.
 func KeepClosed(desired *modelv1.SwitchConfig, current *modelv1.SwitchSnapshot, uc UnitContext) []CommitError {
 	if !uc.Caps.GetPortEnable() {
 		return nil
-	}
-	vlans := map[int32]bool{}
-	for _, v := range desired.GetVlans() {
-		vlans[v.GetId()] = true
 	}
 	cur := map[int32]*modelv1.PortConfig{}
 	for _, pc := range current.GetConfig().GetPorts() {
@@ -519,43 +511,18 @@ func KeepClosed(desired *modelv1.SwitchConfig, current *modelv1.SwitchSnapshot, 
 			continue // a protected port
 		}
 		pc := desired.Ports[i]
-		aggregate := opensWithOwnVLANs(pc, uc) && !onlyIn(cur[pc.GetIndex()], current.GetConfig().GetVlans(), vlans)
-		if aggregate {
-			pc.Enabled = nil
-		}
 		if pc.Enabled != nil || !isClosed(pc.GetIndex()) {
 			continue // the push sets the state, or the port is open now
 		}
 		e := CommitError{Key: fmt.Sprintf("switch.port.%d.status", u)}
-		switch {
-		case aggregate:
-			e.Message = "the port is disabled and stays disabled, because it can have a VLAN that UniFi does not have; enable it as a normal port first, then add it to the aggregate"
-		case desired.GetMirror().GetDestination() == pc.GetIndex():
+		if desired.GetMirror().GetDestination() == pc.GetIndex() {
 			e.Message = "the port is disabled and stays disabled, because this device cannot remove the VLANs of a mirror port; enable it as a normal port first, then make it a mirror port"
-		default:
+		} else {
 			e.Message = "the port is disabled and stays disabled, because this push cannot set its VLANs; see the other errors of this port"
 		}
 		errs = append(errs, e)
 	}
 	return errs
-}
-
-// onlyIn reports whether each VLAN of the port is in vlans. table are the VLANs of the device: a port with tag_all has all
-// of them. It is false when the VLANs of the port are not known.
-func onlyIn(pc *modelv1.PortConfig, table []*modelv1.Vlan, vlans map[int32]bool) bool {
-	if pc.GetNoVlan() {
-		return true
-	}
-	ids := slices.Concat(pc.GetUntagged(), pc.GetTagged())
-	if pc.GetPvid() != 0 {
-		ids = append(ids, pc.GetPvid())
-	}
-	if pc.GetTagAll() {
-		for _, v := range table {
-			ids = append(ids, v.GetId())
-		}
-	}
-	return len(ids) > 0 && !slices.ContainsFunc(ids, func(id int32) bool { return !vlans[id] })
 }
 
 // portMode is the result of the opmode key of a port.

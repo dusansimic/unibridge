@@ -74,6 +74,7 @@ const baseCaps = {
   port_names: false,
   port_no_vlan: false,
   port_tagged_only: false,
+  lag_vlans: true,
 };
 
 export const vlans = [

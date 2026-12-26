@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
 
@@ -362,6 +364,58 @@ func TestDisabledPortGetsNoVLANs(t *testing.T) {
 	}
 }
 
+// UniFi sends no VLAN lines for an aggregate that allows all VLANs, so a new network must reach its ports.
+func TestAcceptedLAG(t *testing.T) {
+	vlans := []string{"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.vlan.2.id=20", "switch.vlan.2.mode=tagged"}
+	lag := []string{"switch.port.3.opmode=aggregate", "switch.port.3.lag=1", "switch.port.4.opmode=aggregate", "switch.port.4.lag=1"}
+	allowAll := &modelv1.PortConfig{Enabled: ptr(true), TagAll: true, Untagged: []int32{1}, Pvid: ptr(int32(1))}
+	unset := &modelv1.PortConfig{}
+	for _, tc := range []struct {
+		name  string
+		caps  func(*modelv1.Capabilities)
+		lines []string
+		port3 *modelv1.PortConfig
+		port4 *modelv1.PortConfig
+		want  []string
+	}{
+		{"no lines", nil, slices.Concat(vlans, lag), allowAll, allowAll, nil},
+		{
+			"lines", nil, slices.Concat(vlans, lag, []string{"switch.vlan.1.port.3.mode=exclude", "switch.vlan.2.port.3.mode=untagged", "switch.vlan.1.port.4.mode=exclude", "switch.vlan.2.port.4.mode=untagged"}),
+			&modelv1.PortConfig{Enabled: ptr(true), Untagged: []int32{20}, Pvid: ptr(int32(20))}, &modelv1.PortConfig{Enabled: ptr(true), Untagged: []int32{20}, Pvid: ptr(int32(20))}, nil,
+		},
+		{"disabled port", nil, slices.Concat(vlans, lag, []string{"switch.port.3.status=disabled"}), &modelv1.PortConfig{Enabled: ptr(false)}, allowAll, nil},
+		{
+			"disabled port, port_no_vlan", func(c *modelv1.Capabilities) { c.PortNoVlan = true },
+			slices.Concat(vlans, lag, []string{"switch.port.3.status=disabled"}), &modelv1.PortConfig{Enabled: ptr(false), NoVlan: true}, allowAll, nil,
+		},
+		{"no VLANs in the push", func(c *modelv1.Capabilities) { c.PortTaggedOnly = true }, lag, unset, unset, nil},
+		{"driver without lag_vlans", func(c *modelv1.Capabilities) { c.LagVlans = false }, slices.Concat(vlans, lag), unset, unset, []string{"switch.port.3.vlan", "switch.port.4.vlan"}},
+		{
+			"driver without lag_vlans, lines", func(c *modelv1.Capabilities) { c.LagVlans = false },
+			slices.Concat(vlans, lag, []string{"switch.vlan.1.port.3.mode=exclude", "switch.vlan.2.port.3.mode=untagged"}), unset, unset,
+			[]string{"switch.port.3.vlan", "switch.port.4.vlan"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uc := ctx8()
+			if tc.caps != nil {
+				tc.caps(uc.Caps)
+			}
+			p := parse(t, uc, tc.lines...)
+			if len(p.Switch.GetLags()) != 1 || !slices.Equal(rejectedKeys(p), tc.want) {
+				t.Fatalf("lags %v, rejected %v", p.Switch.GetLags(), p.Rejected)
+			}
+			for n, want := range map[int32]*modelv1.PortConfig{3: tc.port3, 4: tc.port4} {
+				want = proto.CloneOf(want)
+				want.Index, want.SpeedMbps = n, ptr(int32(0))
+				if pc := portOf(t, p.Switch, n); !proto.Equal(pc, want) {
+					t.Errorf("port %d: %v, want %v", n, pc, want)
+				}
+			}
+		})
+	}
+}
+
 // Without its aggregate, a port must not get VLANs from the push: no lines are not "Allow All", and lines are about the
 // aggregate.
 func TestRefusedLAGKeepsVLANs(t *testing.T) {
@@ -694,7 +748,7 @@ func TestMirrorAndLAGEdgeCases(t *testing.T) {
 	if !slices.Equal(rejectedKeys(p), want) {
 		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
 	}
-	// Port 3 (rejected LAG) is a normal Allow All port; port 1 (member) has no membership.
+	// Port 3 (rejected LAG) is a normal Allow All port; port 1 (member) has no membership, because the push has no VLANs.
 	if !portOf(t, p.Switch, 3).GetTagAll() && portOf(t, p.Switch, 3).GetUntagged() != nil {
 		t.Fatalf("port 3 should stay default")
 	}

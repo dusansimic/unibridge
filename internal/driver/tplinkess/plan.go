@@ -3,6 +3,7 @@
 package tplinkess
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,7 +109,7 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 		}
 		changes = append(changes, c)
 	}
-	b, err := buildSteps(st, dn, scopeOf(changes), t.protected)
+	b, err := buildSteps(st, dn, scopeOf(changes), t.protected, nil)
 	if err != nil {
 		for _, pc := range dn.GetPorts() {
 			if !st.allPorts().Has(model.PortID(pc.GetIndex())) {
@@ -136,8 +137,8 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 	return &modelv1.SwitchPlan{Changes: changes, Opaque: op}, nil
 }
 
-// ApplyPorts writes the plan in a safe order: VLAN mode, the 802.1Q table (see vlans.go), port settings,
-// mirror, LAG. It reads the switch first and skips what is already in place, so applying a plan twice
+// ApplyPorts writes the plan in a safe order: VLAN mode, new LAGs (see lags.go), the 802.1Q table (see vlans.go), port
+// settings, mirror, LAGs that go away. It reads the switch first and skips what is already in place, so applying a plan twice
 // writes nothing the second time. At the end it reads the switch again and reports a change as failed
 // when it is not in effect.
 // Changes that touch protected ports are refused with a per-change error.
@@ -192,23 +193,64 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 			return failAll(errors.New("the switch took the change to 802.1Q mode, but it is still in another mode"))
 		}
 	}
-	b, err := buildSteps(st, desired, sc, t.protected)
+	b, err := buildSteps(st, desired, sc, t.protected, nil)
 	if err != nil {
 		return failAll(err)
+	}
+	var noLAG map[model.LAGID]string
+	var opened []model.PortID // ports that had to be enabled before their LAG, so before their VLANs
+	if len(b.lags) > 0 {
+		for _, s := range b.lags {
+			if s.enables != 0 {
+				opened = append(opened, s.enables)
+			}
+		}
+		closeAll := func(err error) error {
+			for _, p := range opened {
+				cp, _ := st.port(p)
+				if cerr := t.closePort(ctx, cp); cerr != nil {
+					err = fmt.Errorf("%w; %w", err, cerr)
+				}
+			}
+			return err
+		}
+		failed, after, err := t.makeLAGs(ctx, b.lags)
+		if err != nil {
+			return failAll(closeAll(fmt.Errorf("read switch after the LAG writes: %w", err)))
+		}
+		noLAG, st = failed, after
+		if b, err = buildSteps(st, desired, sc, t.protected, noLAG); err != nil {
+			return failAll(closeAll(fmt.Errorf("after the LAG writes: %w", err)))
+		}
 	}
 	vres := t.writeVLANs(ctx, b.vlans, st.dot1q)
 	waiting := b.vlans.pending(vres.table)
 	fail := func(k key, err error) {
-		if failures[k] == nil { // the two LAG groups share a key
+		if failures[k] == nil {
 			failures[k] = err
 		}
 	}
+	// notSet tells that a port still has VLANs that it must lose, or not all its new ones.
+	notSet := func(p model.PortID) bool {
+		m, v := membershipKey(p), pvidKey(p)
+		return waiting[m] || waiting[v] || vres.stop != nil && (sc[m] || sc[v])
+	}
+	stillOpen := map[key]error{}
+	for _, p := range opened {
+		cp, _ := st.port(p)
+		if !cp.Enabled || !notSet(p) {
+			continue
+		}
+		if err := t.closePort(ctx, cp); err != nil {
+			stillOpen[membershipKey(p)], stillOpen[pvidKey(p)] = err, err
+			continue
+		}
+		fail(key{modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE, int32(p)}, fmt.Errorf("port %d is disabled again, because its VLANs are not set", p))
+	}
 	for _, s := range b.steps {
-		m := key{modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, int32(s.enables)}
 		if cerr := ctx.Err(); cerr != nil {
 			fail(s.key, fmt.Errorf("%s: skipped: %w", s.desc, cerr))
-		} else if p := pvidKey(s.enables); s.enables != 0 && (waiting[m] || waiting[p] || vres.stop != nil && (sc[m] || sc[p])) {
-			// The port still has VLANs that it must lose, or not all its new ones.
+		} else if s.enables != 0 && notSet(s.enables) {
 			fail(s.key, fmt.Errorf("%s: skipped: the port stays disabled, because its VLANs are not set", s.desc))
 		} else if err := s.run(ctx, t.c); err != nil {
 			fail(s.key, fmt.Errorf("%s: %w", s.desc, err))
@@ -222,10 +264,10 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 		verifyErr = fmt.Errorf("could not verify: %w", err)
 	} else if !st2.dot1q.Enabled {
 		verifyErr = errors.New("could not verify: the switch is not in 802.1Q mode any more")
-	} else if b2, err := buildSteps(st2, desired, sc, t.protected); err != nil {
+	} else if b2, err := buildSteps(st2, desired, sc, t.protected, noLAG); err != nil {
 		verifyErr = fmt.Errorf("could not verify: %w", err)
 	} else {
-		for _, s := range b2.steps {
+		for _, s := range slices.Concat(b2.lags, b2.steps) {
 			pending[s.key] = true
 		}
 		for k := range b2.refused {
@@ -234,11 +276,17 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 		table := tableOf(st2.dot1q)
 		for k := range b.vlans.pending(table) {
 			failures[k] = errors.New(b.vlans.explain(k, table, vres))
+			if err := stillOpen[k]; err != nil {
+				failures[k] = fmt.Errorf("%w (%w)", failures[k], err)
+			}
 		}
 	}
 	if verifyErr != nil {
 		for k, err := range vres.failed {
 			failures[k] = err
+		}
+		for k, err := range stillOpen {
+			failures[k] = fmt.Errorf("%w (%w)", cmp.Or(failures[k], verifyErr), err)
 		}
 	}
 

@@ -29,7 +29,8 @@ const (
 )
 
 // Switch computes changes that turn current into desired (both in DEVICE port indices).
-// Order: VLAN creates, port changes by port index, mirror, LAG, VLAN deletes.
+// Order: VLAN creates, LAG, port changes by port index, mirror, VLAN deletes. A LAG is before the ports, because its
+// ports get their VLANs only when the LAG is in effect.
 // Inside one port the order is PVID, membership, enable, speed, name.
 // VLAN_DELETE gets the tag "vlan-in-use" when a port in current uses that VLAN.
 // It returns nil when nothing differs.
@@ -56,13 +57,14 @@ func Switch(current, desired *modelv1.SwitchConfig) []*modelv1.Change {
 		}
 	}
 
+	out = append(out, lagChanges(current.GetLags(), desired.GetLags())...)
+
 	curPorts := portsByIndex(current.GetPorts())
 	for _, dp := range sortedPorts(desired.GetPorts()) {
 		out = append(out, portChanges(curPorts[dp.GetIndex()], dp, current, desired)...)
 	}
 
 	out = append(out, mirrorChange(current.GetMirror(), desired.GetMirror())...)
-	out = append(out, lagChanges(current.GetLags(), desired.GetLags())...)
 
 	if manageVLANs {
 		for _, id := range sortedIDs(curVLANs) {
@@ -333,11 +335,22 @@ func lagChanges(cur, des []*modelv1.Lag) []*modelv1.Change {
 			continue
 		}
 		out = append(out, &modelv1.Change{
-			Kind: modelv1.ChangeKind_CHANGE_KIND_LAG, Port: lowestPort(c, d), Field: "lag:" + strconv.Itoa(int(id)),
+			Kind: modelv1.ChangeKind_CHANGE_KIND_LAG, Port: lowestPort(c, d), Field: lagField + strconv.Itoa(int(id)),
 			OldValue: lagString(c), NewValue: lagString(d),
 		})
 	}
 	return out
+}
+
+const lagField = "lag:"
+
+// LAGID returns the id of the LAG that a LAG change is about, or 0.
+func LAGID(ch *modelv1.Change) int32 {
+	n, err := strconv.ParseInt(strings.TrimPrefix(ch.GetField(), lagField), 10, 32)
+	if err != nil || ch.GetKind() != modelv1.ChangeKind_CHANGE_KIND_LAG {
+		return 0
+	}
+	return int32(n)
 }
 
 func lowestPort(ls ...*modelv1.Lag) int32 {

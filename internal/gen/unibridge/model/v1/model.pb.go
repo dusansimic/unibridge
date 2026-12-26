@@ -483,8 +483,12 @@ type Capabilities struct {
 	// network "none"). When it is false, the port gets its tagged VLANs (only with vlan_8021q), and core
 	// reports a commit error for the port, except when the push disables it.
 	PortTaggedOnly bool `protobuf:"varint,16,opt,name=port_tagged_only,json=portTaggedOnly,proto3" json:"port_tagged_only,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The driver changes the VLANs of the ports of a LAG only after the LAG is in effect. When the LAG is refused, the ports keep
+	// their VLANs and are not enabled. When it is false, core does not manage the VLANs of the ports of a LAG, and
+	// reports a commit error for each of them.
+	LagVlans      bool `protobuf:"varint,17,opt,name=lag_vlans,json=lagVlans,proto3" json:"lag_vlans,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -625,6 +629,13 @@ func (x *Capabilities) GetPortNoVlan() bool {
 func (x *Capabilities) GetPortTaggedOnly() bool {
 	if x != nil {
 		return x.PortTaggedOnly
+	}
+	return false
+}
+
+func (x *Capabilities) GetLagVlans() bool {
+	if x != nil {
+		return x.LagVlans
 	}
 	return false
 }
@@ -2779,7 +2790,7 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\bUnitInfo\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x10\n" +
 	"\x03mac\x18\x02 \x01(\tR\x03mac\x121\n" +
-	"\x06facets\x18\x03 \x03(\x0e2\x19.unibridge.model.v1.FacetR\x06facets\"\xe7\x03\n" +
+	"\x06facets\x18\x03 \x03(\x0e2\x19.unibridge.model.v1.FacetR\x06facets\"\x84\x04\n" +
 	"\fCapabilities\x12\x1d\n" +
 	"\n" +
 	"vlan_8021q\x18\x01 \x01(\bR\tvlan8021q\x12\x19\n" +
@@ -2804,7 +2815,8 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"port_names\x18\x0e \x01(\bR\tportNames\x12 \n" +
 	"\fport_no_vlan\x18\x0f \x01(\bR\n" +
 	"portNoVlan\x12(\n" +
-	"\x10port_tagged_only\x18\x10 \x01(\bR\x0eportTaggedOnly\"\x9e\x01\n" +
+	"\x10port_tagged_only\x18\x10 \x01(\bR\x0eportTaggedOnly\x12\x1b\n" +
+	"\tlag_vlans\x18\x11 \x01(\bR\blagVlans\"\x9e\x01\n" +
 	"\bPortInfo\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +

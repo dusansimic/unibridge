@@ -124,9 +124,9 @@ Rules:
 4. Apply returns one `ChangeResult` per change, in order: `ok`, or `error` with a reason. A failed change must not
    stop the other changes unless they depend on it. For a wireless plan, a change without a result counts as failed.
 5. Use a safe order. Each write can fail, and an apply can be interrupted after each write. For a VLAN switch: create
-   VLANs, add ports to VLANs, set PVIDs, and only then take old VLANs from ports and delete VLANs. Port settings, mirror
-   and LAG come after that. When a write for a port failed, the port keeps its old VLANs, and the skipped change gets an
-   error. Do not remove something that is in use.
+   VLANs, add ports to VLANs, set PVIDs, and only then take old VLANs from ports and delete VLANs. Port settings and
+   mirror come after that. A new LAG is before the VLANs of its ports (see [LAG](#lag)). When a write for a port failed,
+   the port keeps its old VLANs, and the skipped change gets an error. Do not remove something that is in use.
 6. **Read back at the end** and mark a change as failed when it is not in effect.
 7. Check that a plan belongs to this device (for example, store the MAC in `Opaque`).
 8. If the device replaces whole tables (as ESCP does), compute the full new table from the current one and change only the
@@ -196,6 +196,22 @@ The desired config of a port has one of these forms. A port must never carry a V
 - When the plan removes a VLAN, look at the ports that are not managed too. If the device cannot have a port in no
   VLAN, refuse to remove the last VLAN of a port.
 - `diff.Switch` knows these forms. The new value of a change to `no_vlan` is `none`.
+
+### LAG
+
+UniFi sends the VLANs of a LAG for each of its ports, and an "Allow All" LAG gives each port `tag_all`. These VLANs are for
+the LAG only: when the device or the driver refuses the LAG, its ports must keep the VLANs that they have. Many devices show
+the refusal only at the write. So `Apply` must do this:
+
+1. Make or change the LAG, and check that it is in effect.
+2. Only then change the VLANs and the PVID of its ports, and enable a port that is disabled.
+3. When the LAG is not in effect, each of these changes gets an error, and the ports stay as they are. The other changes
+   of the plan go on. The same is true when `Plan` finds that the LAG cannot work.
+
+`diff.Switch` puts the change of a LAG before the changes of the ports, and `diff.LAGID` gives its id. Set the capability
+`lag_vlans` when the driver does this. Without it, core does not send the VLANs of a LAG: its ports keep their VLANs, and
+each one gets a commit error (`no_vlan` is still possible, it adds nothing). So a driver server that is older than
+`lag_vlans` never gives a VLAN to a port of a LAG that it refuses. Update it together with unibridge.
 
 ### Protected ports
 

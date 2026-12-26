@@ -53,7 +53,7 @@ func goalFor(cur vlanTable, des *modelv1.SwitchConfig, size int) *vlanGoal {
 	changes := slices.DeleteFunc(diff.Switch(st.config(), des), func(c *modelv1.Change) bool {
 		return c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE && c.GetVlan() == defaultVLAN
 	})
-	b, err := buildSteps(st, des, scopeOf(changes), 0)
+	b, err := buildSteps(st, des, scopeOf(changes), 0, nil)
 	if err != nil {
 		return nil
 	}

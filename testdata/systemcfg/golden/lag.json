@@ -27,14 +27,24 @@
         "fullDuplex": true,
         "index": 2,
         "name": "Port 2",
-        "speedMbps": 1000
+        "pvid": 1,
+        "speedMbps": 1000,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
       },
       {
         "enabled": true,
         "fullDuplex": true,
         "index": 3,
         "name": "Port 3",
-        "speedMbps": 1000
+        "pvid": 1,
+        "speedMbps": 1000,
+        "tagAll": true,
+        "untagged": [
+          1
+        ]
       },
       {
         "enabled": true,

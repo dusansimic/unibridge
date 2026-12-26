@@ -351,6 +351,7 @@ func (s *Sim) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, er
 			Vlan_8021Q: true, VlanMax: int32(s.vlanMax), VlanIdMax: vlanIDMax,
 			Pvid: true, PortEnable: true, PortSpeed: true, Mirror: true, LagStatic: true,
 			ByteCounters: true, MgmtVlan: true, PortNames: true, PortNoVlan: true, PortTaggedOnly: true,
+			LagVlans: true,
 		},
 	}
 	for i := 1; i <= s.ports; i++ {
@@ -417,7 +418,7 @@ func (s *Sim) PlanPorts(_ context.Context, unit int32, desired *modelv1.SwitchCo
 	s.mu.Lock()
 	changes := diff.Switch(s.current, desired)
 	for _, c := range changes {
-		touches := s.protected[c.GetPort()] ||
+		touches := s.protectedPortOf(c) != 0 ||
 			c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE && s.protectedPortIn(c.GetVlan()) != 0
 		if touches && !slices.Contains(c.Tags, "protected-port") {
 			c.Tags = append(c.Tags, "protected-port")
@@ -444,9 +445,14 @@ func (s *Sim) ApplyPorts(_ context.Context, unit int32, plan *modelv1.SwitchPlan
 	defer s.mu.Unlock()
 	res := &modelv1.ApplyResult{}
 	wrote := false
+	// The changes of a LAG are before the ones of its ports, see diff.Switch.
 	for i, c := range plan.GetChanges() {
 		r := &modelv1.ChangeResult{ChangeIndex: int32(i), Ok: true}
-		if err := s.applyChange(c, &desired); err != nil {
+		err := s.waitsForLAG(c, &desired)
+		if err == nil {
+			err = s.applyChange(c, &desired)
+		}
+		if err != nil {
 			r.Ok, r.Error = false, err.Error()
 		} else {
 			wrote = true
@@ -470,9 +476,47 @@ func (s *Sim) protectedPortIn(vlan int32) int32 {
 	return 0
 }
 
+// protectedPortOf returns a protected port that the change is about, or 0. A LAG change is about all ports of the old and
+// the new LAG.
+func (s *Sim) protectedPortOf(c *modelv1.Change) int32 {
+	ports := []int32{c.GetPort()}
+	if c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_LAG {
+		ports = diff.PortsTouched(c)
+	}
+	for _, p := range ports {
+		if s.protected[p] {
+			return p
+		}
+	}
+	return 0
+}
+
+// waitsForLAG returns an error for a change that needs a LAG which is not in effect: the port keeps its VLANs and is not
+// enabled. The caller holds s.mu.
+func (s *Sim) waitsForLAG(c *modelv1.Change, desired *modelv1.SwitchConfig) error {
+	switch c.GetKind() {
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_PVID, modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP:
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE:
+		if c.GetNewValue() != "enabled" {
+			return nil
+		}
+	default:
+		return nil
+	}
+	for _, l := range desired.GetLags() {
+		inEffect := func(have *modelv1.Lag) bool {
+			return have.GetId() == l.GetId() && slices.Equal(slices.Sorted(slices.Values(have.GetPorts())), slices.Sorted(slices.Values(l.GetPorts())))
+		}
+		if slices.Contains(l.GetPorts(), c.GetPort()) && !slices.ContainsFunc(s.current.Lags, inEffect) {
+			return fmt.Errorf("port %d is not changed, because LAG %d is not in effect", c.GetPort(), l.GetId())
+		}
+	}
+	return nil
+}
+
 func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) error {
-	if c.GetPort() != 0 && s.protected[c.GetPort()] {
-		return fmt.Errorf("port %d is protected", c.GetPort())
+	if p := s.protectedPortOf(c); p != 0 {
+		return fmt.Errorf("port %d is protected", p)
 	}
 	cur := s.current
 	port := func() (*modelv1.PortConfig, *modelv1.PortConfig, error) {
@@ -587,9 +631,12 @@ func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) erro
 	case modelv1.ChangeKind_CHANGE_KIND_MIRROR:
 		cur.Mirror = proto.Clone(desired.GetMirror()).(*modelv1.Mirror)
 	case modelv1.ChangeKind_CHANGE_KIND_LAG:
-		cur.Lags = nil
+		id := diff.LAGID(c)
+		cur.Lags = slices.DeleteFunc(cur.Lags, func(l *modelv1.Lag) bool { return l.GetId() == id })
 		for _, l := range desired.GetLags() {
-			cur.Lags = append(cur.Lags, proto.Clone(l).(*modelv1.Lag))
+			if l.GetId() == id {
+				cur.Lags = append(cur.Lags, proto.CloneOf(l))
+			}
 		}
 	default:
 		return fmt.Errorf("unsupported change kind %s", c.GetKind())

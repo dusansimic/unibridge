@@ -235,7 +235,7 @@ func TestSwitch(t *testing.T) {
 			des:  &modelv1.SwitchConfig{}, wantNil: true,
 		},
 		{
-			name: "order: creates, ports, mirror, lag, deletes",
+			name: "order: creates, lag, ports, mirror, deletes",
 			cur:  &modelv1.SwitchConfig{Vlans: vlans(1, 5), Ports: []*modelv1.PortConfig{{Index: 1, Enabled: ptr(true)}, {Index: 2, Enabled: ptr(true)}}},
 			des: &modelv1.SwitchConfig{
 				Vlans:  vlans(1, 7, 9),
@@ -246,10 +246,10 @@ func TestSwitch(t *testing.T) {
 			want: []string{
 				`VLAN_CREATE p0 v7 "">"7"`,
 				`VLAN_CREATE p0 v9 "">"9"`,
+				`LAG p4 v0 "none">"ports=4,5"`,
 				`PORT_ENABLE p1 v0 "enabled">"disabled"`,
 				`PORT_ENABLE p2 v0 "enabled">"disabled"`,
 				`MIRROR p3 v0 "off">"dst=3 src=1"`,
-				`LAG p4 v0 "none">"ports=4,5"`,
 				`VLAN_DELETE p0 v5 "5">""`,
 			},
 		},
@@ -378,6 +378,18 @@ func TestPortsTouched(t *testing.T) {
 	for _, tc := range cases {
 		if got := PortsTouched(tc.ch); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestLAGID(t *testing.T) {
+	chs := Switch(&modelv1.SwitchConfig{Lags: []*modelv1.Lag{{Id: 2, Ports: []int32{5, 6}}}}, &modelv1.SwitchConfig{Lags: []*modelv1.Lag{{Id: 1, Ports: []int32{2, 3}}}})
+	if len(chs) != 2 || LAGID(chs[0]) != 1 || LAGID(chs[1]) != 2 {
+		t.Errorf("changes %v", chs)
+	}
+	for _, ch := range []*modelv1.Change{nil, {Kind: kLAG, Field: "weird"}, {Kind: kMirror, Field: "lag:1"}} {
+		if id := LAGID(ch); id != 0 {
+			t.Errorf("%v: %d", ch, id)
 		}
 	}
 }

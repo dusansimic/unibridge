@@ -5,12 +5,14 @@ package tplinkess
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/davidlukac/escp-go"
 	"github.com/davidlukac/escp-go/model"
 
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/model/diff"
 )
 
 // fieldVLANMode is the Field of the driver's own change that switches the switch to 802.1Q mode.
@@ -25,6 +27,8 @@ type key struct {
 
 var modeKey = key{kind: modelv1.ChangeKind_CHANGE_KIND_SYSTEM_OTHER}
 
+func lagKey(g model.LAGID) key { return key{modelv1.ChangeKind_CHANGE_KIND_LAG, int32(g)} }
+
 func keyOf(c *modelv1.Change) (key, bool) {
 	switch c.GetKind() {
 	case modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE:
@@ -33,8 +37,10 @@ func keyOf(c *modelv1.Change) (key, bool) {
 		return key{c.GetKind(), c.GetPort()}, true
 	case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE, modelv1.ChangeKind_CHANGE_KIND_PORT_SPEED:
 		return key{modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE, c.GetPort()}, true
-	case modelv1.ChangeKind_CHANGE_KIND_MIRROR, modelv1.ChangeKind_CHANGE_KIND_LAG:
+	case modelv1.ChangeKind_CHANGE_KIND_MIRROR:
 		return key{kind: c.GetKind()}, true
+	case modelv1.ChangeKind_CHANGE_KIND_LAG:
+		return lagKey(model.LAGID(diff.LAGID(c))), true
 	case modelv1.ChangeKind_CHANGE_KIND_SYSTEM_OTHER:
 		if c.GetField() == fieldVLANMode {
 			return modeKey, true
@@ -70,15 +76,17 @@ func (sc scope) ids(kind modelv1.ChangeKind) []int32 {
 type step struct {
 	key     key
 	desc    string
-	enables model.PortID // the port that this step enables, or 0
+	enables model.PortID  // the port that this step enables, or 0
+	lag     model.PortSet // the ports of the LAG that this step makes, or empty
 	run     func(ctx context.Context, c *escp.Client) error
 }
 
 type built struct {
-	vlans   *vlanGoal      // the 802.1Q table; written first, see vlans.go
-	steps   []step         // the other writes, in order: port settings, mirror, LAG
+	lags    []step         // the writes that make a LAG; before all other ones, see lags.go
+	vlans   *vlanGoal      // the 802.1Q table, see vlans.go
+	steps   []step         // the writes after the table, in order: port settings, mirror, LAGs that are removed
 	refused map[key]string // keys the driver refuses
-	keeps   map[key]bool   // refused to keep a port in a VLAN; the other ones touch a protected port
+	keeps   map[key]bool   // refused to keep a port as it is; the other ones touch a protected port
 }
 
 type vlanRow struct {
@@ -105,8 +113,14 @@ func portSetOf(ports []int32, all model.PortSet, what string) (model.PortSet, er
 // keys in sc only. It does not write. Protected ports are never part of a step: their keys go to
 // refused. The same function runs in Plan (to find errors early), in Apply (to write) and after
 // Apply (to find what is still pending). The VLAN writes are not steps: each one depends on the table at
-// that moment, so writeVLANs finds them.
-func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortSet) (*built, error) {
+// that moment, so writeVLANs finds them. failed has the LAGs that could not be made, with the reason: their ports stay as
+// they are.
+func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortSet, failed map[model.LAGID]string) (*built, error) {
+	return buildStepsHolding(st, des, sc, prot, failed, nil)
+}
+
+// buildStepsHolding is buildSteps with ports that stay as they are, with the reason.
+func buildStepsHolding(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortSet, failed map[model.LAGID]string, hold map[model.PortID]string) (*built, error) {
 	out := &built{refused: map[key]string{}, keeps: map[key]bool{}}
 	all := st.allPorts()
 	refuse := func(k key, why string) { out.refused[k] = why }
@@ -123,6 +137,31 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 	desNames := map[int32]string{}
 	for _, v := range des.GetVlans() {
 		desNames[v.GetId()] = v.GetName()
+	}
+
+	lags, err := planLAGs(st, desPorts, des.GetLags(), sc, prot, failed)
+	if err != nil {
+		return nil, err
+	}
+	for g, why := range lags.refused {
+		refuse(lagKey(g), why.reason)
+		out.keeps[lagKey(g)] = !why.protected
+	}
+	noLAG := "" // why a port of a LAG keeps its VLANs
+	for _, p := range st.allPorts().Ports() {
+		if why, ok := lags.keep[p]; ok && noLAG == "" {
+			noLAG = fmt.Sprintf("port %d keeps its VLANs: %s", p, why)
+		}
+	}
+	maps.Copy(lags.keep, hold)
+	// keep refuses a change that a port must not get before its LAG is in effect.
+	keep := func(k key, p model.PortID) bool {
+		why, ok := lags.keep[p]
+		if ok {
+			refuse(k, fmt.Sprintf("port %d stays as it is: %s", p, why))
+			out.keeps[k] = true
+		}
+		return ok
 	}
 
 	cur := map[model.VLANID]*vlanRow{}
@@ -162,6 +201,9 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 		pc := desPorts[p]
 		if !all.Has(p) || pc == nil {
 			return nil, fmt.Errorf("membership of port %d: the port is not in the desired state or not on the switch", pn)
+		}
+		if keep(k, p) {
+			continue
 		}
 		if pc.GetNoVlan() {
 			refuseNoVLAN(k, p.AsSet())
@@ -222,9 +264,11 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 	// The same for the PVID of a member that the config does not manage: it would point to a VLAN that does not exist.
 	for _, v := range st.dot1q.PVIDs {
 		pc := desPorts[v.Port]
-		if deletes[v.PVID] && next[v.PVID].members().Has(v.Port) && pc.GetPvid() == 0 && len(pc.GetUntagged())+len(pc.GetTagged()) == 0 {
+		_, stays := lags.keep[v.Port]
+		unmanaged := stays || pc.GetPvid() == 0 && len(pc.GetUntagged())+len(pc.GetTagged()) == 0
+		if deletes[v.PVID] && next[v.PVID].members().Has(v.Port) && unmanaged {
 			k := key{modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE, int32(v.PVID)}
-			refuse(k, fmt.Sprintf("port %d has PVID %d, and the config does not manage the VLANs of this port", v.Port, v.PVID))
+			refuse(k, fmt.Sprintf("port %d has PVID %d, and this plan does not change the VLANs of this port", v.Port, v.PVID))
 			out.keeps[k] = true
 			delete(deletes, v.PVID)
 		}
@@ -232,6 +276,21 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 	for vid, r := range next {
 		if r.members().IsEmpty() {
 			if vid == defaultVLAN {
+				if leaving := cur[vid]; hold == nil && noLAG != "" && leaving != nil && !leaving.members().IsEmpty() {
+					// The refused LAG would be in VLAN 1. One port stays there, so that the other changes are possible.
+					// It is not a port of a LAG, if possible: the ports of a LAG need the same VLANs.
+					free := leaving.members()
+					for _, l := range des.GetLags() {
+						for _, n := range l.GetPorts() {
+							free = free.Minus(model.PortID(n).AsSet())
+						}
+					}
+					if free.IsEmpty() {
+						free = leaving.members()
+					}
+					p := free.Ports()[0]
+					return buildStepsHolding(st, des, sc, prot, failed, map[model.PortID]string{p: "VLAN 1 must have a member port, and " + noLAG})
+				}
 				return nil, fmt.Errorf("VLAN 1 would have no member ports; it cannot be deleted, so at least one port must stay in it")
 			}
 			if cur[vid] != nil {
@@ -259,7 +318,11 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 			}
 		}
 		if total > maxV {
-			return nil, fmt.Errorf("the 802.1Q table holds at most %d VLANs and the plan needs %d", maxV, total)
+			err := fmt.Errorf("the 802.1Q table holds at most %d VLANs and the plan needs %d", maxV, total)
+			if noLAG != "" {
+				err = fmt.Errorf("%w (%s)", err, noLAG)
+			}
+			return nil, err
 		}
 	}
 	finalExists := func(vid model.VLANID) bool {
@@ -283,6 +346,9 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 		if err := want.Validate(); err != nil {
 			return nil, fmt.Errorf("PVID of port %d: %w", pn, err)
 		}
+		if keep(k, p) {
+			continue
+		}
 		if !finalExists(want) {
 			return nil, fmt.Errorf("PVID of port %d is VLAN %d, which would have no member ports and cannot exist on this switch", pn, want)
 		}
@@ -297,37 +363,22 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 			refuse(k, protMsg(p))
 			continue
 		}
-		cp, ok := st.port(p)
-		pc := desPorts[p]
-		if !ok || pc == nil {
-			return nil, fmt.Errorf("settings of port %d: the port is not in the desired state or not on the switch", pn)
+		cp, want, err := portSetting(st, desPorts, p)
+		if err != nil {
+			return nil, err
 		}
-		want := model.PortConfig{ID: p, Enabled: cp.Enabled, Speed: cp.ConfiguredSpeed}
-		if pc.Enabled != nil {
-			want.Enabled = pc.GetEnabled()
-		}
-		if pc.SpeedMbps != nil {
-			sp, err := speedFor(pc.GetSpeedMbps(), pc.FullDuplex == nil || pc.GetFullDuplex())
-			if err != nil {
-				return nil, fmt.Errorf("port %d: %w", pn, err)
-			}
-			want.Speed = sp
-		}
-		want.FlowControl = cp.ConfiguredFlowControl && want.Speed.AllowsFlowControl()
-		if want.Enabled == cp.Enabled && want.Speed == cp.ConfiguredSpeed {
+		if want.Enabled == cp.Enabled && want.Speed == cp.ConfiguredSpeed || want.Enabled && !cp.Enabled && keep(k, p) {
 			continue
 		}
-		s := step{
-			key: k, desc: fmt.Sprintf("configure port %d", pn),
-			run: func(ctx context.Context, cl *escp.Client) error { return cl.SetPort(ctx, want) },
-		}
+		s := configurePort(want)
 		if want.Enabled && !cp.Enabled {
 			s.enables = p
 		}
 		out.steps = append(out.steps, s)
 	}
 
-	// Mirror.
+	// Mirror. The switch refuses a LAG with a port that is mirrored or is the mirror port, so the mirror is first.
+	mirrorFirst := false
 	if mk := (key{kind: modelv1.ChangeKind_CHANGE_KIND_MIRROR}); sc[mk] {
 		want := model.Mirror{}
 		if m := des.GetMirror(); m != nil && m.GetDestination() != 0 {
@@ -361,46 +412,42 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot model.PortS
 					key: mk, desc: "set port mirror",
 					run: func(ctx context.Context, cl *escp.Client) error { return cl.SetPortMirror(ctx, want) },
 				})
+				mirrorFirst = !touched.Intersect(lags.members).IsEmpty()
 			}
 		}
 	}
 
-	// LAG.
-	if lk := (key{kind: modelv1.ChangeKind_CHANGE_KIND_LAG}); sc[lk] {
-		want := map[model.LAGID]model.PortSet{}
-		for _, l := range des.GetLags() {
-			if l.GetId() < 1 || l.GetId() > model.LAGGroupCount {
-				return nil, fmt.Errorf("LAG %d does not exist (valid: 1-%d)", l.GetId(), model.LAGGroupCount)
-			}
-			ps, err := portSetOf(l.GetPorts(), all, fmt.Sprintf("LAG %d", l.GetId()))
-			if err != nil {
-				return nil, err
-			}
-			want[model.LAGID(l.GetId())] = ps
-		}
-		have := map[model.LAGID]model.PortSet{}
-		for _, l := range st.lags {
-			have[l.ID] = l.Ports
-		}
-		for g := model.LAGID(1); g <= model.LAGGroupCount; g++ {
-			w, h := want[g], have[g]
-			if w == h {
-				continue
-			}
-			lag := model.LAG{ID: g, Ports: w}
-			if err := lag.Validate(); err != nil {
-				return nil, fmt.Errorf("LAG %d: %w", g, err)
-			}
-			if hit := w.Union(h).Intersect(prot); !hit.IsEmpty() {
-				refuse(lk, fmt.Sprintf("LAG %d involves protected ports %s", g, hit))
-				continue
-			}
-			out.steps = append(out.steps, step{
-				key: lk, desc: fmt.Sprintf("set LAG %d", g),
-				run: func(ctx context.Context, cl *escp.Client) error { return cl.SetLAG(ctx, lag) },
-			})
-		}
+	if mirrorFirst {
+		out.lags = append(out.lags, out.steps[len(out.steps)-1])
 	}
-
+	out.lags = append(lags.settings, append(out.lags, lags.set...)...)
+	out.steps = append(out.steps, lags.remove...)
 	return out, nil
+}
+
+// portSetting returns port p now, and the settings that the config asks for.
+func portSetting(st *state, desPorts map[model.PortID]*modelv1.PortConfig, p model.PortID) (cp model.Port, want model.PortConfig, err error) {
+	cp, ok := st.port(p)
+	pc := desPorts[p]
+	if !ok || pc == nil {
+		return cp, want, fmt.Errorf("settings of port %d: the port is not in the desired state or not on the switch", p)
+	}
+	want = model.PortConfig{ID: p, Enabled: cp.Enabled, Speed: cp.ConfiguredSpeed}
+	if pc.Enabled != nil {
+		want.Enabled = pc.GetEnabled()
+	}
+	if pc.SpeedMbps != nil {
+		if want.Speed, err = speedFor(pc.GetSpeedMbps(), pc.FullDuplex == nil || pc.GetFullDuplex()); err != nil {
+			return cp, want, fmt.Errorf("port %d: %w", p, err)
+		}
+	}
+	want.FlowControl = cp.ConfiguredFlowControl && want.Speed.AllowsFlowControl()
+	return cp, want, nil
+}
+
+func configurePort(want model.PortConfig) step {
+	return step{
+		key: key{modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE, int32(want.ID)}, desc: fmt.Sprintf("configure port %d", want.ID),
+		run: func(ctx context.Context, cl *escp.Client) error { return cl.SetPort(ctx, want) },
+	}
 }
