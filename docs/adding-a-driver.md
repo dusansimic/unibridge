@@ -9,7 +9,8 @@ unibridge core knows the UniFi side only. The driver knows the device side only.
 
 Existing examples: `internal/driver/sim` (simulated switch), `internal/driver/tplinkess` (real switch, see
 [drivers/tplink-ess.md](drivers/tplink-ess.md)), `internal/driver/linuxbridge` (kernel bridge, see
-[drivers/linux-bridge.md](drivers/linux-bridge.md)), `internal/driver/remote` and `internal/driver/serve`.
+[drivers/linux-bridge.md](drivers/linux-bridge.md)), `internal/driver/mikrotik` (REST API, with a fake device and VM
+tests, see [drivers/mikrotik.md](drivers/mikrotik.md)), `internal/driver/remote` and `internal/driver/serve`.
 
 ## 1. In-process driver
 

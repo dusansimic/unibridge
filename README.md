@@ -4,12 +4,14 @@ unibridge is a Go daemon that shows non-Ubiquiti devices to a UniFi Network cont
 For each configured unit it runs a UniFi inform session, reports the state of the real device,
 and applies the configuration pushed by UniFi to the real device through a driver.
 
-The first driver is `tplink-ess` for the TP-Link TL-SG108E (V6) switch. A `sim` driver is available for development.
+The first driver is `tplink-ess` for the TP-Link TL-SG108E (V6) switch. The driver `mikrotik` is for MikroTik switches
+with RouterOS 7; nobody has tested it on real hardware yet. A `sim` driver is available for development.
 An admin API (ConnectRPC) and a web UI show units, held plans, events and users.
 
 **Status: early development.** Do not use it on a network you cannot reach without it.
-unibridge is not affiliated with, endorsed by or sponsored by Ubiquiti Inc. or TP-Link.
+unibridge is not affiliated with, endorsed by or sponsored by Ubiquiti Inc., TP-Link or MikroTik.
 "UniFi" and "Ubiquiti" are trademarks of Ubiquiti Inc. "TP-Link" is a trademark of TP-Link Corporation Limited.
+"MikroTik" and "RouterOS" are trademarks of SIA Mikrotikls.
 
 ## Quick start (demo with simulated switches)
 
@@ -53,6 +55,7 @@ simulated switches. CI runs both.
 | `sim` driver | works |
 | `tplink-ess` driver (TL-SG108E V6): VLAN, PVID, port enable, speed, mirror, static LAG | works in unit tests and on the author's switch; read `docs/drivers/tplink-ess.md` first |
 | `linux-bridge` driver (Linux bridge or DSA switch): VLAN, PVID, port enable | works with a kernel bridge in tests; **not tested on real switch hardware**, read `docs/drivers/linux-bridge.md` first |
+| `mikrotik` driver (RouterOS 7): VLAN, PVID, port enable, management VLAN read | **not tested on real hardware**; works with a fake device and RouterOS CHR in a VM; read `docs/drivers/mikrotik.md` first |
 | Safety gate: plans are held for approval (first push, wide change, management VLAN path, VLAN removal, VLAN mode change) | works |
 | Protected ports (the uplink is always protected) | works |
 | Admin API, sessions, users, event stream | works |
@@ -87,8 +90,9 @@ simulated switches. CI runs both.
 - Deploy with a container or a Debian package: [`docs/deploy.md`](docs/deploy.md)
 - Make a release: [`docs/releasing.md`](docs/releasing.md)
 - Dev controller and e2e test: [`docs/dev-controller.md`](docs/dev-controller.md)
-- Hardware notes: [`docs/hardware.md`](docs/hardware.md), drivers: [`docs/drivers/tplink-ess.md`](docs/drivers/tplink-ess.md),
-  [`docs/drivers/linux-bridge.md`](docs/drivers/linux-bridge.md)
+- Hardware notes: [`docs/hardware.md`](docs/hardware.md)
+- Drivers: [`docs/drivers/tplink-ess.md`](docs/drivers/tplink-ess.md), [`docs/drivers/linux-bridge.md`](docs/drivers/linux-bridge.md),
+  [`docs/drivers/mikrotik.md`](docs/drivers/mikrotik.md)
 - Write a driver: [`docs/adding-a-driver.md`](docs/adding-a-driver.md)
 - Upgrade the controller: [`docs/upgrade-unifi.md`](docs/upgrade-unifi.md)
 
