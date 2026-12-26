@@ -227,7 +227,7 @@ func TestMatrixAllExcludeAndInvalidMode(t *testing.T) {
 	if pc := portOf(t, p.Switch, 4); pc.GetNoVlan() || !membershipUnset(pc) {
 		t.Fatalf("a port with only a refused VLAN line must keep its VLANs: %+v", pc)
 	}
-	want := []string{"switch.vlan.1.port.3.mode", "switch.vlan.9.port.4.mode"}
+	want := []string{"switch.port.3.pvid", "switch.vlan.1.port.3.mode", "switch.vlan.9.port.4.mode"} // port 3 has no native VLAN now
 	if !slices.Equal(rejectedKeys(p), want) {
 		t.Fatalf("rejected = %v, want %v", rejectedKeys(p), want)
 	}
@@ -273,6 +273,67 @@ func TestAllVLANsBlocked(t *testing.T) {
 	p = parse(t, uc, lines...)
 	if !slices.Equal(rejectedKeys(p), []string{"switch.port.3"}) {
 		t.Fatalf("a protected port that blocks all VLANs must be reported: %v", p.Rejected)
+	}
+}
+
+// Native network "none" with tagged VLANs. The port gets them on each device. When the device cannot drop untagged frames,
+// the push needs a commit error.
+func TestPortWithOnlyTaggedVLANs(t *testing.T) {
+	vlans := []string{"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.vlan.2.id=20", "switch.vlan.2.mode=tagged"}
+	lines := append(slices.Clone(vlans), "switch.vlan.1.port.3.mode=exclude", "switch.vlan.2.port.3.mode=tagged")
+	noNative := []string{"switch.vlan.2.id=20", "switch.vlan.2.mode=tagged"} // "Allow All" without a native VLAN
+	aggregate := append(slices.Clone(lines), "switch.port.3.opmode=aggregate", "switch.port.3.lag=1", "switch.port.4.opmode=aggregate", "switch.port.4.lag=1")
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  bool // an error for port 3
+	}{
+		{"tagged", lines, true},
+		{"tagged in an aggregate", aggregate, true},
+		{"native VLAN is refused", append(slices.Clone(lines), "switch.vlan.9.port.3.mode=untagged"), true},
+		{"Allow All without a native VLAN", noNative, true},
+		{"disabled", append(slices.Clone(lines), "switch.port.3.status=disabled"), false},
+		{"native VLAN", append(slices.Clone(vlans), "switch.vlan.1.port.3.mode=untagged", "switch.vlan.2.port.3.mode=tagged"), false},
+		{"Allow All", vlans, false},
+		{"refused aggregate", append(slices.Clone(lines), "switch.port.3.opmode=aggregate"), false}, // it has its own error
+	} {
+		for _, can := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/port_tagged_only=%v", tc.name, can), func(t *testing.T) {
+				uc := ctx8()
+				uc.Caps.PortTaggedOnly = can
+				p := parse(t, uc, tc.lines...)
+				if got := slices.Contains(rejectedKeys(p), "switch.port.3.pvid"); got != (tc.want && !can) {
+					t.Errorf("rejected = %v", p.Rejected)
+				}
+				if pc := portOf(t, p.Switch, 3); tc.want && (pc.Pvid != nil || len(pc.GetUntagged()) != 0 || !pc.GetTagAll() && !slices.Equal(pc.GetTagged(), []int32{20}) || !pc.GetEnabled()) {
+					t.Errorf("the port must get its tagged VLANs only: %+v", pc)
+				}
+			})
+		}
+	}
+	// Without 802.1Q, the port is always untagged in VLAN 1.
+	for lines, want := range map[string]bool{
+		"switch.vlan.1.port.3.mode=tagged":                                   true,
+		"switch.vlan.1.port.3.mode=tagged\nswitch.port.3.status=disabled":    false,
+		"switch.vlan.1.port.3.mode=untagged":                                 false,
+		"switch.vlan.1.port.3.mode=tagged\nswitch.vlan.2.port.3.mode=tagged": true,
+		"switch.port.3.status=enabled":                                       false,
+	} {
+		uc := ctx8()
+		uc.Caps.Vlan_8021Q = false
+		p := parse(t, uc, append(slices.Clone(vlans), lines)...)
+		if got := slices.Contains(rejectedKeys(p), "switch.port.3.pvid"); got != want || slices.Contains(rejectedKeys(p), "switch.port.3.vlan") {
+			t.Errorf("no 802.1Q, %q: rejected = %v", lines, p.Rejected)
+		}
+		if pc := portOf(t, p.Switch, 3); !membershipUnset(pc) || pc.Enabled == nil {
+			t.Errorf("no 802.1Q, %q: %+v", lines, pc)
+		}
+	}
+	// A device that cannot disable the port leaves it open.
+	uc := ctx8()
+	uc.Caps.PortEnable = false
+	if p := parse(t, uc, append(slices.Clone(lines), "switch.port.3.status=disabled")...); !slices.Equal(rejectedKeys(p), []string{"switch.port.3.pvid", "switch.port.3.status"}) {
+		t.Errorf("rejected = %v", p.Rejected)
 	}
 }
 
@@ -567,6 +628,7 @@ func TestPortKeysGatedByCaps(t *testing.T) {
 
 func TestSpeedParsing(t *testing.T) {
 	uc := ctx8()
+	uc.Caps.PortTaggedOnly = true // these pushes have no VLANs
 	p := parse(t, uc,
 		"switch.port.1.autoneg=disabled", "switch.port.1.speed=100", "switch.port.1.duplex=disabled",
 		"switch.port.2.autoneg=disabled", "switch.port.2.speed=1000",
@@ -597,6 +659,7 @@ func TestSpeedParsing(t *testing.T) {
 
 func TestMirrorAndLAGEdgeCases(t *testing.T) {
 	uc := ctx8()
+	uc.Caps.PortTaggedOnly = true // these pushes have no VLANs
 	p := parse(t, uc,
 		"switch.port.1.opmode=mirror", "switch.port.1.mirror_port=1",
 		"switch.port.2.opmode=mirror", "switch.port.2.mirror_port=99",
@@ -823,7 +886,7 @@ func TestPortNamesUseCaps(t *testing.T) {
 	}
 	uc := ctx8()
 	uc.Caps.PortNames = false
-	p = parse(t, uc, "switch.port.2.name=Server Rack")
+	p = parse(t, uc, "switch.vlan.1.id=1", "switch.port.2.name=Server Rack")
 	if portOf(t, p.Switch, 2).GetName() != "" || len(p.Rejected) != 0 {
 		t.Fatalf("name must be ignored silently: %+v", p.Rejected)
 	}

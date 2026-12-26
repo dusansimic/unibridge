@@ -315,7 +315,7 @@ func (s *Sim) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, er
 		Caps: &modelv1.Capabilities{
 			Vlan_8021Q: true, VlanMax: int32(s.vlanMax), VlanIdMax: vlanIDMax,
 			Pvid: true, PortEnable: true, PortSpeed: true, Mirror: true, LagStatic: true,
-			ByteCounters: true, MgmtVlan: true, PortNames: true, PortNoVlan: true,
+			ByteCounters: true, MgmtVlan: true, PortNames: true, PortNoVlan: true, PortTaggedOnly: true,
 		},
 	}
 	for i := 1; i <= s.ports; i++ {
@@ -524,8 +524,9 @@ func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) erro
 		have.Untagged = slices.Clone(want.Untagged)
 		have.Tagged = slices.Clone(want.Tagged)
 		have.TagAll = want.TagAll
-		if have.NoVlan = want.NoVlan; have.NoVlan {
-			have.Pvid = nil
+		have.NoVlan = want.NoVlan
+		if want.Pvid == nil && len(want.Untagged) == 0 {
+			have.Pvid = nil // no VLAN or only tagged ones: untagged frames must not get into the old VLAN
 		}
 	case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE:
 		have, want, err := port()

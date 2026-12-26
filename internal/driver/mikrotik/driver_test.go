@@ -165,7 +165,7 @@ func TestDescribeAndCollect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sw.GetPortCount() != 11 || sw.GetCaps().GetMgmtVlan() || !sw.GetCaps().GetByteCounters() || !sw.GetCaps().GetPortNoVlan() || sw.GetCaps().GetVlanMax() != 4094 {
+	if sw.GetPortCount() != 11 || sw.GetCaps().GetMgmtVlan() || !sw.GetCaps().GetByteCounters() || !sw.GetCaps().GetPortNoVlan() || !sw.GetCaps().GetPortTaggedOnly() || sw.GetCaps().GetVlanMax() != 4094 {
 		t.Fatalf("switch info %v", sw)
 	}
 	p2, p11 := sw.GetPorts()[1], sw.GetPorts()[10]

@@ -154,7 +154,7 @@ func TestDescribeAndInfo(t *testing.T) {
 	}
 	caps := si.GetCaps()
 	if si.GetPortCount() != 8 || len(si.GetPorts()) != 8 || caps.GetVlanMax() != 32 || caps.GetVlanIdMax() != 4094 ||
-		!caps.GetVlan_8021Q() || !caps.GetPvid() || !caps.GetMirror() || !caps.GetLagStatic() || caps.GetLacp() || caps.GetByteCounters() || caps.GetMgmtVlan() || caps.GetPortNoVlan() {
+		!caps.GetVlan_8021Q() || !caps.GetPvid() || !caps.GetMirror() || !caps.GetLagStatic() || caps.GetLacp() || caps.GetByteCounters() || caps.GetMgmtVlan() || caps.GetPortNoVlan() || caps.GetPortTaggedOnly() {
 		t.Fatalf("switch info: %v", si)
 	}
 	if _, err := tg.SwitchInfo(ctx(t), 2); err == nil {

@@ -160,6 +160,8 @@ var (
 			`the port is disabled and stays disabled, because it can have a VLAN that UniFi does not have; enable it as a normal port first, then add it to the aggregate`,
 			`the port is disabled and stays disabled, because this device cannot remove the VLANs of a mirror port; enable it as a normal port first, then make it a mirror port`,
 			`the port is disabled and stays disabled, because this push cannot set its VLANs; see the other errors of this port`,
+			`tagging VLAN 1 on a port is not supported by this device; the port keeps it untagged`,
+			`a port without a native network is not supported by this device; untagged frames can still get into the last native network of the port, set an unused network as the native one instead`,
 			`only one mirror session is supported`,
 			`mirror destination without a source port`,
 			`a port cannot mirror itself`,

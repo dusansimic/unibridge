@@ -72,6 +72,7 @@ const CAPS_FULL = {
   mgmtVlan: true,
   portNames: false,
   portNoVlan: false,
+  portTaggedOnly: false,
 };
 
 function switchInfo(count: number, caps: Json): Json {

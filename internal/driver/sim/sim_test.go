@@ -285,6 +285,29 @@ func TestNoVLAN(t *testing.T) {
 	}
 }
 
+// Native network "none" with tagged VLANs: untagged frames must not get into the old VLAN.
+func TestTaggedOnlyPortHasNoPVID(t *testing.T) {
+	s := newSim(t, nil)
+	if info, err := s.SwitchInfo(t.Context(), 1); err != nil || !info.Caps.PortTaggedOnly {
+		t.Fatalf("capabilities: %v %v", info, err)
+	}
+	vlans := []*modelv1.Vlan{{Id: 1}, {Id: 10}}
+	for _, only := range []*modelv1.PortConfig{{Index: 3, Tagged: []int32{10}}, {Index: 3, Tagged: []int32{1, 10}}, {Index: 3, TagAll: true}} {
+		desired := &modelv1.SwitchConfig{Vlans: vlans, Ports: []*modelv1.PortConfig{only}}
+		applyPorts(t, s, desired)
+		if pc := s.Config().Ports[2]; pc.Pvid != nil || pc.NoVlan || len(pc.Untagged) != 0 {
+			t.Fatalf("the port must have no PVID: %v", pc)
+		}
+		if p := applyPorts(t, s, desired); len(p.Changes) != 0 {
+			t.Fatalf("changes after apply: %v", p.Changes)
+		}
+		applyPorts(t, s, &modelv1.SwitchConfig{Vlans: vlans, Ports: []*modelv1.PortConfig{{Index: 3, Untagged: []int32{1}, Pvid: proto.Int32(1)}}})
+		if pc := s.Config().Ports[2]; pc.GetPvid() != 1 {
+			t.Fatalf("the port must have PVID 1 again: %v", pc)
+		}
+	}
+}
+
 // A port that the config does not manage, for example of a refused LAG, must not get a new VLAN.
 func TestUnmanagedPortGetsNoNewVLAN(t *testing.T) {
 	s := newSim(t, nil)
@@ -327,9 +350,7 @@ func TestDeletedVLANLeavesUnmanagedPort(t *testing.T) {
 func TestDeletedVLANLeavesNoPVID(t *testing.T) {
 	s := newSim(t, nil)
 	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}, {Id: 20}}, Ports: []*modelv1.PortConfig{{Index: 3, Tagged: []int32{20}}}})
-	if pc := s.Config().Ports[2]; pc.GetPvid() != 1 {
-		t.Fatalf("the test needs the old PVID 1: %v", pc)
-	}
+	s.current.Ports[2].Pvid = proto.Int32(1) // a port with only tagged VLANs has no PVID any more, so the test sets one
 	applyPorts(t, s, &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 1}}, Ports: []*modelv1.PortConfig{{Index: 3}}})
 	if pc := s.Config().Ports[2]; !pc.NoVlan || pc.Pvid != nil {
 		t.Fatalf("port 3 must be in no VLAN and have no PVID: %v", pc)

@@ -35,6 +35,7 @@ RouterOS. RouterOS 6 is refused.
 | `vlan_max`, `vlan_id_max` | 4094 | |
 | `pvid`, `port_enable` | true | |
 | `port_no_vlan` | true | See [Port in no VLAN](#port-in-no-vlan) |
+| `port_tagged_only` | true | A port with only tagged VLANs gets `frame-types=admit-only-vlan-tagged`. RouterOS keeps the PVID, but no frame gets it. |
 | `byte_counters` | true | Bytes, packets and errors of each interface |
 | `port_speed` | false | The driver reads the speed, but does not write it |
 | `mirror`, `lag_static`, `lacp` | false | |

@@ -168,7 +168,7 @@ The desired config of a port has one of these forms. A port must never carry a V
 
 | `PortConfig` | Meaning |
 | --- | --- |
-| `untagged`, `tagged` | The port carries exactly these VLANs. |
+| `untagged`, `tagged` | The port carries exactly these VLANs. With `tagged` only (UniFi: native network "none"), the port must drop untagged frames. |
 | `tag_all` | "Allow All": the port also carries each other VLAN of `vlans`, tagged. |
 | `no_vlan` | The port carries no VLAN and drops all frames. It has no PVID, and the other VLAN fields are empty. |
 | None of them | Not managed: the port keeps the VLANs that it has. For example, UniFi asked for a LAG or a mirror session that core refused. A new VLAN must not get to this port. |
@@ -178,6 +178,12 @@ The desired config of a port has one of these forms. A port must never carry a V
   only disables the port or makes it a mirror port). A driver that was made before `no_vlan` works in this way without a change.
   Update a driver server together with unibridge all the same: an older `tplink-ess` driver can delete the last VLAN of a
   port that is not managed.
+- Set the capability `port_tagged_only` only if the device drops the untagged frames that come in on a port with only tagged
+  VLANs. Core sends no `pvid` for such a port, and `diff.Switch` makes no change for that. So the driver must take the old
+  PVID away, or block untagged frames, when it writes the membership. If the VLANs of the port can be correct while the PVID
+  is not, add a change of kind `CHANGE_KIND_PORT_PVID` with the new value `none` (see `linuxbridge`): the safety gate reads
+  it. Without the capability, core sends the port in the same way and reports a commit error for it. A driver that was made
+  before `port_tagged_only` gets this error too.
 - UniFi sends the same push for a disabled port and for a port that blocks all VLANs. Such a port has `enabled: false`, and
   also `no_vlan` with the capability.
 - `enabled` that is not set means that the port stays as it is: never enable it. Core sends this for a port that keeps VLANs

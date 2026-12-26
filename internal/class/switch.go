@@ -333,11 +333,14 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 		}
 		// The port is always in VLAN 1. That is an error when the port has VLAN lines and none of them allows VLAN 1.
 		lines := s.members[n]
-		allowed := len(lines) == 0
+		allowed, untagged := len(lines) == 0, len(lines) == 0
 		for slot, m := range lines {
 			if _, ok := table.bySlot[slot]; ok && (m == "untagged" || m == "tagged") {
-				allowed = true
+				allowed, untagged = true, untagged || m == "untagged"
 			}
+		}
+		if allowed && !untagged && (pc.Enabled == nil || pc.GetEnabled()) {
+			s.col.reject(key("pvid"), "tagging VLAN 1 on a port is not supported by this device; the port keeps it untagged")
 		}
 		switch {
 		case !allowed && pc.GetEnabled():
@@ -435,6 +438,14 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 			pc.Untagged = []int32{native}
 			pc.Pvid = s.choosePVID(pc.Untagged, 0)
 		}
+	}
+
+	// Native network "none". The tagged VLANs are correct, so the port gets them also when this device cannot drop the
+	// untagged frames. A port that the push disables drops them.
+	taggedOnly := len(pc.GetUntagged()) == 0 && (pc.GetTagAll() || len(pc.GetTagged()) > 0)
+	disabled := pc.Enabled != nil && !pc.GetEnabled()
+	if taggedOnly && !disabled && !caps.GetPortTaggedOnly() {
+		s.col.reject(key("pvid"), "a port without a native network is not supported by this device; untagged frames can still get into the last native network of the port, set an unused network as the native one instead")
 	}
 }
 

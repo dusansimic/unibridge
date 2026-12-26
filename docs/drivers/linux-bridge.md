@@ -97,7 +97,7 @@ A container needs the host network and `--cap-add NET_ADMIN`. The user in the co
 
 | Capability | Value | Note |
 | --- | --- | --- |
-| `vlan_8021q`, `pvid`, `port_enable`, `port_no_vlan` | true | |
+| `vlan_8021q`, `pvid`, `port_enable`, `port_no_vlan`, `port_tagged_only` | true | |
 | `vlan_max`, `vlan_id_max` | 4094 | The limit of the kernel. A switch chip can have a smaller table. Then the kernel refuses the write, and the change gets that error. |
 | `byte_counters` | true, or false with DSA | See [Counters](#counters) |
 | `port_speed` | false | The driver reads the speed and does not set it |

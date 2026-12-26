@@ -478,9 +478,13 @@ type Capabilities struct {
 	// The driver knows PortConfig.no_vlan and can take a port out of every VLAN. When it is false,
 	// core never sends no_vlan and the port keeps its VLANs. Core then reports a commit error for the port,
 	// except when the push only disables the port or makes it the destination of a mirror session.
-	PortNoVlan    bool `protobuf:"varint,15,opt,name=port_no_vlan,json=portNoVlan,proto3" json:"port_no_vlan,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PortNoVlan bool `protobuf:"varint,15,opt,name=port_no_vlan,json=portNoVlan,proto3" json:"port_no_vlan,omitempty"`
+	// The device drops the untagged frames that come in on a port with only tagged VLANs (UniFi: native
+	// network "none"). When it is false, the port gets its tagged VLANs (only with vlan_8021q), and core
+	// reports a commit error for the port, except when the push disables it.
+	PortTaggedOnly bool `protobuf:"varint,16,opt,name=port_tagged_only,json=portTaggedOnly,proto3" json:"port_tagged_only,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -614,6 +618,13 @@ func (x *Capabilities) GetPortNames() bool {
 func (x *Capabilities) GetPortNoVlan() bool {
 	if x != nil {
 		return x.PortNoVlan
+	}
+	return false
+}
+
+func (x *Capabilities) GetPortTaggedOnly() bool {
+	if x != nil {
+		return x.PortTaggedOnly
 	}
 	return false
 }
@@ -1065,7 +1076,9 @@ type PortConfig struct {
 	Enabled  *bool                  `protobuf:"varint,2,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	Pvid     *int32                 `protobuf:"varint,3,opt,name=pvid,proto3,oneof" json:"pvid,omitempty"`
 	Untagged []int32                `protobuf:"varint,4,rep,packed,name=untagged,proto3" json:"untagged,omitempty"`
-	Tagged   []int32                `protobuf:"varint,5,rep,packed,name=tagged,proto3" json:"tagged,omitempty"`
+	// A port with tagged VLANs and without an untagged one must drop untagged frames. It has no pvid then,
+	// unless the device always has one. See Capabilities.port_tagged_only.
+	Tagged []int32 `protobuf:"varint,5,rep,packed,name=tagged,proto3" json:"tagged,omitempty"`
 	// UniFi "Allow All": the port carries every VLAN tagged.
 	TagAll bool `protobuf:"varint,6,opt,name=tag_all,json=tagAll,proto3" json:"tag_all,omitempty"`
 	// 0 means auto-negotiation.
@@ -2766,7 +2779,7 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\bUnitInfo\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x10\n" +
 	"\x03mac\x18\x02 \x01(\tR\x03mac\x121\n" +
-	"\x06facets\x18\x03 \x03(\x0e2\x19.unibridge.model.v1.FacetR\x06facets\"\xbd\x03\n" +
+	"\x06facets\x18\x03 \x03(\x0e2\x19.unibridge.model.v1.FacetR\x06facets\"\xe7\x03\n" +
 	"\fCapabilities\x12\x1d\n" +
 	"\n" +
 	"vlan_8021q\x18\x01 \x01(\bR\tvlan8021q\x12\x19\n" +
@@ -2790,7 +2803,8 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\n" +
 	"port_names\x18\x0e \x01(\bR\tportNames\x12 \n" +
 	"\fport_no_vlan\x18\x0f \x01(\bR\n" +
-	"portNoVlan\"\x9e\x01\n" +
+	"portNoVlan\x12(\n" +
+	"\x10port_tagged_only\x18\x10 \x01(\bR\x0eportTaggedOnly\"\x9e\x01\n" +
 	"\bPortInfo\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
