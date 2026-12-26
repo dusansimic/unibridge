@@ -428,7 +428,7 @@ func TestAddressValidation(t *testing.T) {
 func TestCallErrorHidesTheAddress(t *testing.T) {
 	paths := make(chan string, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths <- r.URL.Path
+		paths <- r.URL.EscapedPath()
 		c, _, err := http.NewResponseController(w).Hijack()
 		if err != nil {
 			t.Error(err)
@@ -438,14 +438,14 @@ func TestCallErrorHidesTheAddress(t *testing.T) {
 		_ = c.Close()
 	}))
 	defer srv.Close()
-	tg := open(t, srv.URL+"/S3%25cret%40192.0.2.5", nil)
+	tg := open(t, srv.URL+"/S3%25cret%40192.0.2.5/a%2Fb", nil)
 	err := tg.Health(t.Context())
 	if err == nil || strings.Contains(err.Error(), "S3") || !strings.Contains(err.Error(), `"driver server"`) {
 		t.Errorf("health: %v", err)
 	}
 	select {
 	case got := <-paths:
-		if !strings.HasPrefix(got, "/S3%cret@192.0.2.5/") {
+		if !strings.HasPrefix(got, "/S3%25cret%40192.0.2.5/a%2Fb/") {
 			t.Errorf("path: %q", got)
 		}
 	default:

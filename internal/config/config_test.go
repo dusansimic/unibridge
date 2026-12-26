@@ -137,6 +137,7 @@ func TestValidation(t *testing.T) {
 		{"bad listen", "controller:", "admin: { listen: nope }\ncontroller:", "admin.listen"},
 		{"unknown field", "driver: sim", "driver: sim\n    bogus: 1", "bogus"},
 		{"cut value", "driver: sim", "driver: sim\n    options: {}\n    ? a@b\n    : 1", "line 7: field [redacted] not found in type config.Target (not shown"},
+		{"typo and a comment with an at sign", "driver: sim", "# me@example.com\n    driver: sim\n    bogus: h", "field bogus not found"},
 		{"tag", "driver: sim", "driver: sim\n    options: { token: !Summer }", "line 7: a value that starts with ! needs quotes"},
 		{"empty units", "units:\n      - model: US8", "units: []", "units must not be empty"},
 	}

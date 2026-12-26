@@ -174,7 +174,7 @@ func Read(path string) ([]byte, error) {
 func Parse(data []byte, lookup Lookup) (*Config, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("config: parse yaml: %w", hideValues(err, data, nil))
+		return nil, fmt.Errorf("config: parse yaml: %w", hideValues(err, true, nil))
 	}
 	if err := checkTags(&root); err != nil {
 		return nil, err
@@ -202,7 +202,7 @@ func Parse(data []byte, lookup Lookup) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(expanded))
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("config: decode: %w", hideValues(err, data, fromEnv))
+		return nil, fmt.Errorf("config: decode: %w", hideValues(err, hasAt(&root), fromEnv))
 	}
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
@@ -243,10 +243,16 @@ var (
 	yamlAnchor = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
 )
 
+// hasAt finds an "@" in the keys and values, and in a comment on the same line: a " #" in a password starts a comment.
+func hasAt(n *yaml.Node) bool {
+	s := n.Value + n.LineComment
+	return strings.Contains(s, "@") || strings.Contains(s, "%40") || slices.ContainsFunc(n.Content, hasAt)
+}
+
 // hideValues removes the values from a YAML error that can be a secret in the wrong place: a value from the environment,
-// a value where a list or an object must be, a field of credentials, a part of a value that
-// YAML cut at a comma, and a value that starts with "*". The value of a number or a time stays.
-func hideValues(err error, data []byte, fromEnv []string) error {
+// a value where a list or an object must be, a field of credentials, a value that starts with "*"
+// and, with hideNames, the names of unknown fields. The value of a number or a time stays.
+func hideValues(err error, hideNames bool, fromEnv []string) error {
 	s := yamlValue.ReplaceAllStringFunc(err.Error(), func(m string) string {
 		p := yamlValue.FindStringSubmatch(m)
 		start := strings.TrimSuffix(p[1], "...") // yaml cuts a long value
@@ -259,7 +265,7 @@ func hideValues(err error, data []byte, fromEnv []string) error {
 	s = yamlField.ReplaceAllLiteralString(s, "credentials can have only username_env and password_env")
 	// In { address: https://a:x,y@host }, YAML cuts the value at the comma, and "y@host" is a field. The "@" can also be in
 	// the value of that field, so no name is sure.
-	if bytes.Contains(data, []byte("@")) || bytes.Contains(data, []byte("%40")) {
+	if hideNames {
 		const why = " (not shown because the config has an @; a value with a comma needs quotes)"
 		s = yamlName.ReplaceAllString(s, "field "+redact.Mask+" not found in type $1"+why)
 		s = yamlTwice.ReplaceAllLiteralString(s, "mapping key "+redact.Mask+why+" already defined at")

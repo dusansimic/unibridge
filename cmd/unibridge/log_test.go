@@ -184,7 +184,7 @@ func TestErrorsHaveNoSecret(t *testing.T) {
 	const unit = "\n    units: [{ model: US8 }]\n"
 	head := "controller: { inform_url: http://127.0.0.1:8080/inform }\n"
 	target := head + "targets:\n  - name: lab\n    driver: sim\n"
-	env := []string{"SW_PASS=S3cretvalue", "SHORT_PASS=S3pw", "ODD=S3cretodd", "LINE=S3line\n"}
+	env := []string{"SW_PASS=S3cretvalue", "SHORT_PASS=S3pw", "ODD=S3cretodd", "LINE=S3line\n", "ADDR=admin:S3cret@192.0.2.5"}
 	db := "\ndatabase: { path: " + filepath.Join(t.TempDir(), "u.db") + " }\n"
 	for name, args := range map[string][]string{
 		"value in the name":  {"run", "--config", writeFile(t, target+"    credentials: { password_env: S3cret }"+unit+db)},
@@ -212,6 +212,9 @@ func TestErrorsHaveNoSecret(t *testing.T) {
 		"address comma key":  {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret: x@192.0.2.5, units: [{ model: US8 }] }]\n")},
 		"address comma str":  {"config", "check", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,\"S3cret\":x@192.0.2.5, units: [{ model: US8 }] }]\n")},
 		"address comma dup":  {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,x,S3cret,S3cret,y@192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address comma enc":  {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret%40192.0.2.5, units: [{ model: US8 }] }]\n")},
+		"address comma #":    {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, address: https://admin:pa,S3cret #x@192.0.2.5\n  , units: [{ model: US8 }] }]\n")},
+		"address key env":    {"run", "--config", writeFile(t, head+"targets: [{ name: lab, driver: remote, \"${ADDR}\", units: [{ model: US8 }] }]\n")},
 		"url from env":       {"run", "--config", writeFile(t, "controller: { inform_url: \"${SHORT_PASS}\" }\n")},
 		"option":             {"driver", "serve", "--driver", "sim", "--listen", "unix:///x", "--option", "S3cret"},
 		"option value":       {"driver", "serve", "--driver", "sim", "--listen", "unix:///x", "--option", "token=S3cret", "--option", "ports=S3cret"},
