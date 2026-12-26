@@ -27,6 +27,8 @@ export function UserMenu() {
   const name = user?.username ?? "guest";
   const unsaved = useUnsavedStore((s) => s.unsaved);
   const [asking, setAsking] = useState(false);
+  // The save ended while the dialog was open: there is nothing to ask any more.
+  if (asking && unsaved === null) setAsking(false);
 
   async function onLogout() {
     setAsking(false);

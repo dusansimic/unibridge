@@ -29,6 +29,7 @@ function deleteError(e: unknown): string {
     case Code.NotFound:
       return "The target does not exist any more.";
     case Code.Unavailable:
+    case Code.Unknown: // for example an error page of a proxy
       return "The server did not answer. The target can be deleted already: check the list.";
     default:
       return errorMessage(e);

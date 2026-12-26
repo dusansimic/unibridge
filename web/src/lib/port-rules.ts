@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Rules of the port editor: the uplink, the protected ports and the optional port map.
 
+/** The largest number that the API can carry (int32). */
+export const MAX_INT = 2_147_483_647;
+
 export interface PortsForm {
   /** UniFi port number of the uplink. */
   uplink: number;
@@ -72,6 +75,7 @@ export function portMapProblem(p: PortsForm): { port: number; message: string } 
     if (!Number.isInteger(dev) || dev < 1) {
       return { port, message: `Port ${k}: enter a device port number from 1` };
     }
+    if (dev > MAX_INT) return { port, message: `Port ${k}: the number is too large` };
     const other = used.get(dev);
     if (other !== undefined) {
       return { port, message: `Ports ${other} and ${k} both use device port ${dev}` };

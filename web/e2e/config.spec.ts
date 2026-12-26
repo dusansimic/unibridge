@@ -518,7 +518,45 @@ test("an expired session says that the changes were not saved", async ({ page })
   api.expireSession();
   await save(page).click();
   await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByText(/Your session expired.* (were|was) not saved/)).toBeVisible();
+  await expect(
+    page.getByText("Your session expired. Target lab-8 was not saved. Sign in again."),
+  ).toBeVisible();
+});
+
+test("an expired session after a good save does not say that it failed", async ({ page }) => {
+  const api = await open(page, "/config/lab-8");
+  await page.getByLabel("Poll interval").fill("30");
+  api.delayMethod("ListTargets", 500);
+  page.on("response", (r) => {
+    if (r.url().endsWith("/UpdateTarget")) api.expireSession();
+  });
+  await save(page).click();
+  await expect(page.getByText("Your session expired. Sign in again.")).toBeVisible();
+  await expect(page.getByText("not saved")).toHaveCount(0);
+});
+
+test("the log out question goes away when the save ends", async ({ page }) => {
+  const api = await open(page, "/config/lab-8");
+  api.delayMethod("UpdateTarget", 2_000);
+  await page.getByLabel("Poll interval").fill("30");
+  await save(page).click();
+  await page.getByRole("button", { name: /^User menu/ }).click();
+  await page.getByRole("menuitem", { name: "Log out" }).click();
+  await expect(waitDialog(page, "Log out during the save?")).toBeVisible();
+  await expect(page.getByText("Target lab-8 saved.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/config$/);
+});
+
+test("a delete without an answer says that the result is not known", async ({ page }) => {
+  await open(page, "/config");
+  await page.route("**/DeleteTarget", (route) =>
+    route.fulfill({ status: 500, contentType: "text/html", body: "<h1>error</h1>" }),
+  );
+  await page.getByRole("button", { name: "Delete lab-5" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete lab-5?" });
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("The target can be deleted already");
 });
 
 test("an empty variable name of the username is refused", async ({ page }) => {

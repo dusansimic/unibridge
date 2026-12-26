@@ -84,4 +84,22 @@ describe("validateForm", () => {
       "options.a": "The option a is there two times",
     });
   });
+
+  it("refuses numbers that the API cannot carry", () => {
+    const big = "3000000000";
+    const errors = check((f) => {
+      f.poll = big;
+      f.unhealthyAfter = big;
+      f.units[0]!.index = big;
+      f.units[0]!.gate.maxPorts = big;
+      f.units[0]!.ports = { uplink: 1, protected: [1], mapOn: true, map: { 1: big } };
+    });
+    expect(errors).toEqual({
+      poll: "The number is too large",
+      unhealthy_after: "The number is too large",
+      "units[0].index": "The number is too large",
+      "units[0].gate.max_ports": "The number is too large",
+      "units[0].ports.map": "Port 1: the number is too large",
+    });
+  });
 });

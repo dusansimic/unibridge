@@ -11,7 +11,8 @@ export function handleSessionExpired(queryClient: QueryClient) {
   const { status, setUser } = useAuthStore.getState();
   if (status !== "authenticated" || expiring) return;
   expiring = true;
-  const edits = useUnsavedStore.getState().unsaved !== null;
+  // A save that runs shows its own result.
+  const edits = useUnsavedStore.getState().unsaved === "edits";
   setUser(null);
   queryClient.clear();
   toast.error(

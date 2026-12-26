@@ -2,7 +2,7 @@
 // Field errors of the target form: the client checks, and the field of a server message. A field
 // is named as in the server messages, for example "units[0].ports.uplink" or "options.token".
 import { ENV_PATTERN, NAME_PATTERN, type SecretForm, type TargetForm } from "@/lib/config-form";
-import { portMapProblem } from "@/lib/port-rules";
+import { MAX_INT, portMapProblem } from "@/lib/port-rules";
 
 export type FieldErrors = Record<string, string>;
 
@@ -49,9 +49,11 @@ export function serverErrors(message: string): { lines: string[]; fields: FieldE
 const MAC_PATTERN =
   /^(?:[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}|[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})$/i;
 
-function positiveInt(text: string): boolean {
+/** The problem of a number field, or undefined. */
+function countError(text: string): string | undefined {
   const n = Number(text);
-  return text.trim() !== "" && Number.isInteger(n) && n >= 1;
+  if (text.trim() === "" || !Number.isInteger(n) || n < 1) return "Enter 1 or more";
+  return n > MAX_INT ? "The number is too large" : undefined;
 }
 
 export interface ValidateContext {
@@ -110,14 +112,15 @@ export function validateForm(f: TargetForm, ctx: ValidateContext): FieldErrors {
 
   const poll = Number(f.poll);
   if (f.poll.trim() === "" || !(poll >= 1)) set("poll", "Enter 1 second or more");
-  if (!positiveInt(f.unhealthyAfter)) set("unhealthy_after", "Enter 1 or more");
+  else if (poll > MAX_INT) set("poll", "The number is too large");
+  set("unhealthy_after", countError(f.unhealthyAfter));
 
   if (f.units.length === 0) set("units", "Add at least one unit");
   const indexes = new Set<string>();
   f.units.forEach((u, i) => {
     const path = `units[${i}]`;
-    if (!positiveInt(u.index)) set(`${path}.index`, "Enter 1 or more");
-    else if (indexes.has(u.index)) set(`${path}.index`, "Two units have this index");
+    set(`${path}.index`, countError(u.index));
+    if (indexes.has(u.index)) set(`${path}.index`, "Two units have this index");
     indexes.add(u.index);
     if (u.model === "") set(`${path}.model`, "Select a model");
     if (!u.macAuto && !MAC_PATTERN.test(u.mac.trim())) {
@@ -139,7 +142,7 @@ export function validateForm(f: TargetForm, ctx: ValidateContext): FieldErrors {
       }
     }
     set(`${path}.ports.map`, portMapProblem(u.ports)?.message);
-    if (!positiveInt(u.gate.maxPorts)) set(`${path}.gate.max_ports`, "Enter 1 or more");
+    set(`${path}.gate.max_ports`, countError(u.gate.maxPorts));
   });
   return out;
 }

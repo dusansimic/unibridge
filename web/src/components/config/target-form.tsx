@@ -246,14 +246,15 @@ export function TargetFormView({
       const err = ConnectError.from(e);
       const detail = err.findDetails(ConfirmationRequiredSchema)[0];
       const unknown = NO_ANSWER.has(err.code);
+      if (err.code === Code.Unauthenticated) {
+        // Takes the place of the general message.
+        toast.error(`Your session expired. Target ${spec.name} was not saved. Sign in again.`, {
+          id: "session-expired",
+          duration: 15_000,
+        });
+        return;
+      }
       if (!mounted.current) {
-        if (err.code === Code.Unauthenticated) {
-          // Takes the place of the general message.
-          toast.error(`Your session expired. Target ${spec.name} was not saved. Sign in again.`, {
-            id: "session-expired",
-          });
-          return;
-        }
         const why = detail ? "The changes need a confirmation." : errorMessage(e);
         toast.error(
           unknown
