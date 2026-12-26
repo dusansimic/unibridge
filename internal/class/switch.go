@@ -217,8 +217,9 @@ func (s *switchParse) build() *modelv1.SwitchConfig {
 		}
 	}
 
-	lagStates, lags := s.buildLAGs()
-	mirror := s.buildMirror()
+	modes := map[int32]portMode{}
+	lags := s.buildLAGs(modes)
+	mirror := s.buildMirror(modes)
 
 	// Membership lines that name a VLAN slot with no accepted VLAN.
 	for _, n := range sortedKeys(s.members) {
@@ -243,7 +244,7 @@ func (s *switchParse) build() *modelv1.SwitchConfig {
 	}
 	slices.Sort(uports)
 	for _, u := range uports {
-		pc := s.buildPort(int(u), table, lagStates[u])
+		pc := s.buildPort(int(u), table, modes[u])
 		pc.Index = pm.ToDevice[u]
 		cfg.Ports = append(cfg.Ports, pc)
 	}
@@ -255,7 +256,7 @@ func (s *switchParse) build() *modelv1.SwitchConfig {
 
 // buildPort returns the desired config of one UniFi port. Missing keys mean
 // the default: enabled, auto-negotiation and Allow All.
-func (s *switchParse) buildPort(n int, table vlanTable, lag lagState) *modelv1.PortConfig {
+func (s *switchParse) buildPort(n int, table vlanTable, mode portMode) *modelv1.PortConfig {
 	caps := s.uc.Caps
 	f := s.ports[n]
 	key := func(field string) string { return fmt.Sprintf("switch.port.%d.%s", n, field) }
@@ -281,7 +282,7 @@ func (s *switchParse) buildPort(n int, table vlanTable, lag lagState) *modelv1.P
 	}
 
 	s.buildSpeed(n, f, pc)
-	s.buildMembership(n, table, f, pc, lag)
+	s.buildMembership(n, table, f, pc, mode)
 	return pc
 }
 
@@ -321,7 +322,7 @@ func (s *switchParse) buildSpeed(n int, f map[string]string, pc *modelv1.PortCon
 	pc.FullDuplex = ptr(full)
 }
 
-func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]string, pc *modelv1.PortConfig, lag lagState) {
+func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]string, pc *modelv1.PortConfig, mode portMode) {
 	caps := s.uc.Caps
 	key := func(field string) string { return fmt.Sprintf("switch.port.%d.%s", n, field) }
 	// The port keeps VLANs that UniFi blocks, so the push must not open a port that is disabled now.
@@ -334,12 +335,12 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 		// The port is always in VLAN 1. That is an error when the port has VLAN lines and none of them allows VLAN 1.
 		lines := s.members[n]
 		allowed := len(lines) == 0
-		for slot, mode := range lines {
-			if _, ok := table.bySlot[slot]; ok && (mode == "untagged" || mode == "tagged") {
+		for slot, m := range lines {
+			if _, ok := table.bySlot[slot]; ok && (m == "untagged" || m == "tagged") {
 				allowed = true
 			}
 		}
-		if !allowed && lag != lagRefused {
+		if !allowed && mode != modeRefused {
 			s.col.reject(key("vlan"), "removing VLAN 1 from a port is not supported by this device; the port keeps it (a disabled port stays disabled), disable the port instead")
 			keepClosed()
 		}
@@ -389,9 +390,9 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 	slices.Sort(tagged)
 
 	switch {
-	case lag == lagRefused:
-		// The VLAN keys of the port, or their absence, are about the aggregate. Without
-		// it, the membership stays unset (not managed), so the port keeps its VLANs.
+	case mode == modeRefused:
+		// The VLAN keys of the port, or their absence, are about the aggregate or the mirror session.
+		keepVLANs(pc)
 	case explicit && len(untagged)+len(tagged) == 0:
 		// Every VLAN is blocked. An empty membership would mean "not managed".
 		if !caps.GetPortNoVlan() {
@@ -403,13 +404,14 @@ func (s *switchParse) buildMembership(n int, table vlanTable, f map[string]strin
 	case explicit:
 		pc.Untagged, pc.Tagged = untagged, tagged
 		pc.Pvid = s.choosePVID(untagged, pvid)
-	case lag == lagMember, len(lines) > 0:
+	case mode == modeLAG, len(lines) > 0:
 		// A member of an "Allow All" aggregate has no VLAN keys, and a port with only
 		// refused VLAN keys has no usable ones. That is not "Allow All" for the port:
 		// the membership stays unset (not managed), so it keeps its VLANs.
-	case f["status"] == "disabled":
+	case mode == modeMirror, f["status"] == "disabled":
+		// UniFi never sends VLAN keys for a mirror port. The port only sends copies of frames, so it needs no VLAN.
 		// UniFi sends a port that blocks all VLANs as a disabled port without VLAN keys.
-		// A driver that does not know no_vlan only disables the port.
+		// A driver that does not know no_vlan only sets the mirror or disables the port: the port keeps its VLANs.
 		pc.NoVlan = caps.GetPortNoVlan()
 	default:
 		// No lines: UniFi "Allow All". Every VLAN tagged, native VLAN untagged.
@@ -438,21 +440,28 @@ func (s *switchParse) choosePVID(untagged []int32, pvid int32) *int32 {
 	return ptr(untagged[0])
 }
 
-// lagState is what a push asks for a port about link aggregation.
-type lagState int
+// keepVLANs makes the VLANs of a port "not managed", so the port keeps the ones that it has. It is for each port that
+// asks for an aggregate or a mirror session that is refused. "Allow All" would give such a port VLANs that UniFi did
+// not ask for.
+func keepVLANs(pc *modelv1.PortConfig) {
+	pc.Untagged, pc.Tagged, pc.TagAll, pc.NoVlan, pc.Pvid = nil, nil, false, false, nil
+}
+
+// portMode is the result of the opmode key of a port.
+type portMode int
 
 const (
-	lagNone    lagState = iota
-	lagMember           // the port is in an accepted aggregate
-	lagRefused          // the port asks for an aggregate that is refused
+	modeSwitch  portMode = iota
+	modeLAG              // the port is in an accepted aggregate
+	modeMirror           // the port is the destination of the accepted mirror session
+	modeRefused          // the port asks for an aggregate or a mirror session that is refused; see keepVLANs
 )
 
-// buildLAGs returns the UniFi ports that ask for an aggregate and the accepted
-// LAGs in device indices.
-func (s *switchParse) buildLAGs() (map[int32]lagState, []*modelv1.Lag) {
+// buildLAGs returns the accepted LAGs in device indices. It sets the mode of
+// each UniFi port that asks for an aggregate.
+func (s *switchParse) buildLAGs(modes map[int32]portMode) []*modelv1.Lag {
 	caps := s.uc.Caps
 	pm := s.uc.PortMap
-	state := map[int32]lagState{}
 	groups := map[int][]int32{}
 	for _, n := range sortedKeys(s.ports) {
 		f := s.ports[n]
@@ -464,7 +473,7 @@ func (s *switchParse) buildLAGs() (map[int32]lagState, []*modelv1.Lag) {
 		if !mapped {
 			continue
 		}
-		state[int32(n)] = lagRefused
+		modes[int32(n)] = modeRefused
 		if !caps.GetLagStatic() && !caps.GetLacp() {
 			s.col.reject(opKey, "link aggregation is not supported by this device")
 			continue
@@ -475,7 +484,7 @@ func (s *switchParse) buildLAGs() (map[int32]lagState, []*modelv1.Lag) {
 			continue
 		}
 		groups[id] = append(groups[id], dev)
-		state[int32(n)] = lagMember
+		modes[int32(n)] = modeLAG
 	}
 	ids := sortedKeys(groups)
 	var lags []*modelv1.Lag
@@ -484,7 +493,7 @@ func (s *switchParse) buildLAGs() (map[int32]lagState, []*modelv1.Lag) {
 		if len(ports) < 2 {
 			for u, d := range pm.ToDevice {
 				if d == ports[0] {
-					state[u] = lagRefused
+					modes[u] = modeRefused
 					s.col.reject(fmt.Sprintf("switch.port.%d.lag", u), "an aggregate needs at least two ports")
 				}
 			}
@@ -493,19 +502,21 @@ func (s *switchParse) buildLAGs() (map[int32]lagState, []*modelv1.Lag) {
 		slices.Sort(ports)
 		lags = append(lags, &modelv1.Lag{Id: int32(id), Ports: ports})
 	}
-	return state, lags
+	return lags
 }
 
 // buildMirror returns the mirror session: the port with opmode=mirror is the
 // destination and its mirror_port is the source. nil means the push has no
-// mirror port (mirroring off, expressed as destination 0).
-func (s *switchParse) buildMirror() *modelv1.Mirror {
+// mirror port (mirroring off, expressed as destination 0). It sets the mode of
+// each UniFi port that asks to be a mirror port.
+func (s *switchParse) buildMirror(modes map[int32]portMode) *modelv1.Mirror {
 	caps := s.uc.Caps
 	pm := s.uc.PortMap
 	if !caps.GetMirror() {
 		for _, n := range sortedKeys(s.ports) {
 			if s.ports[n]["opmode"] == "mirror" {
 				if _, mapped := pm.ToDevice[int32(n)]; mapped {
+					modes[int32(n)] = modeRefused
 					s.col.reject(fmt.Sprintf("switch.port.%d.opmode", n), "port mirroring is not supported by this device")
 				}
 			}
@@ -522,6 +533,7 @@ func (s *switchParse) buildMirror() *modelv1.Mirror {
 		if !mapped {
 			continue
 		}
+		modes[int32(n)] = modeRefused
 		srcKey := fmt.Sprintf("switch.port.%d.mirror_port", n)
 		srcU := atoi(f["mirror_port"])
 		src, srcMapped := pm.ToDevice[int32(srcU)]
@@ -536,6 +548,7 @@ func (s *switchParse) buildMirror() *modelv1.Mirror {
 			s.col.reject(srcKey, "source port %d does not exist on the device", srcU)
 		default:
 			out = &modelv1.Mirror{Destination: dst, Sources: []int32{src}}
+			modes[int32(n)] = modeMirror
 		}
 	}
 	if out == nil {
@@ -563,8 +576,8 @@ func sortedKeys[V any](m map[int]V) []int {
 // auto speed, Allow All) is dropped without an error: the controller sends
 // the default for every port, so an error would be permanent noise. Any other
 // setting is reported. A LAG with a protected member and a mirror session
-// that uses a protected port are dropped completely, and the other ports of
-// such a LAG keep their VLANs and are reported.
+// that uses a protected port are dropped completely. The other ports of such
+// a LAG and the destination of such a session keep their VLANs and are reported.
 func FilterProtected(desired *modelv1.SwitchConfig, uc UnitContext) (*modelv1.SwitchConfig, []CommitError) {
 	if desired == nil {
 		return nil, nil
@@ -594,7 +607,9 @@ func FilterProtected(desired *modelv1.SwitchConfig, uc UnitContext) (*modelv1.Sw
 	}
 	out.Ports = kept
 
-	refused := map[int32]bool{} // the other members of a refused aggregate
+	// The ports of a refused aggregate or mirror session that are not protected.
+	type refusal struct{ field, message string }
+	refused := map[int32]refusal{}
 	var lags []*modelv1.Lag
 	for _, l := range out.Lags {
 		hit := false
@@ -610,25 +625,11 @@ func FilterProtected(desired *modelv1.SwitchConfig, uc UnitContext) (*modelv1.Sw
 		}
 		for _, p := range l.GetPorts() {
 			if _, ok := protDev[p]; !ok {
-				refused[p] = true
+				refused[p] = refusal{"lag", "an aggregate with a protected port is not applied"}
 			}
 		}
 	}
 	out.Lags = lags
-	// They keep their VLANs, as the ports of each other refused aggregate.
-	for _, pc := range out.Ports {
-		if refused[pc.GetIndex()] {
-			pc.Untagged, pc.Tagged, pc.TagAll, pc.NoVlan, pc.Pvid = nil, nil, false, false, nil
-		}
-	}
-	for u, d := range uc.PortMap.ToDevice {
-		if refused[d] {
-			errs = append(errs, CommitError{
-				Key:     fmt.Sprintf("switch.port.%d.lag", u),
-				Message: "an aggregate with a protected port is not applied",
-			})
-		}
-	}
 
 	if m := out.GetMirror(); m.GetDestination() != 0 {
 		hit := false
@@ -640,6 +641,20 @@ func FilterProtected(desired *modelv1.SwitchConfig, uc UnitContext) (*modelv1.Sw
 		}
 		if hit {
 			out.Mirror = nil
+			if _, ok := protDev[m.GetDestination()]; !ok {
+				refused[m.GetDestination()] = refusal{"mirror_port", "a mirror session with a protected port is not applied"}
+			}
+		}
+	}
+
+	for _, pc := range out.Ports {
+		if _, ok := refused[pc.GetIndex()]; ok {
+			keepVLANs(pc)
+		}
+	}
+	for u, d := range uc.PortMap.ToDevice {
+		if r, ok := refused[d]; ok {
+			errs = append(errs, CommitError{Key: fmt.Sprintf("switch.port.%d.%s", u, r.field), Message: r.message})
 		}
 	}
 

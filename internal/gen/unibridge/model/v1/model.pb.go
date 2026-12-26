@@ -477,7 +477,7 @@ type Capabilities struct {
 	PortNames    bool                   `protobuf:"varint,14,opt,name=port_names,json=portNames,proto3" json:"port_names,omitempty"`
 	// The driver knows PortConfig.no_vlan and can take a port out of every VLAN. When it is false,
 	// core never sends no_vlan and the port keeps its VLANs. Core then reports a commit error for the port,
-	// except when the push only disables the port.
+	// except when the push only disables the port or makes it the destination of a mirror session.
 	PortNoVlan    bool `protobuf:"varint,15,opt,name=port_no_vlan,json=portNoVlan,proto3" json:"port_no_vlan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

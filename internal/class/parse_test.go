@@ -3,6 +3,7 @@
 package class
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -349,6 +350,93 @@ func TestRefusedLAGKeepsVLANs(t *testing.T) {
 	}
 }
 
+// The same for a mirror session. UniFi never sends VLAN lines for a mirror port.
+func TestRefusedMirrorKeepsVLANs(t *testing.T) {
+	base := []string{
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.vlan.2.id=20", "switch.vlan.2.mode=tagged",
+		"switch.port.3.opmode=mirror",
+	}
+	with := func(lines ...string) []string { return append(slices.Clone(base), lines...) }
+	protected := func(n int32) func(*UnitContext) {
+		return func(uc *UnitContext) { uc.PortMap.Protected = []int32{n} }
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*UnitContext)
+		lines  []string
+		want   []string
+		dst    int32 // of the session that stays
+	}{
+		{"no support", func(uc *UnitContext) { uc.Caps.Mirror = false }, with("switch.port.3.mirror_port=4"), []string{"switch.port.3.opmode"}, 0},
+		{"no support, no VLANs", func(uc *UnitContext) { uc.Caps = &modelv1.Capabilities{} }, with("switch.port.3.mirror_port=4"), []string{"switch.port.3.opmode", "switch.vlan.2.id"}, 0},
+		{"no source", nil, base, []string{"switch.port.3.mirror_port"}, 0},
+		{"source is not a number", nil, with("switch.port.3.mirror_port=x"), []string{"switch.port.3.mirror_port"}, 0},
+		{"source is the port", nil, with("switch.port.3.mirror_port=3"), []string{"switch.port.3.mirror_port"}, 0},
+		{"source does not exist", nil, with("switch.port.3.mirror_port=99"), []string{"switch.port.3.mirror_port"}, 0},
+		{"second session", nil, with("switch.port.3.mirror_port=4", "switch.port.2.opmode=mirror", "switch.port.2.mirror_port=5"), []string{"switch.port.3.opmode"}, 2},
+		{"protected source", protected(4), with("switch.port.3.mirror_port=4"), []string{"switch.port.3.mirror_port", "switch.port.4"}, 0},
+		{"protected source, with VLAN lines", protected(4), with("switch.port.3.mirror_port=4", "switch.vlan.2.port.3.mode=untagged"), []string{"switch.port.3.mirror_port", "switch.port.4"}, 0},
+		{"no support, with VLAN lines", func(uc *UnitContext) { uc.Caps.Mirror = false }, with("switch.port.3.mirror_port=4", "switch.vlan.2.port.3.mode=untagged"), []string{"switch.port.3.opmode"}, 0},
+	} {
+		for _, noVLAN := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/port_no_vlan=%v", tc.name, noVLAN), func(t *testing.T) {
+				uc := ctx8()
+				if tc.change != nil {
+					tc.change(&uc)
+				}
+				uc.Caps.PortNoVlan = noVLAN
+				p := parse(t, uc, tc.lines...)
+				if m := p.Switch.GetMirror(); m.GetDestination() != tc.dst {
+					t.Errorf("mirror = %v", m)
+				}
+				if pc := portOf(t, p.Switch, 3); pc.GetNoVlan() || !membershipUnset(pc) {
+					t.Errorf("port 3 must keep its VLANs: %+v", pc)
+				}
+				if !slices.Equal(rejectedKeys(p), tc.want) {
+					t.Errorf("rejected = %v, want %v", p.Rejected, tc.want)
+				}
+			})
+		}
+	}
+
+	t.Run("protected destination", func(t *testing.T) {
+		uc := ctx8()
+		uc.PortMap.Protected = []int32{3}
+		p := parse(t, uc, with("switch.port.3.mirror_port=4")...)
+		if p.Switch.GetMirror() != nil || len(p.Switch.GetPorts()) != 7 || !slices.Equal(rejectedKeys(p), []string{"switch.port.3"}) {
+			t.Fatalf("mirror %v, %d ports, rejected %v", p.Switch.GetMirror(), len(p.Switch.GetPorts()), p.Rejected)
+		}
+		if pc := portOf(t, p.Switch, 4); !pc.GetTagAll() {
+			t.Fatalf("the source port has its own config: %+v", pc)
+		}
+	})
+}
+
+// The port of an accepted session needs no VLAN: it only sends copies of frames.
+func TestMirrorPortGetsNoVLANs(t *testing.T) {
+	lines := []string{
+		"switch.vlan.1.id=1", "switch.vlan.1.mode=untagged", "switch.vlan.2.id=20", "switch.vlan.2.mode=tagged",
+		"switch.port.3.opmode=mirror", "switch.port.3.mirror_port=4",
+	}
+	for _, noVLAN := range []bool{false, true} {
+		uc := ctx8()
+		uc.Caps.PortNoVlan = noVLAN
+		p := parse(t, uc, lines...)
+		if m := p.Switch.GetMirror(); m.GetDestination() != 3 || !slices.Equal(m.GetSources(), []int32{4}) || len(p.Rejected) != 0 {
+			t.Fatalf("mirror %v, rejected %v", m, p.Rejected)
+		}
+		if pc := portOf(t, p.Switch, 3); pc.GetNoVlan() != noVLAN || !membershipUnset(pc) || !pc.GetEnabled() {
+			t.Fatalf("port_no_vlan=%v: %+v", noVLAN, pc)
+		}
+		if pc := portOf(t, p.Switch, 4); !pc.GetTagAll() {
+			t.Fatalf("the source port has its own config: %+v", pc)
+		}
+		if pc := portOf(t, parse(t, uc, append(slices.Clone(lines), "switch.vlan.2.port.3.mode=untagged")...).Switch, 3); pc.GetNoVlan() || !slices.Equal(pc.GetUntagged(), []int32{20}) {
+			t.Fatalf("VLAN lines win: %+v", pc)
+		}
+	}
+}
+
 func TestVLANValidation(t *testing.T) {
 	uc := ctx8()
 	uc.Caps.VlanIdMax = 2000
@@ -677,8 +765,8 @@ func TestFilterProtected(t *testing.T) {
 	for _, e := range errs {
 		keys = append(keys, e.Key)
 	}
-	// Port 7 is rejected through its LAG, also for port 4; port 8 through disable and the mirror.
-	if !slices.Equal(keys, []string{"switch.port.4.lag", "switch.port.7", "switch.port.8"}) {
+	// Port 7 is rejected through its LAG, also for port 4; port 8 through disable and the mirror, also for port 5.
+	if !slices.Equal(keys, []string{"switch.port.4.lag", "switch.port.5.mirror_port", "switch.port.7", "switch.port.8"}) {
 		t.Fatalf("errs = %v", errs)
 	}
 

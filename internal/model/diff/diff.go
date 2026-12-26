@@ -278,6 +278,19 @@ func mirrorString(m *modelv1.Mirror) string {
 	return "dst=" + strconv.Itoa(int(m.GetDestination())) + " src=" + joinIDs(src)
 }
 
+// MirrorDestination reads the string that a MIRROR change holds in OldValue and NewValue and returns the destination
+// port. It is 0 for "off" and for an unreadable string.
+func MirrorDestination(s string) int32 {
+	for _, f := range strings.Fields(s) {
+		if v, ok := strings.CutPrefix(f, "dst="); ok {
+			if n, err := strconv.ParseInt(v, 10, 32); err == nil {
+				return int32(n)
+			}
+		}
+	}
+	return 0
+}
+
 func mirrorChange(cur, des *modelv1.Mirror) []*modelv1.Change {
 	if des == nil {
 		return nil

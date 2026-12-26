@@ -52,11 +52,11 @@ type Input struct {
 	System    *modelv1.SystemPlan
 	FirstPush bool
 	// MgmtVLAN is the VLAN that carries the management traffic now. 0 means unknown: then
-	// every PVID and membership change, and every disable of a port, counts as a change of the
-	// management path.
+	// every PVID and membership change, and every port that ClosesPort names, counts as a change of
+	// the management path.
 	MgmtVLAN int32
 	// Ports are the ports as the device has them now. They are needed only for a plan that
-	// DisablesPort. A disabled port whose VLANs are not known counts as a port of the management VLAN.
+	// ClosesPort. A port whose VLANs are not known counts as a port of the management VLAN.
 	Ports []*modelv1.PortConfig
 }
 
@@ -109,7 +109,7 @@ func wideChange(cfg Config, changes []*modelv1.Change) bool {
 
 // mgmtPath is true when a change moves or deletes the management VLAN, or
 // changes how any port carries it (PVID, membership, or a port that is
-// disabled). With an unknown management VLAN (0) each of these changes can cut
+// disabled or becomes a mirror port). With an unknown management VLAN (0) each of these changes can cut
 // the path, so each one counts. Only the delete of a VLAN that no port uses is
 // safe then.
 func mgmtPath(mgmt int32, ports []*modelv1.PortConfig, changes []*modelv1.Change) bool {
@@ -125,8 +125,8 @@ func mgmtPath(mgmt int32, ports []*modelv1.PortConfig, changes []*modelv1.Change
 			if mgmt == 0 || ch.GetVlan() == mgmt || diff.ParseMembership(ch.GetOldValue(), mgmt) != diff.ParseMembership(ch.GetNewValue(), mgmt) {
 				return true
 			}
-		case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE:
-			if disables(ch) && (mgmt == 0 || carries(ports, ch.GetPort(), mgmt)) {
+		case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE, modelv1.ChangeKind_CHANGE_KIND_MIRROR:
+			if closes(ch) && (mgmt == 0 || carries(ports, ch.GetPort(), mgmt)) {
 				return true
 			}
 		case modelv1.ChangeKind_CHANGE_KIND_VLAN_DELETE:
@@ -139,12 +139,21 @@ func mgmtPath(mgmt int32, ports []*modelv1.PortConfig, changes []*modelv1.Change
 	return false
 }
 
-func disables(ch *modelv1.Change) bool {
-	return ch.GetKind() == modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE && ch.GetNewValue() != "enabled"
+// closes reports whether the port of ch can lose its normal traffic: the change disables it, or makes it the destination
+// of a mirror session.
+func closes(ch *modelv1.Change) bool {
+	switch ch.GetKind() {
+	case modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE:
+		return ch.GetNewValue() != "enabled"
+	case modelv1.ChangeKind_CHANGE_KIND_MIRROR:
+		return ch.GetNewValue() != "off" && diff.MirrorDestination(ch.GetOldValue()) != ch.GetPort()
+	default:
+		return false
+	}
 }
 
-// DisablesPort reports whether p disables a port. Evaluate needs Input.Ports then.
-func DisablesPort(p *modelv1.SwitchPlan) bool { return slices.ContainsFunc(p.GetChanges(), disables) }
+// ClosesPort reports whether p disables a port or makes it a mirror port. Evaluate needs Input.Ports then.
+func ClosesPort(p *modelv1.SwitchPlan) bool { return slices.ContainsFunc(p.GetChanges(), closes) }
 
 // carries reports whether the port is in the VLAN. It is true when the VLANs of the port are not known.
 func carries(ports []*modelv1.PortConfig, port, vlan int32) bool {

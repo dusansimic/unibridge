@@ -160,17 +160,19 @@ The desired config of a port has one of these forms. A port must never carry a V
 | `untagged`, `tagged` | The port carries exactly these VLANs. |
 | `tag_all` | "Allow All": the port also carries each other VLAN of `vlans`, tagged. |
 | `no_vlan` | The port carries no VLAN and drops all frames. It has no PVID, and the other VLAN fields are empty. |
-| None of them | Not managed: the port keeps the VLANs that it has. For example, UniFi asked for a LAG that core refused. A new VLAN must not get to this port. |
+| None of them | Not managed: the port keeps the VLANs that it has. For example, UniFi asked for a LAG or a mirror session that core refused. A new VLAN must not get to this port. |
 
 - Set the capability `port_no_vlan` only if the driver knows `no_vlan` and the device can really block all frames of a
   port. Without it, core never sends `no_vlan`: the port keeps its VLANs, and the push gets a commit error (not when it
-  only disables the port). A driver that was made before `no_vlan` works in this way without a change.
+  only disables the port or makes it a mirror port). A driver that was made before `no_vlan` works in this way without a change.
   Update a driver server together with unibridge all the same: an older `tplink-ess` driver can delete the last VLAN of a
   port that is not managed.
 - UniFi sends the same push for a disabled port and for a port that blocks all VLANs. Such a port has `enabled: false`, and
   also `no_vlan` with the capability.
-- Report the VLANs of each port in `CollectPorts`. The safety gate reads them when a plan disables a port: it holds the
-  plan when the port carries the management VLAN, or when its VLANs are not known.
+- The destination port of a mirror session also has `no_vlan` with the capability. The port must still send the copies of
+  frames. If the device cannot do that for a port in no VLAN, do not set the capability.
+- Report the VLANs of each port in `CollectPorts`. The safety gate reads them when a plan disables a port or makes it a
+  mirror port: it holds the plan when the port carries the management VLAN, or when its VLANs are not known.
 - When the plan removes a VLAN, look at the ports that are not managed too. If the device cannot have a port in no
   VLAN, refuse to remove the last VLAN of a port.
 - `diff.Switch` knows these forms. The new value of a change to `no_vlan` is `none`.

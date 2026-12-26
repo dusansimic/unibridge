@@ -121,8 +121,8 @@ A VLAN is not an object in a Linux bridge. So a new UniFi network that no writab
 leaves the ports that unibridge manages. A protected port, or a port that is not in the UniFi port map, keeps the VLAN, and the push has
 no error for it. Change that port by hand if it must lose the VLAN.
 
-A port of a refused LAG keeps its VLANs too, also a removed one. Then the removal gets an error, and each later push gets it
-again and waits for approval (`vlan-removal`). Remove the LAG in UniFi to end this.
+A port of a refused LAG or mirror session keeps its VLANs too, also a removed one. Then the removal gets an error, and each
+later push gets it again and waits for approval (`vlan-removal`). Remove the LAG or the mirror session in UniFi to end this.
 
 An apply writes only to a port that a change in the plan names, and a restore after a reboot only to a port in the state file. The driver writes
 the new VLAN before it removes the old one, disables ports first and enables ports last. After the writes it reads the bridge again: a
