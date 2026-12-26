@@ -70,17 +70,19 @@ type request struct {
 	body         map[string]string
 }
 
-// Write phases, in order.
+// Write phases, in order. A port gets its new VLANs before it loses the old ones: make before break.
 const (
 	phaseCreate = iota + 1
-	phaseRows
+	phaseAdd    // add names to entries, and move names between tagged and untagged
 	phasePorts
+	phaseRemove // remove names from entries
 	phaseEnable
 	phaseDelete
 )
 
 type step struct {
 	phase int
+	vlan  int   // of a VLAN table write, else 0
 	keys  []key // the changes this step is a part of
 	needs []key // the changes that must have no failed step before this one
 	desc  string
@@ -178,7 +180,16 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot map[int32]b
 			refuse(false, fmt.Sprintf("PVID %d of port %d is not an untagged VLAN of the port", p.pvid, n), keys...)
 			continue
 		}
-		p.frameTypes = frameTypesFor(p.tagged, p.untagged, p.cur.frameTypes)
+		// Without a membership change in the plan, no change shows other settings, so they stay.
+		p.frameTypes = p.cur.frameTypes
+		switch {
+		case sc[vlansKey]:
+			p.frameTypes = frameTypesFor(p.tagged, p.untagged, p.cur.frameTypes)
+		case p.cur.frameTypes == admitTagged && len(p.untagged)+len(pc.GetUntagged()) > 0:
+			refuse(false, fmt.Sprintf("PVID %d of port %d needs another frame-types than %s, and the plan has no change "+
+				"of the VLANs of the port", p.pvid, n, admitTagged), keys...)
+			continue
+		}
 		plans = append(plans, p)
 	}
 
@@ -206,31 +217,51 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot map[int32]b
 		if e != nil {
 			tagged, untagged = e.tagged, e.untagged
 		}
-		var keys []key
+		// add has the new and the moved names, gone has the names that leave the entry.
+		var adds, drops []key
+		var gone []string
 		for _, p := range plans {
 			// The PVID gives the untagged membership. Keep a static entry for it when there is one.
 			wantUntagged := p.untagged[v] && (v != p.pvid || slices.Contains(untagged, p.name))
 			t, tc := setListed(tagged, p.name, p.tagged[v])
 			u, uc := setListed(untagged, p.name, wantUntagged)
-			if tagged, untagged = t, u; tc || uc {
-				keys = append(keys, p.keys...)
+			switch {
+			case !tc && !uc:
+			case p.tagged[v] || wantUntagged:
+				tagged, untagged, adds = t, u, append(adds, p.keys...)
+			default:
+				gone, drops = append(gone, p.name), append(drops, p.keys...)
 			}
 		}
-		lists := map[string]string{"tagged": strings.Join(tagged, ","), "untagged": strings.Join(untagged, ",")}
-		switch {
-		case e != nil && len(keys) > 0:
+		lists := func() map[string]string {
+			return map[string]string{"tagged": strings.Join(tagged, ","), "untagged": strings.Join(untagged, ",")}
+		}
+		set := func(phase int, keys []key) {
 			out.steps = append(out.steps, step{
-				phase: phaseRows, keys: keys, desc: fmt.Sprintf("set members of VLAN %d", v),
-				req: request{method: "PATCH", menu: menuRow, id: e.id, body: lists},
+				phase: phase, vlan: v, keys: keys, desc: fmt.Sprintf("set members of VLAN %d", v),
+				req: request{method: "PATCH", menu: menuRow, id: e.id, body: lists()},
 			})
-		case e == nil && (creates[v] || len(tagged)+len(untagged) > 0):
+		}
+		switch {
+		case e != nil:
+			if len(adds) > 0 {
+				set(phaseAdd, adds)
+			}
+			if len(drops) > 0 {
+				for _, name := range gone {
+					tagged, _ = setListed(tagged, name, false)
+					untagged, _ = setListed(untagged, name, false)
+				}
+				set(phaseRemove, drops)
+			}
+		case creates[v] || len(tagged)+len(untagged) > 0:
 			body := map[string]string{"bridge": st.bridge, "vlan-ids": strconv.Itoa(v)}
-			maps.Copy(body, lists)
+			maps.Copy(body, lists())
 			maps.DeleteFunc(body, func(_, s string) bool { return s == "" })
 			if names[v] != "" {
 				body["comment"] = names[v]
 			}
-			s := step{phase: phaseRows, keys: keys, desc: fmt.Sprintf("add members of VLAN %d", v), req: request{method: "PUT", menu: menuRow, body: body}}
+			s := step{phase: phaseAdd, vlan: v, keys: adds, desc: fmt.Sprintf("add members of VLAN %d", v), req: request{method: "PUT", menu: menuRow, body: body}}
 			if creates[v] {
 				s.phase, s.desc = phaseCreate, fmt.Sprintf("create VLAN %d", v)
 				s.keys = append(s.keys, key{vlanCreate, v32})
@@ -248,7 +279,7 @@ func buildSteps(st *state, des *modelv1.SwitchConfig, sc scope, prot map[int32]b
 		if p.frameTypes != p.cur.frameTypes {
 			body["frame-types"] = p.frameTypes
 		}
-		if !p.cur.ingress {
+		if sc[key{portVLANs, p.n}] && !p.cur.ingress {
 			body["ingress-filtering"] = "true"
 		}
 		if len(body) > 0 {
@@ -297,6 +328,16 @@ func buildDeletes(st *state, sc scope, prot map[int32]bool, plans []*portPlan, o
 	refuse func(bool, string, ...key),
 ) {
 	own := st.ownVLANs()
+	// The membership of a name is read once, not once for each VLAN: the table and the list of deletes can be long.
+	all := map[string]vlanSet{}
+	membership := func(name string) vlanSet {
+		if all[name] == nil {
+			tagged, untagged := st.membership(name)
+			maps.Copy(tagged, untagged)
+			all[name] = tagged
+		}
+		return all[name]
+	}
 	for _, v32 := range sc.numbers(vlanDelete) {
 		v, k := int(v32), key{vlanDelete, v32}
 		if v == defaultVLAN || own[v] {
@@ -308,10 +349,7 @@ func buildDeletes(st *state, sc scope, prot map[int32]bool, plans []*portPlan, o
 		if e != nil {
 			listed = slices.Concat(e.tagged, e.untagged)
 		}
-		isMember := func(name string) bool {
-			tagged, untagged := st.membership(name)
-			return tagged[v] || untagged[v] || slices.Contains(listed, name)
-		}
+		isMember := func(name string) bool { return membership(name)[v] || slices.Contains(listed, name) }
 		var needs []key
 		var protMembers, members []string
 		devices := map[string]bool{}
@@ -351,7 +389,7 @@ func buildDeletes(st *state, sc scope, prot map[int32]bool, plans []*portPlan, o
 			refuse(false, fmt.Sprintf("VLAN %d still has members: %s", v, strings.Join(members, ", ")), k)
 		case e != nil:
 			out.steps = append(out.steps, step{
-				phase: phaseDelete, keys: []key{k}, needs: needs, desc: fmt.Sprintf("delete VLAN %d", v),
+				phase: phaseDelete, vlan: v, keys: []key{k}, needs: needs, desc: fmt.Sprintf("delete VLAN %d", v),
 				req: request{method: "DELETE", menu: menuRow, id: e.id},
 			})
 		}
@@ -362,7 +400,8 @@ func buildDeletes(st *state, sc scope, prot map[int32]bool, plans []*portPlan, o
 func (st *state) learned(name string, v int) bool {
 	m := st.memberOf(name)
 	return slices.ContainsFunc(st.dynamic, func(e vlanEntry) bool {
-		return slices.Contains(e.vlans, v) &&
+		_, in := slices.BinarySearch(e.vlans, v)
+		return in &&
 			(slices.Contains(e.tagged, name) || (slices.Contains(e.untagged, name) && (m == nil || v != m.pvid)))
 	})
 }
@@ -371,8 +410,8 @@ var reID = regexp.MustCompile(`^\*[0-9A-Fa-f]+$`)
 
 var errRefused = errors.New("mikrotik: write refused by the guard")
 
-// guard is the second and independent check of each write, directly before the request. It uses only the reading
-// the steps came from and the request. It allows changes to non-protected ports and to nothing else.
+// guard is the second and independent check of each write, directly before the request. It uses only a reading (for
+// the VLAN table the one of recompute) and the request. It allows changes to non-protected ports and to nothing else.
 func guard(st *state, prot map[int32]bool, r request) error {
 	refused := func(format string, args ...any) error {
 		return fmt.Errorf("%w: "+format, append([]any{errRefused}, args...)...)
@@ -482,6 +521,44 @@ func guard(st *state, prot map[int32]bool, r request) error {
 		}
 	}
 	return nil
+}
+
+// recompute reads the VLAN table again, directly before a write to it, and computes the write of step s again from
+// that reading. A PATCH replaces the whole list of an entry, so a change by hand since the first reading must be in
+// it. Ports with a failed step are not in the new scope: they keep their old VLANs, and they do not stop the removal
+// of other ports. The request is nil when nothing is to do. A refusal of a key of s goes into refused.
+func (t *Target) recompute(ctx context.Context, st *state, desired *modelv1.SwitchConfig, sc scope, s step,
+	failures map[key]error, refused map[key]refusal,
+) (*state, *request, error) {
+	var rows []rowRecord
+	if err := t.c.get(ctx, menuRow, rowProperties, &rows); err != nil {
+		return nil, nil, fmt.Errorf("read the VLAN table again: %w", err)
+	}
+	now := *st
+	now.static, now.dynamic = map[int]*vlanEntry{}, nil
+	if err := now.addRows(rows); err != nil {
+		return nil, nil, err
+	}
+	rest := maps.Clone(sc)
+	maps.DeleteFunc(rest, func(k key, _ bool) bool {
+		return (k.kind == portPVID || k.kind == portVLANs) &&
+			(failures[key{portPVID, k.n}] != nil || failures[key{portVLANs, k.n}] != nil)
+	})
+	b := buildSteps(&now, desired, rest, t.protected)
+	var err error
+	for _, k := range s.keys {
+		if r := b.refused[k]; r.why != "" {
+			refused[k], err = r, errors.New(r.why)
+		}
+	}
+	// The same VLAN and the same role. A create and an add are one role: a change by hand turns one into the other.
+	i := slices.IndexFunc(b.steps, func(o step) bool {
+		return o.vlan == s.vlan && max(o.phase, phaseAdd) == max(s.phase, phaseAdd)
+	})
+	if err != nil || i < 0 {
+		return nil, nil, err
+	}
+	return &now, &b.steps[i].req, nil
 }
 
 // write sends one request. Each write of the driver goes through this function.

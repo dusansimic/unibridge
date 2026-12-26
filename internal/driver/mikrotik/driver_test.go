@@ -3,10 +3,14 @@
 package mikrotik
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -203,6 +207,31 @@ func TestDescribeAndCollect(t *testing.T) {
 	}
 }
 
+// The monitor command takes IDs: RouterOS reads the name "1" as a position, and finds no name with a quote.
+func TestOddInterfaceNames(t *testing.T) {
+	d := layout(t)
+	for name, tc := range map[string]struct{ to, rate string }{"ether2": {"1", "100Mbps"}, "ether3": {`a"b`, "2.5Gbps"}} {
+		d.SetRate(name, tc.rate, true)
+		d.SetSupported(name, strings.TrimSuffix(tc.rate, "bps")+"-baseT-full")
+		d.Patch(menuEthernet, "name", name, map[string]string{"name": tc.to})
+	}
+	tg := open(t, config(d))
+	sw, err := tg.SwitchInfo(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := tg.CollectPorts(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range map[int]int32{0: 0, 1: 100, 2: 2500} {
+		caps := sw.GetPorts()[i].GetSpeedCapsMbps()
+		if got := snap.GetPorts()[i].GetSpeedMbps(); got != want || (want != 0 && !slices.Equal(caps, ids(want))) {
+			t.Errorf("port %d: speed %d and caps %v, want %d", i+1, got, caps, want)
+		}
+	}
+}
+
 // change is the usual push: VLANs 10 and 20, VLAN 30 is removed, port 5 is disabled.
 func change() *modelv1.SwitchConfig {
 	disabled := port(5, 0, nil, nil)
@@ -328,6 +357,221 @@ func TestPVIDOfTaggedOnlyPort(t *testing.T) {
 	p := plan(t, tg, desired(ids(1, 10), port(2, 10, nil, ids(10))))
 	wantAllOK(t, p, apply(t, tg, p))
 	wantPort(t, d, "ether2", 10, admitTagged)
+}
+
+// A change of the frame-types can let a blocked VLAN work. The texts of each membership change must show that to the
+// safety gate, also when other VLANs change in the same push.
+func TestMembershipTexts(t *testing.T) {
+	const untaggedOnly = " frame-types=" + admitUntagged
+	for name, tc := range map[string]struct {
+		frameTypes, ingress string
+		rows                map[string]map[string]string // VLAN to the lists that have ether2
+		want                *modelv1.PortConfig
+		old, new            string
+	}{
+		"blocked tagged VLAN starts to work": {
+			frameTypes: admitUntagged,
+			rows:       map[string]map[string]string{"10": {"tagged": "ether2"}, "99": {"tagged": "bridge,ether1,ether2"}},
+			want:       port(2, 1, ids(1), ids(20, 99)),
+			old:        "U:1 T:10" + untaggedOnly, new: "U:1 T:20,99 frame-types=admit-all",
+		},
+		"blocked untagged VLAN starts to work": {
+			frameTypes: admitTagged,
+			rows:       map[string]map[string]string{"10": {"untagged": "ether2"}, "99": {"tagged": "bridge,ether1,ether2"}},
+			want:       port(2, 1, ids(1, 10), ids(20, 99)),
+			old:        "T:99 frame-types=" + admitTagged, new: "U:1,10 T:20,99 frame-types=admit-all",
+		},
+		"blocked VLAN moves to the other mode": {
+			frameTypes: admitUntagged,
+			rows:       map[string]map[string]string{"99": {"tagged": "bridge,ether1,ether2"}},
+			want:       port(2, 99, ids(99), nil),
+			old:        "U:1 T:99", new: "U:99",
+		},
+		"ingress filtering and a new VLAN": {
+			ingress: "false", want: port(2, 1, ids(1), ids(20)),
+			old: "U:1 ingress-filtering=no", new: "U:1 T:20 ingress-filtering=yes",
+		},
+		"settings fit": {want: port(2, 1, ids(1), ids(20)), old: "U:1", new: "U:1 T:20"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := layout(t)
+			for vlan, lists := range tc.rows {
+				if r, ok := d.Row(atoi(vlan)); ok {
+					d.Must("PATCH", menuRow+"/"+r.ID, lists)
+					continue
+				}
+				body := map[string]string{"bridge": "bridge", "vlan-ids": vlan}
+				maps.Copy(body, lists)
+				d.Must("PUT", menuRow, body)
+			}
+			if tc.frameTypes != "" {
+				d.Patch(menuPort, "interface", "ether2", map[string]string{"frame-types": tc.frameTypes})
+			}
+			if tc.ingress != "" {
+				d.Patch(menuPort, "interface", "ether2", map[string]string{"ingress-filtering": tc.ingress})
+			}
+			tg := open(t, config(d))
+			p := plan(t, tg, desired(ids(1, 10, 20, 99), tc.want))
+			var got []string
+			for _, c := range p.GetChanges() {
+				if c.GetKind() == portVLANs {
+					got = append(got, c.GetOldValue()+" -> "+c.GetNewValue())
+				}
+			}
+			if want := []string{tc.old + " -> " + tc.new}; !slices.Equal(got, want) {
+				t.Fatalf("membership changes %q, want %q", got, want)
+			}
+			wantAllOK(t, p, apply(t, tg, p))
+		})
+	}
+}
+
+// A plan with only a PVID change shows no other setting, so the apply must not let more frames in.
+func TestPVIDChangeKeepsSettings(t *testing.T) {
+	setup := func(t *testing.T, frameTypes string) (*mikrotiktest.Device, *Target, *modelv1.SwitchPlan) {
+		t.Helper()
+		d := layout(t)
+		d.Must("PUT", menuRow, map[string]string{"bridge": "bridge", "vlan-ids": "10", "tagged": "ether2"})
+		d.Must("PUT", menuRow, map[string]string{"bridge": "bridge", "vlan-ids": "20", "untagged": "ether2"})
+		d.Patch(menuPort, "interface", "ether2", map[string]string{"frame-types": frameTypes, "ingress-filtering": "false"})
+		tg := open(t, config(d))
+		p := plan(t, tg, desired(ids(1, 10, 20), port(2, 20, nil, nil)))
+		if len(p.GetChanges()) != 1 || p.GetChanges()[0].GetKind() != portPVID {
+			t.Fatalf("changes %v", p.GetChanges())
+		}
+		return d, tg, p
+	}
+	t.Run("untagged only", func(t *testing.T) {
+		d, tg, p := setup(t, admitUntagged)
+		wantAllOK(t, p, apply(t, tg, p))
+		if got, _ := d.Port("ether2"); got.PVID != 20 || got.FrameTypes != admitUntagged || got.IngressFiltering {
+			t.Fatalf("ether2: %+v", got)
+		}
+	})
+	t.Run("tagged only", func(t *testing.T) {
+		d, tg, p := setup(t, admitTagged)
+		d.ResetWrites()
+		failed := errorsOf(p, apply(t, tg, p))
+		if !strings.Contains(failed["PORT_PVID port 2"], "refused: ") || !strings.Contains(failed["PORT_PVID port 2"], "frame-types") {
+			t.Fatalf("failed changes %v", failed)
+		}
+		if len(d.Writes()) != 0 {
+			t.Fatalf("writes %v", d.Writes())
+		}
+	})
+}
+
+// meanwhile runs change once during the next apply, after the first reading of the VLAN table: at the read of the
+// VLAN interfaces, which comes after it.
+func meanwhile(t *testing.T, d *mikrotiktest.Device, method, path string, body map[string]string) {
+	t.Helper()
+	var once sync.Once
+	d.OnRequest(func(r mikrotiktest.Request) *mikrotiktest.Fault {
+		if r.Path == menuVLANIf {
+			once.Do(func() {
+				if _, err := d.Do(method, path, body); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		return nil
+	})
+}
+
+// A PATCH replaces the whole list of a VLAN table entry, so a change by hand during an apply must be seen.
+func TestHandChangeDuringApply(t *testing.T) {
+	row := func(vlan, tagged string) map[string]string {
+		return map[string]string{"bridge": "bridge", "vlan-ids": vlan, "tagged": tagged}
+	}
+	// add puts port 2 into VLAN 20.
+	add := desired(ids(1, 20), port(2, 1, ids(1), ids(20)))
+	setup := func(t *testing.T, vlan, tagged string) (*mikrotiktest.Device, *Target, string) {
+		t.Helper()
+		d := layout(t)
+		id := d.Must("PUT", menuRow, row(vlan, tagged))
+		return d, open(t, config(d)), menuRow + "/" + id
+	}
+
+	t.Run("the uplink joins a row before the PATCH", func(t *testing.T) {
+		d, tg, path := setup(t, "20", "ether5")
+		p := plan(t, tg, add)
+		meanwhile(t, d, "PATCH", path, map[string]string{"tagged": "ether5,ether1"})
+		wantAllOK(t, p, apply(t, tg, p))
+		wantRow(t, d, 20, "ether5,ether1,ether2", "")
+	})
+	t.Run("a row appears before the PUT", func(t *testing.T) {
+		d := layout(t)
+		tg := open(t, config(d))
+		p := plan(t, tg, add)
+		meanwhile(t, d, "PUT", menuRow, row("20", "ether1"))
+		wantAllOK(t, p, apply(t, tg, p))
+		wantRow(t, d, 20, "ether1,ether2", "")
+	})
+	t.Run("a row disappears before the PATCH", func(t *testing.T) {
+		d, tg, path := setup(t, "20", "ether5")
+		p := plan(t, tg, add)
+		meanwhile(t, d, "DELETE", path, nil)
+		wantAllOK(t, p, apply(t, tg, p))
+		wantRow(t, d, 20, "ether2", "")
+	})
+	t.Run("the uplink joins a row before the DELETE", func(t *testing.T) {
+		d, tg, path := setup(t, "30", "ether2")
+		p := plan(t, tg, desired(ids(1), port(2, 1, ids(1), nil)))
+		meanwhile(t, d, "PATCH", path, map[string]string{"tagged": "ether2,ether1"})
+		failed := errorsOf(p, apply(t, tg, p))
+		if want := "refused: VLAN 30 has protected ports as members: ether1"; len(failed) != 1 || failed["VLAN_DELETE vlan 30"] != want {
+			t.Fatalf("failed changes %v", failed)
+		}
+		wantRow(t, d, 30, "ether1", "")
+	})
+	t.Run("the second read fails", func(t *testing.T) {
+		d := layout(t)
+		tg := open(t, config(d))
+		p := plan(t, tg, add)
+		var reads atomic.Int32
+		d.OnRequest(func(r mikrotiktest.Request) *mikrotiktest.Fault {
+			if r.Method == "GET" && r.Path == menuRow && reads.Add(1) == 2 {
+				return &mikrotiktest.Fault{Status: 500, Detail: "busy"}
+			}
+			return nil
+		})
+		failed := errorsOf(p, apply(t, tg, p))
+		if !strings.Contains(failed["PORT_MEMBERSHIP port 2"], "read the VLAN table again") {
+			t.Fatalf("failed changes %v", failed)
+		}
+		if len(d.Writes()) != 0 {
+			t.Fatalf("writes %v", d.Writes())
+		}
+	})
+}
+
+// A port that fails keeps its old VLANs. The other ports of the same row still leave it.
+func TestRemovalAfterFailedPort(t *testing.T) {
+	d := layout(t)
+	d.Must("PUT", menuRow, map[string]string{"bridge": "bridge", "vlan-ids": "30", "tagged": "ether2,ether3"})
+	tg := open(t, config(d))
+	p := plan(t, tg, desired(ids(1, 20), port(2, 20, ids(20), nil), port(3, 20, ids(20), nil)))
+	ether2 := menuPort + "/" + d.ID(menuPort, "interface", "ether2")
+	d.OnRequest(func(r mikrotiktest.Request) *mikrotiktest.Fault {
+		if r.Method == "PATCH" && r.Path == ether2 {
+			return &mikrotiktest.Fault{Status: 500, Detail: "failure"}
+		}
+		return nil
+	})
+	failed := errorsOf(p, apply(t, tg, p))
+	for name, want := range map[string]string{
+		"PORT_PVID port 2":       "configure the bridge port 2",
+		"PORT_MEMBERSHIP port 2": "configure the bridge port 2",
+		"VLAN_DELETE vlan 30":    "skipped, an earlier step failed",
+	} {
+		if !strings.Contains(failed[name], want) {
+			t.Errorf("%s: %q, want %q", name, failed[name], want)
+		}
+	}
+	if len(failed) != 3 {
+		t.Errorf("failed changes %v", failed)
+	}
+	wantRow(t, d, 30, "ether2", "")
 }
 
 // A VLAN that only a PVID keeps gets a static entry, else it goes away with the last port.
@@ -490,7 +734,24 @@ func TestFailedWrite(t *testing.T) {
 	wantRow(t, d, 10, "ether3,ether4", "")
 	wantRow(t, d, 99, "bridge,ether1", "")
 	wantPort(t, d, "ether4", 1, admitTagged)
-	wantPort(t, d, "ether2", 1, admitAll) // the port keeps its PVID after the failed VLAN table write
+	wantPort(t, d, "ether2", 10, admitAll) // the removal comes after the bridge port, so the port has moved
+
+	// The create of VLAN 20 fails, before the bridge port changes: port 2 keeps its PVID.
+	d = with30(t)
+	tg = open(t, config(d))
+	p = plan(t, tg, change())
+	d.OnRequest(func(r mikrotiktest.Request) *mikrotiktest.Fault {
+		if r.Method == "PUT" && strings.Contains(r.Body, `"vlan-ids":"20"`) {
+			return &mikrotiktest.Fault{Status: 500, Detail: "failure"}
+		}
+		return nil
+	})
+	failed = errorsOf(p, apply(t, tg, p))
+	if !strings.Contains(failed["PORT_PVID port 2"], "create VLAN 20") {
+		t.Fatalf("port 2: %v", failed)
+	}
+	wantPort(t, d, "ether2", 1, admitAll)
+	wantRow(t, d, 30, "ether2", "") // and its old VLANs
 }
 
 func TestDroppedConnection(t *testing.T) {
@@ -517,10 +778,12 @@ func TestDroppedConnection(t *testing.T) {
 	d2 := with30(t)
 	tg = open(t, config(d2))
 	p = plan(t, tg, change())
-	gone := false
+	var gone atomic.Bool
 	d2.OnRequest(func(r mikrotiktest.Request) *mikrotiktest.Fault {
-		gone = gone || r.Method == "PUT"
-		if gone {
+		if r.Method == "PUT" {
+			gone.Store(true)
+		}
+		if gone.Load() {
 			return &mikrotiktest.Fault{Drop: true}
 		}
 		return nil
@@ -699,4 +962,58 @@ func TestOpenRefuses(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// The device is not trusted: a short text must not become a large table in memory.
+func TestParseVLANs(t *testing.T) {
+	for text, want := range map[string][]int{
+		"10": {10}, "10,5-7,6,10": {5, 6, 7, 10}, "": nil, "0": nil, "4095": nil, "7-5": nil, "1-4294967296": nil, "x": nil,
+	} {
+		got, err := parseVLANs(text)
+		if !slices.Equal(got, want) || (err == nil) != (want != nil) {
+			t.Errorf("%q: %v %v, want %v", text, got, err, want)
+		}
+	}
+	full := strings.Repeat("1-4094,", maxVLAN-1) + "1-4094"
+	if got, err := parseVLANs(full); err != nil || len(got) != maxVLAN {
+		t.Errorf("%d VLANs, error %v", len(got), err)
+	}
+	if _, err := parseVLANs(full + ",1"); err == nil || len(err.Error()) > 200 {
+		t.Errorf("too many parts: %v", err)
+	}
+
+	st := &state{bridge: "bridge", static: map[int]*vlanEntry{}}
+	rows := slices.Repeat([]rowRecord{{Bridge: "bridge", VLANIDs: "1-4094", Dynamic: "true"}}, maxDynamicVLANs/maxVLAN)
+	if err := st.addRows(rows); err != nil {
+		t.Fatal(err)
+	}
+	st.dynamic = nil
+	if err := st.addRows(append(rows, rows[0])); err == nil || !strings.Contains(err.Error(), "VLAN IDs") {
+		t.Errorf("too many VLAN IDs in the table: %v", err)
+	}
+}
+
+// A hostile table makes many VLANs, and each of them can get a delete. That must not take much time.
+func TestDeletesOfHugeTable(t *testing.T) {
+	st := &state{bridge: "bridge", static: map[int]*vlanEntry{}, bridged: map[string]*member{}}
+	for _, name := range []string{"ether1", "ether2"} {
+		st.bridged[name] = &member{pvid: 1, frameTypes: admitAll, ingress: true}
+		st.ports = append(st.ports, devicePort{ifaceRecord: ifaceRecord{Name: name}, bridge: st.bridged[name]})
+	}
+	row := rowRecord{Bridge: "bridge", VLANIDs: "1-4094", Tagged: "ether1,ether2", Dynamic: "true"}
+	if err := st.addRows(slices.Repeat([]rowRecord{row}, maxDynamicVLANs/maxVLAN)); err != nil {
+		t.Fatal(err)
+	}
+	sc := scope{{portVLANs, 2}: true}
+	for v := int32(2); v <= maxVLAN; v++ {
+		sc[key{vlanDelete, v}] = true
+	}
+	start := time.Now()
+	b := buildSteps(st, desired(ids(1), port(2, 1, ids(1), nil)), sc, map[int32]bool{1: true})
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if len(b.refused) != maxVLAN-1 {
+		t.Errorf("%d refusals", len(b.refused))
+	}
 }

@@ -419,6 +419,20 @@ func testFrames(t *testing.T, e *env, vm *chrVM) {
 	s.applyOK(t, desired(vlanIDs(1, 10, 20, 99), disabled(2)))
 	vm.wantFrames(t, "frame into a disabled port", 3, 0, map[int]int{})
 	vm.wantFrames(t, "frame towards a disabled port", 4, 10, map[int]int{2: 10})
+
+	// A move from tagged to untagged that fails at the bridge port: the port stays in the VLAN.
+	e.reset(t)
+	e.api.set(t, "interface/bridge/vlan", e.staticRow(t, "99")[".id"], map[string]string{"tagged": "bridge,ether2,ether3"})
+	s = e.session(t)
+	move := desired(vlanIDs(1, 10, 99), access(2, 99))
+	vm.wantFrames(t, "tagged 99 before the move", 2, 99, map[int]int{3: 99})
+	plan := s.plan(t, move)
+	s.proxy.arm(1, faultFail) // the first write is the bridge port
+	s.apply(t, plan)
+	s.proxy.arm(0, faultNone)
+	vm.wantFrames(t, "tagged 99 after the failed move", 2, 99, map[int]int{3: 99})
+	s.applyOK(t, move)
+	vm.wantFrames(t, "tagged 99 after the move", 2, 99, map[int]int{3: 0})
 }
 
 func testLinkState(t *testing.T, e *env, vm *chrVM) {

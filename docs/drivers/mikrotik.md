@@ -238,15 +238,33 @@ The list of ports is in the start log (see step 7) and in the port names that un
 
 ### Apply order
 
-1. New VLAN entries (with their members), 2. changed VLAN entries, 3. one change for each bridge port (PVID, frame
-types and ingress filtering together, so the port moves in one step), 4. port enable and disable, 5. removal of VLAN
-entries. A VLAN entry is not removed when the change of one of its ports failed.
+Apply writes in this order:
 
-Apply reads the device first and writes only what differs, so a second apply writes nothing. At the end it reads the
-device again. A change that is not in effect gets an error.
+1. New VLAN entries, with their members.
+2. Changes of VLAN entries that add a name, or move a name between `tagged` and `untagged` (one request).
+3. One change for each bridge port: PVID, frame types and ingress filtering together, so the port moves in one step.
+4. Changes of VLAN entries that remove a name.
+5. Port enable and disable.
+6. Removal of VLAN entries.
 
-A failed step does not stop the steps that do not depend on it. When a VLAN entry for a port fails, the driver does not
-change the PVID of this port: the port keeps its old PVID, and the change gets an error.
+So a port gets its new VLANs before it loses the old ones. One VLAN entry can get two changes, in step 2 and in
+step 4. A port that goes from tagged to untagged in a VLAN stays tagged until step 4, because a tagged entry wins over
+the PVID.
+
+Apply reads the device first and writes only what differs, so a second apply writes nothing. Directly before each write
+to the VLAN table, it reads the table again and computes the write from this new reading (see
+[Protected ports](#protected-ports) for changes by hand). At the end it reads the device again. A change that is not
+in effect gets an error.
+
+A failed step does not stop the steps that do not depend on it. The changes of a port with a failed step get an error:
+
+- When a write of step 1 or 2 fails for a port, the driver does not change this bridge port. It keeps its old PVID.
+- When a step of a port fails, the driver does not remove the old VLANs of this port. It also does not remove a VLAN
+  entry that the port must leave first.
+- When a write of step 4 fails, the port already has its new PVID, and it can also keep old VLANs.
+
+When the plan has only a PVID change for a port, the driver never changes the frame types or the ingress filtering of
+this port. When the new PVID needs other frame types than `admit-only-vlan-tagged`, the change gets an error.
 
 ## Protected ports
 
@@ -265,6 +283,10 @@ full list:
 ```
 
 Here `ether2` is a port that had VLAN 20 before, and `ether1` is the uplink.
+
+Do this when no apply runs. RouterOS has no compare-and-set. The driver reads the table again directly before each
+write, but a change by hand in the few milliseconds between the read and the write can be lost. Print the entry
+afterwards and check it.
 
 ## VLANs of the device itself
 
@@ -300,7 +322,12 @@ unibridge to the management subnet of the device.
 - RouterOS runs the requests of one user one at a time. Do not use the user of unibridge for other tools.
 - The web service of RouterOS has a session limit (`max-sessions`, 20 on the tested versions).
 - One bridge only. Other bridges are not changed.
+- On some devices a VLAN can span several switch chips, or hardware ports and software ports. There RouterOS can add
+  dynamic VLAN entries for the CPU by itself (`added by switch-cpu` in the manual). The driver can then take the VLAN
+  as a [VLAN of the device](#vlans-of-the-device-itself) and keep its entry when UniFi removes the VLAN. This is not
+  tested, because CHR has no switch chip.
 - A collect takes 6 requests. A poll of 10 s or more is a good value.
+- An apply reads the VLAN table once more for each write to it.
 - No speed setting, no mirror, no LAG, no port names, no PoE, no FDB.
 - The changes are in the running configuration and in the flash at once. RouterOS has no separate save.
 

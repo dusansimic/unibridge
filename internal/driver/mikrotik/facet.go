@@ -15,35 +15,40 @@ import (
 )
 
 type monitorRecord struct {
-	Name       string `json:"name"`
+	ID         string `json:".id"`
 	Rate       string `json:"rate"`
 	FullDuplex string `json:"full-duplex"`
 	Supported  string `json:"supported"`
 }
 
-// monitor reads live values of the ethernet interfaces. It is a POST, but it changes nothing.
-func (t *Target) monitor(ctx context.Context, names []string, properties string) (map[string]monitorRecord, error) {
+// monitor reads live values of the ethernet interfaces, by their ID. It is a POST, but it changes nothing. It names
+// the interfaces by ID: RouterOS reads a name like "1" as a position in its list, and finds no name with a quote.
+func (t *Target) monitor(ctx context.Context, ifs []ifaceRecord, properties string) (map[string]monitorRecord, error) {
+	ids := make([]string, len(ifs))
+	for i, p := range ifs {
+		ids[i] = p.ID
+	}
 	var list []monitorRecord
-	body := map[string]string{"numbers": strings.Join(names, ","), "once": "", ".proplist": properties}
+	body := map[string]string{"numbers": strings.Join(ids, ","), "once": "", ".proplist": ".id," + properties}
 	if err := t.c.do(ctx, "POST", menuEthernet+"/monitor", body, &list); err != nil {
 		return nil, err
 	}
 	out := make(map[string]monitorRecord, len(list))
 	for _, m := range list {
-		out[m.Name] = m
+		out[m.ID] = m
 	}
 	return out, nil
 }
 
 // linkSpeeds reads the supported link speeds of the ports, port 1 first. A CHR reports none.
-func (t *Target) linkSpeeds(ctx context.Context, names []string) ([][]int32, error) {
-	mon, err := t.monitor(ctx, names, "name,supported")
+func (t *Target) linkSpeeds(ctx context.Context, ports []ifaceRecord) ([][]int32, error) {
+	mon, err := t.monitor(ctx, ports, "supported")
 	if err != nil {
 		return nil, err
 	}
-	out := make([][]int32, len(names))
-	for i, name := range names {
-		for _, mode := range splitList(mon[name].Supported) {
+	out := make([][]int32, len(ports))
+	for i, p := range ports {
+		for _, mode := range splitList(mon[p.ID].Supported) {
 			speed, _, _ := strings.Cut(mode, "-") // "10G-baseSR-LR"
 			if mbps := parseMbps(speed); mbps > 0 {
 				out[i] = append(out[i], mbps)
@@ -126,11 +131,11 @@ func (t *Target) CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchS
 	if err != nil {
 		return nil, t.wrap("collect", err)
 	}
-	names := make([]string, len(st.ports))
+	ifs := make([]ifaceRecord, len(st.ports))
 	for i, p := range st.ports {
-		names[i] = p.Name
+		ifs[i] = p.ifaceRecord
 	}
-	mon, err := t.monitor(ctx, names, "name,status,rate,full-duplex")
+	mon, err := t.monitor(ctx, ifs, "status,rate,full-duplex")
 	if err != nil {
 		return nil, t.wrap("collect", err)
 	}
@@ -144,7 +149,7 @@ func (t *Target) CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchS
 			RxErrors: num(p.RxError), TxErrors: num(p.TxError),
 		}
 		if ps.LinkUp = ps.Enabled && p.Running == "true"; ps.LinkUp {
-			m := mon[p.Name]
+			m := mon[p.ID]
 			ps.SpeedMbps, ps.FullDuplex = parseMbps(m.Rate), m.FullDuplex == "true"
 		}
 		snap.Ports = append(snap.Ports, ps)

@@ -35,6 +35,8 @@ const (
 const (
 	defaultVLAN = 1
 	maxVLAN     = 4094
+	// maxDynamicVLANs limits the VLAN IDs of all dynamic entries together. A short text like "1-4094" is many IDs.
+	maxDynamicVLANs = 1 << 20
 )
 
 type ifaceRecord struct {
@@ -302,6 +304,7 @@ func (t *Target) addBridgePorts(st *state, ports []portRecord) error {
 
 // addRows reads the VLAN table entries of the bridge.
 func (st *state) addRows(rows []rowRecord) error {
+	dynamicVLANs := 0
 	for _, r := range rows {
 		if r.Bridge != st.bridge {
 			continue
@@ -312,6 +315,9 @@ func (st *state) addRows(rows []rowRecord) error {
 			if err != nil {
 				return err
 			}
+			if dynamicVLANs += len(ids); dynamicVLANs > maxDynamicVLANs {
+				return fmt.Errorf("the dynamic VLAN table entries of the device have more than %d VLAN IDs", maxDynamicVLANs)
+			}
 			e.vlans = ids
 			st.dynamic = append(st.dynamic, e)
 			continue
@@ -319,7 +325,7 @@ func (st *state) addRows(rows []rowRecord) error {
 		v := atoi(r.VLANIDs)
 		switch {
 		case v < 1 || v > maxVLAN:
-			return fmt.Errorf("VLAN table entry %q has more than one VLAN ID: split it, one entry for each VLAN", r.VLANIDs)
+			return fmt.Errorf("VLAN table entry %.100q has more than one VLAN ID: split it, one entry for each VLAN", r.VLANIDs)
 		case r.Disabled == "true":
 			return fmt.Errorf("the VLAN table entry of VLAN %d is disabled, enable it or remove it", v)
 		case st.static[v] != nil:
@@ -394,11 +400,16 @@ func (st *state) membership(name string) (tagged, untagged vlanSet) {
 	tagged, untagged = st.configured(name)
 	m := st.memberOf(name)
 	for _, e := range st.dynamic {
+		// The lists are searched once for each entry, not once for each VLAN of a range.
+		isTagged, isUntagged := slices.Contains(e.tagged, name), slices.Contains(e.untagged, name)
+		if !isTagged && !isUntagged {
+			continue
+		}
 		for _, v := range e.vlans {
-			if slices.Contains(e.tagged, name) {
+			if isTagged {
 				tagged[v] = true
 			}
-			if slices.Contains(e.untagged, name) && (m == nil || v != m.pvid) {
+			if isUntagged && (m == nil || v != m.pvid) {
 				untagged[v] = true
 			}
 		}
@@ -497,21 +508,35 @@ func splitList(s string) []string {
 	return strings.Split(s, ",")
 }
 
-// parseVLANs reads "10" or "100-103,110".
+// parseVLANs reads "10" or "100-103,110". The result is sorted and has each VLAN once. A hostile text costs little:
+// the number of parts has a limit, and overlapping ranges are expanded once.
 func parseVLANs(s string) ([]int, error) {
-	var out []int
-	for _, part := range strings.Split(s, ",") {
+	bad := func() ([]int, error) {
+		return nil, fmt.Errorf("the device reports the VLAN IDs %.100q, that is not readable", s)
+	}
+	if strings.Count(s, ",") >= maxVLAN {
+		return bad()
+	}
+	var ranges [][2]int
+	for part := range strings.SplitSeq(s, ",") {
 		lo, hi, isRange := strings.Cut(part, "-")
 		if !isRange {
 			hi = lo
 		}
 		a, b := atoi(lo), atoi(hi)
 		if a < 1 || b > maxVLAN || a > b {
-			return nil, fmt.Errorf("the device reports the VLAN IDs %q, that is not readable", s)
+			return bad()
 		}
-		for v := a; v <= b; v++ {
+		ranges = append(ranges, [2]int{a, b})
+	}
+	slices.SortFunc(ranges, func(x, y [2]int) int { return x[0] - y[0] })
+	var out []int
+	next := 1 // the lowest VLAN that can still be new
+	for _, r := range ranges {
+		for v := max(r[0], next); v <= r[1]; v++ {
 			out = append(out, v)
 		}
+		next = max(next, r[1]+1)
 	}
 	return out, nil
 }

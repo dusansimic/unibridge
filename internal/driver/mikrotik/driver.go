@@ -171,9 +171,7 @@ func (t *Target) discover(ctx context.Context, protected []int32) error {
 	}
 	// A wrong port number protects the wrong port, so show the numbers.
 	list := make([]string, len(ports))
-	names := make([]string, len(ports))
 	for i, p := range ports {
-		names[i] = p.Name
 		list[i] = fmt.Sprintf("%d=%s", i+1, p.Name)
 		if !t.byName && p.Name != p.hwName() {
 			list[i] += " (" + p.hwName() + ")"
@@ -186,7 +184,7 @@ func (t *Target) discover(ctx context.Context, protected []int32) error {
 		return err
 	}
 	t.bridge = st.bridge
-	t.speeds, err = t.linkSpeeds(ctx, names)
+	t.speeds, err = t.linkSpeeds(ctx, ports)
 	return err
 }
 
