@@ -29,6 +29,8 @@ const (
 type Options struct {
 	Store   store.Store
 	Runtime core.Runtime
+	// Config changes the targets. Nil: ConfigService answers unimplemented.
+	Config ConfigManager
 	// SessionTTL is the absolute session lifetime. Default 7 days.
 	SessionTTL time.Duration
 	// IdleTTL is the maximum time between two requests of a session. Default 24 hours.
@@ -47,6 +49,7 @@ type Options struct {
 type Server struct {
 	store    store.Store
 	runtime  core.Runtime
+	config   ConfigManager
 	log      *slog.Logger
 	version  string
 	secure   bool
@@ -82,6 +85,7 @@ func New(opts Options) (*Server, error) {
 	s := &Server{
 		store:    opts.Store,
 		runtime:  opts.Runtime,
+		config:   opts.Config,
 		log:      opts.Logger,
 		version:  opts.Version,
 		secure:   opts.SecureCookies,
@@ -108,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle(adminv1connect.NewUnitServiceHandler(&unitService{s: s}, icpt))
 	mux.Handle(adminv1connect.NewPlanServiceHandler(&planService{s: s}, icpt))
 	mux.Handle(adminv1connect.NewEventServiceHandler(&eventService{s: s}, icpt))
+	mux.Handle(adminv1connect.NewConfigServiceHandler(&configService{s: s}, icpt))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")

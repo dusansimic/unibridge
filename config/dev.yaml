@@ -12,6 +12,7 @@ database:
 log:
   format: text
 
+# Imported into the database at the first start, then ignored. After a change here, run `mise run db:reset` to import again.
 targets:
   - name: lab-8
     driver: sim

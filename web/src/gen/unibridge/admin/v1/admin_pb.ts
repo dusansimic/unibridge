@@ -6,8 +6,8 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { file_google_protobuf_struct, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { Duration, Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_duration, file_google_protobuf_struct, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { ApplyResult, Change, SwitchInfo, SwitchSnapshot } from "../../model/v1/model_pb";
 import { file_unibridge_model_v1_model } from "../../model/v1/model_pb";
 import type { JsonObject, Message } from "@bufbuild/protobuf";
@@ -16,7 +16,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file unibridge/admin/v1/admin.proto.
  */
 export const file_unibridge_admin_v1_admin: GenFile = /*@__PURE__*/
-  fileDesc("Ch51bmlicmlkZ2UvYWRtaW4vdjEvYWRtaW4ucHJvdG8SEnVuaWJyaWRnZS5hZG1pbi52MSJmCgRVc2VyEgoKAmlkGAEgASgDEhAKCHVzZXJuYW1lGAIgASgJEhAKCGlzX2FkbWluGAMgASgIEi4KCmNyZWF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIvsBCgdTZXNzaW9uEgoKAmlkGAEgASgJEg8KB3VzZXJfaWQYAiABKAMSEAoIdXNlcm5hbWUYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF9zZWVuX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgp1c2VyX2FnZW50GAcgASgJEgoKAmlwGAggASgJEg8KB2N1cnJlbnQYCSABKAgiMgoMTG9naW5SZXF1ZXN0EhAKCHVzZXJuYW1lGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIjcKDUxvZ2luUmVzcG9uc2USJgoEdXNlchgBIAEoCzIYLnVuaWJyaWRnZS5hZG1pbi52MS5Vc2VyIg8KDUxvZ291dFJlcXVlc3QiEAoOTG9nb3V0UmVzcG9uc2UiCwoJTWVSZXF1ZXN0IjQKCk1lUmVzcG9uc2USJgoEdXNlchgBIAEoCzIYLnVuaWJyaWRnZS5hZG1pbi52MS5Vc2VyIhIKEExpc3RVc2Vyc1JlcXVlc3QiPAoRTGlzdFVzZXJzUmVzcG9uc2USJwoFdXNlcnMYASADKAsyGC51bmlicmlkZ2UuYWRtaW4udjEuVXNlciJJChFDcmVhdGVVc2VyUmVxdWVzdBIQCgh1c2VybmFtZRgBIAEoCRIQCghwYXNzd29yZBgCIAEoCRIQCghpc19hZG1pbhgDIAEoCCI8ChJDcmVhdGVVc2VyUmVzcG9uc2USJgoEdXNlchgBIAEoCzIYLnVuaWJyaWRnZS5hZG1pbi52MS5Vc2VyIh8KEURlbGV0ZVVzZXJSZXF1ZXN0EgoKAmlkGAEgASgDIhQKEkRlbGV0ZVVzZXJSZXNwb25zZSJUChVDaGFuZ2VQYXNzd29yZFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoAxIUCgxvbGRfcGFzc3dvcmQYAiABKAkSFAoMbmV3X3Bhc3N3b3JkGAMgASgJIhgKFkNoYW5nZVBhc3N3b3JkUmVzcG9uc2UiOQoTTGlzdFNlc3Npb25zUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgDEhEKCWFsbF91c2VycxgCIAEoCCJFChRMaXN0U2Vzc2lvbnNSZXNwb25zZRItCghzZXNzaW9ucxgBIAMoCzIbLnVuaWJyaWRnZS5hZG1pbi52MS5TZXNzaW9uIiIKFFJldm9rZVNlc3Npb25SZXF1ZXN0EgoKAmlkGAEgASgJIhcKFVJldm9rZVNlc3Npb25SZXNwb25zZSJICgdQb3J0TWFwEg4KBnVwbGluaxgBIAEoBRIRCglwcm90ZWN0ZWQYAiADKAUSGgoScHJvZmlsZV9wb3J0X2NvdW50GAMgASgFIroECgRVbml0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDgoGdGFyZ2V0GAMgASgJEg4KBmRyaXZlchgEIAEoCRINCgVtb2RlbBgFIAEoCRIVCg1tb2RlbF9kaXNwbGF5GAYgASgJEgsKA21hYxgHIAEoCRIOCgZzZXJpYWwYCCABKAkSLgoGaGVhbHRoGAkgASgOMh4udW5pYnJpZGdlLmFkbWluLnYxLlVuaXRIZWFsdGgSNQoMaW5mb3JtX3N0YXRlGAogASgOMh8udW5pYnJpZGdlLmFkbWluLnYxLkluZm9ybVN0YXRlEg8KB2Fkb3B0ZWQYCyABKAgSLwoLbGFzdF9pbmZvcm0YDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGxhc3RfY29sbGVjdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEgoKbGFzdF9lcnJvchgOIAEoCRIzCgtzd2l0Y2hfaW5mbxgPIAEoCzIeLnVuaWJyaWRnZS5tb2RlbC52MS5Td2l0Y2hJbmZvEjQKCHNuYXBzaG90GBAgASgLMiIudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFNuYXBzaG90Ei0KCHBvcnRfbWFwGBEgASgLMhsudW5pYnJpZGdlLmFkbWluLnYxLlBvcnRNYXASFAoMaGVsZF9wbGFuX2lkGBIgASgDEhYKDmNvbnRyb2xsZXJfdXJsGBMgASgJIpoBCgxVbmhhbmRsZWRLZXkSDwoHdW5pdF9pZBgBIAEoCRILCgNrZXkYAiABKAkSLgoKZmlyc3Rfc2VlbhgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbGFzdF9zZWVuGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVjb3VudBgFIAEoAyISChBMaXN0VW5pdHNSZXF1ZXN0IjwKEUxpc3RVbml0c1Jlc3BvbnNlEicKBXVuaXRzGAEgAygLMhgudW5pYnJpZGdlLmFkbWluLnYxLlVuaXQiHAoOR2V0VW5pdFJlcXVlc3QSCgoCaWQYASABKAkiOQoPR2V0VW5pdFJlc3BvbnNlEiYKBHVuaXQYASABKAsyGC51bmlicmlkZ2UuYWRtaW4udjEuVW5pdCIrChhMaXN0VW5oYW5kbGVkS2V5c1JlcXVlc3QSDwoHdW5pdF9pZBgBIAEoCSJLChlMaXN0VW5oYW5kbGVkS2V5c1Jlc3BvbnNlEi4KBGtleXMYASADKAsyIC51bmlicmlkZ2UuYWRtaW4udjEuVW5oYW5kbGVkS2V5IisKC0NvbW1pdEVycm9yEgsKA2tleRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJIocDCgRQbGFuEgoKAmlkGAEgASgDEg8KB3VuaXRfaWQYAiABKAkSEgoKY2ZndmVyc2lvbhgDIAEoCRIuCgZzdGF0dXMYBCABKA4yHi51bmlicmlkZ2UuYWRtaW4udjEuUGxhblN0YXR1cxIrCgdjaGFuZ2VzGAUgAygLMhoudW5pYnJpZGdlLm1vZGVsLnYxLkNoYW5nZRIUCgxnYXRlX3JlYXNvbnMYBiADKAkSNgoNY29tbWl0X2Vycm9ycxgHIAMoCzIfLnVuaWJyaWRnZS5hZG1pbi52MS5Db21taXRFcnJvchIuCgpjcmVhdGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpkZWNpZGVkX2J5GAkgASgJEi4KCmRlY2lkZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KBnJlc3VsdBgLIAEoCzIfLnVuaWJyaWRnZS5tb2RlbC52MS5BcHBseVJlc3VsdCJTChBMaXN0UGxhbnNSZXF1ZXN0Ei4KBnN0YXR1cxgBIAEoDjIeLnVuaWJyaWRnZS5hZG1pbi52MS5QbGFuU3RhdHVzEg8KB3VuaXRfaWQYAiABKAkiPAoRTGlzdFBsYW5zUmVzcG9uc2USJwoFcGxhbnMYASADKAsyGC51bmlicmlkZ2UuYWRtaW4udjEuUGxhbiIcCg5HZXRQbGFuUmVxdWVzdBIKCgJpZBgBIAEoAyI5Cg9HZXRQbGFuUmVzcG9uc2USJgoEcGxhbhgBIAEoCzIYLnVuaWJyaWRnZS5hZG1pbi52MS5QbGFuIiAKEkFwcHJvdmVQbGFuUmVxdWVzdBIKCgJpZBgBIAEoAyI9ChNBcHByb3ZlUGxhblJlc3BvbnNlEiYKBHBsYW4YASABKAsyGC51bmlicmlkZ2UuYWRtaW4udjEuUGxhbiKSAQoFRXZlbnQSCgoCaWQYASABKAMSDwoHdW5pdF9pZBgCIAEoCRIMCgRraW5kGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSJQoEZGF0YRgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSJgoCYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkYKEUxpc3RFdmVudHNSZXF1ZXN0Eg8KB3VuaXRfaWQYASABKAkSDQoFbGltaXQYAiABKAUSEQoJYmVmb3JlX2lkGAMgASgDIj8KEkxpc3RFdmVudHNSZXNwb25zZRIpCgZldmVudHMYASADKAsyGS51bmlicmlkZ2UuYWRtaW4udjEuRXZlbnQiFAoSV2F0Y2hFdmVudHNSZXF1ZXN0Ij8KE1dhdGNoRXZlbnRzUmVzcG9uc2USKAoFZXZlbnQYASABKAsyGS51bmlicmlkZ2UuYWRtaW4udjEuRXZlbnQqdwoKVW5pdEhlYWx0aBIbChdVTklUX0hFQUxUSF9VTlNQRUNJRklFRBAAEhgKFFVOSVRfSEVBTFRIX1NUQVJUSU5HEAESFwoTVU5JVF9IRUFMVEhfSEVBTFRIWRACEhkKFVVOSVRfSEVBTFRIX1VOSEVBTFRIWRADKpUBCgtJbmZvcm1TdGF0ZRIcChhJTkZPUk1fU1RBVEVfVU5TUEVDSUZJRUQQABIYChRJTkZPUk1fU1RBVEVfREVGQVVMVBABEhkKFUlORk9STV9TVEFURV9BRE9QVElORxACEhoKFklORk9STV9TVEFURV9DT05ORUNURUQQAxIXChNJTkZPUk1fU1RBVEVfUEFVU0VEEAQqqgEKClBsYW5TdGF0dXMSGwoXUExBTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIUChBQTEFOX1NUQVRVU19IRUxEEAESFwoTUExBTl9TVEFUVVNfQVBQTElFRBACEhYKElBMQU5fU1RBVFVTX0ZBSUxFRBADEhoKFlBMQU5fU1RBVFVTX1NVUEVSU0VERUQQBBIcChhQTEFOX1NUQVRVU19BVVRPX0FQUExJRUQQBTLxAQoLQXV0aFNlcnZpY2USTAoFTG9naW4SIC51bmlicmlkZ2UuYWRtaW4udjEuTG9naW5SZXF1ZXN0GiEudW5pYnJpZGdlLmFkbWluLnYxLkxvZ2luUmVzcG9uc2USTwoGTG9nb3V0EiEudW5pYnJpZGdlLmFkbWluLnYxLkxvZ291dFJlcXVlc3QaIi51bmlicmlkZ2UuYWRtaW4udjEuTG9nb3V0UmVzcG9uc2USQwoCTWUSHS51bmlicmlkZ2UuYWRtaW4udjEuTWVSZXF1ZXN0Gh4udW5pYnJpZGdlLmFkbWluLnYxLk1lUmVzcG9uc2Uy0wQKC1VzZXJTZXJ2aWNlElgKCUxpc3RVc2VycxIkLnVuaWJyaWRnZS5hZG1pbi52MS5MaXN0VXNlcnNSZXF1ZXN0GiUudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RVc2Vyc1Jlc3BvbnNlElsKCkNyZWF0ZVVzZXISJS51bmlicmlkZ2UuYWRtaW4udjEuQ3JlYXRlVXNlclJlcXVlc3QaJi51bmlicmlkZ2UuYWRtaW4udjEuQ3JlYXRlVXNlclJlc3BvbnNlElsKCkRlbGV0ZVVzZXISJS51bmlicmlkZ2UuYWRtaW4udjEuRGVsZXRlVXNlclJlcXVlc3QaJi51bmlicmlkZ2UuYWRtaW4udjEuRGVsZXRlVXNlclJlc3BvbnNlEmcKDkNoYW5nZVBhc3N3b3JkEikudW5pYnJpZGdlLmFkbWluLnYxLkNoYW5nZVBhc3N3b3JkUmVxdWVzdBoqLnVuaWJyaWRnZS5hZG1pbi52MS5DaGFuZ2VQYXNzd29yZFJlc3BvbnNlEmEKDExpc3RTZXNzaW9ucxInLnVuaWJyaWRnZS5hZG1pbi52MS5MaXN0U2Vzc2lvbnNSZXF1ZXN0GigudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEmQKDVJldm9rZVNlc3Npb24SKC51bmlicmlkZ2UuYWRtaW4udjEuUmV2b2tlU2Vzc2lvblJlcXVlc3QaKS51bmlicmlkZ2UuYWRtaW4udjEuUmV2b2tlU2Vzc2lvblJlc3BvbnNlMq0CCgtVbml0U2VydmljZRJYCglMaXN0VW5pdHMSJC51bmlicmlkZ2UuYWRtaW4udjEuTGlzdFVuaXRzUmVxdWVzdBolLnVuaWJyaWRnZS5hZG1pbi52MS5MaXN0VW5pdHNSZXNwb25zZRJSCgdHZXRVbml0EiIudW5pYnJpZGdlLmFkbWluLnYxLkdldFVuaXRSZXF1ZXN0GiMudW5pYnJpZGdlLmFkbWluLnYxLkdldFVuaXRSZXNwb25zZRJwChFMaXN0VW5oYW5kbGVkS2V5cxIsLnVuaWJyaWRnZS5hZG1pbi52MS5MaXN0VW5oYW5kbGVkS2V5c1JlcXVlc3QaLS51bmlicmlkZ2UuYWRtaW4udjEuTGlzdFVuaGFuZGxlZEtleXNSZXNwb25zZTKbAgoLUGxhblNlcnZpY2USWAoJTGlzdFBsYW5zEiQudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RQbGFuc1JlcXVlc3QaJS51bmlicmlkZ2UuYWRtaW4udjEuTGlzdFBsYW5zUmVzcG9uc2USUgoHR2V0UGxhbhIiLnVuaWJyaWRnZS5hZG1pbi52MS5HZXRQbGFuUmVxdWVzdBojLnVuaWJyaWRnZS5hZG1pbi52MS5HZXRQbGFuUmVzcG9uc2USXgoLQXBwcm92ZVBsYW4SJi51bmlicmlkZ2UuYWRtaW4udjEuQXBwcm92ZVBsYW5SZXF1ZXN0GicudW5pYnJpZGdlLmFkbWluLnYxLkFwcHJvdmVQbGFuUmVzcG9uc2UyzQEKDEV2ZW50U2VydmljZRJbCgpMaXN0RXZlbnRzEiUudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RFdmVudHNSZXF1ZXN0GiYudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RFdmVudHNSZXNwb25zZRJgCgtXYXRjaEV2ZW50cxImLnVuaWJyaWRnZS5hZG1pbi52MS5XYXRjaEV2ZW50c1JlcXVlc3QaJy51bmlicmlkZ2UuYWRtaW4udjEuV2F0Y2hFdmVudHNSZXNwb25zZTABQklaR2dpdGh1Yi5jb20vZHVzYW5zaW1pYy91bmlicmlkZ2UvaW50ZXJuYWwvZ2VuL3VuaWJyaWRnZS9hZG1pbi92MTthZG1pbnYxYgZwcm90bzM", [file_google_protobuf_struct, file_google_protobuf_timestamp, file_unibridge_model_v1_model]);
+  fileDesc("Ch51bmlicmlkZ2UvYWRtaW4vdjEvYWRtaW4ucHJvdG8SEnVuaWJyaWRnZS5hZG1pbi52MSJmCgRVc2VyEgoKAmlkGAEgASgDEhAKCHVzZXJuYW1lGAIgASgJEhAKCGlzX2FkbWluGAMgASgIEi4KCmNyZWF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIvsBCgdTZXNzaW9uEgoKAmlkGAEgASgJEg8KB3VzZXJfaWQYAiABKAMSEAoIdXNlcm5hbWUYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF9zZWVuX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgp1c2VyX2FnZW50GAcgASgJEgoKAmlwGAggASgJEg8KB2N1cnJlbnQYCSABKAgiMgoMTG9naW5SZXF1ZXN0EhAKCHVzZXJuYW1lGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIjcKDUxvZ2luUmVzcG9uc2USJgoEdXNlchgBIAEoCzIYLnVuaWJyaWRnZS5hZG1pbi52MS5Vc2VyIg8KDUxvZ291dFJlcXVlc3QiEAoOTG9nb3V0UmVzcG9uc2UiCwoJTWVSZXF1ZXN0IjQKCk1lUmVzcG9uc2USJgoEdXNlchgBIAEoCzIYLnVuaWJyaWRnZS5hZG1pbi52MS5Vc2VyIhIKEExpc3RVc2Vyc1JlcXVlc3QiPAoRTGlzdFVzZXJzUmVzcG9uc2USJwoFdXNlcnMYASADKAsyGC51bmlicmlkZ2UuYWRtaW4udjEuVXNlciJJChFDcmVhdGVVc2VyUmVxdWVzdBIQCgh1c2VybmFtZRgBIAEoCRIQCghwYXNzd29yZBgCIAEoCRIQCghpc19hZG1pbhgDIAEoCCI8ChJDcmVhdGVVc2VyUmVzcG9uc2USJgoEdXNlchgBIAEoCzIYLnVuaWJyaWRnZS5hZG1pbi52MS5Vc2VyIh8KEURlbGV0ZVVzZXJSZXF1ZXN0EgoKAmlkGAEgASgDIhQKEkRlbGV0ZVVzZXJSZXNwb25zZSJUChVDaGFuZ2VQYXNzd29yZFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoAxIUCgxvbGRfcGFzc3dvcmQYAiABKAkSFAoMbmV3X3Bhc3N3b3JkGAMgASgJIhgKFkNoYW5nZVBhc3N3b3JkUmVzcG9uc2UiOQoTTGlzdFNlc3Npb25zUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgDEhEKCWFsbF91c2VycxgCIAEoCCJFChRMaXN0U2Vzc2lvbnNSZXNwb25zZRItCghzZXNzaW9ucxgBIAMoCzIbLnVuaWJyaWRnZS5hZG1pbi52MS5TZXNzaW9uIiIKFFJldm9rZVNlc3Npb25SZXF1ZXN0EgoKAmlkGAEgASgJIhcKFVJldm9rZVNlc3Npb25SZXNwb25zZSJICgdQb3J0TWFwEg4KBnVwbGluaxgBIAEoBRIRCglwcm90ZWN0ZWQYAiADKAUSGgoScHJvZmlsZV9wb3J0X2NvdW50GAMgASgFIroECgRVbml0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDgoGdGFyZ2V0GAMgASgJEg4KBmRyaXZlchgEIAEoCRINCgVtb2RlbBgFIAEoCRIVCg1tb2RlbF9kaXNwbGF5GAYgASgJEgsKA21hYxgHIAEoCRIOCgZzZXJpYWwYCCABKAkSLgoGaGVhbHRoGAkgASgOMh4udW5pYnJpZGdlLmFkbWluLnYxLlVuaXRIZWFsdGgSNQoMaW5mb3JtX3N0YXRlGAogASgOMh8udW5pYnJpZGdlLmFkbWluLnYxLkluZm9ybVN0YXRlEg8KB2Fkb3B0ZWQYCyABKAgSLwoLbGFzdF9pbmZvcm0YDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGxhc3RfY29sbGVjdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEgoKbGFzdF9lcnJvchgOIAEoCRIzCgtzd2l0Y2hfaW5mbxgPIAEoCzIeLnVuaWJyaWRnZS5tb2RlbC52MS5Td2l0Y2hJbmZvEjQKCHNuYXBzaG90GBAgASgLMiIudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFNuYXBzaG90Ei0KCHBvcnRfbWFwGBEgASgLMhsudW5pYnJpZGdlLmFkbWluLnYxLlBvcnRNYXASFAoMaGVsZF9wbGFuX2lkGBIgASgDEhYKDmNvbnRyb2xsZXJfdXJsGBMgASgJIpoBCgxVbmhhbmRsZWRLZXkSDwoHdW5pdF9pZBgBIAEoCRILCgNrZXkYAiABKAkSLgoKZmlyc3Rfc2VlbhgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbGFzdF9zZWVuGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVjb3VudBgFIAEoAyISChBMaXN0VW5pdHNSZXF1ZXN0IjwKEUxpc3RVbml0c1Jlc3BvbnNlEicKBXVuaXRzGAEgAygLMhgudW5pYnJpZGdlLmFkbWluLnYxLlVuaXQiHAoOR2V0VW5pdFJlcXVlc3QSCgoCaWQYASABKAkiOQoPR2V0VW5pdFJlc3BvbnNlEiYKBHVuaXQYASABKAsyGC51bmlicmlkZ2UuYWRtaW4udjEuVW5pdCIrChhMaXN0VW5oYW5kbGVkS2V5c1JlcXVlc3QSDwoHdW5pdF9pZBgBIAEoCSJLChlMaXN0VW5oYW5kbGVkS2V5c1Jlc3BvbnNlEi4KBGtleXMYASADKAsyIC51bmlicmlkZ2UuYWRtaW4udjEuVW5oYW5kbGVkS2V5IisKC0NvbW1pdEVycm9yEgsKA2tleRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJIocDCgRQbGFuEgoKAmlkGAEgASgDEg8KB3VuaXRfaWQYAiABKAkSEgoKY2ZndmVyc2lvbhgDIAEoCRIuCgZzdGF0dXMYBCABKA4yHi51bmlicmlkZ2UuYWRtaW4udjEuUGxhblN0YXR1cxIrCgdjaGFuZ2VzGAUgAygLMhoudW5pYnJpZGdlLm1vZGVsLnYxLkNoYW5nZRIUCgxnYXRlX3JlYXNvbnMYBiADKAkSNgoNY29tbWl0X2Vycm9ycxgHIAMoCzIfLnVuaWJyaWRnZS5hZG1pbi52MS5Db21taXRFcnJvchIuCgpjcmVhdGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpkZWNpZGVkX2J5GAkgASgJEi4KCmRlY2lkZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KBnJlc3VsdBgLIAEoCzIfLnVuaWJyaWRnZS5tb2RlbC52MS5BcHBseVJlc3VsdCJTChBMaXN0UGxhbnNSZXF1ZXN0Ei4KBnN0YXR1cxgBIAEoDjIeLnVuaWJyaWRnZS5hZG1pbi52MS5QbGFuU3RhdHVzEg8KB3VuaXRfaWQYAiABKAkiPAoRTGlzdFBsYW5zUmVzcG9uc2USJwoFcGxhbnMYASADKAsyGC51bmlicmlkZ2UuYWRtaW4udjEuUGxhbiIcCg5HZXRQbGFuUmVxdWVzdBIKCgJpZBgBIAEoAyI5Cg9HZXRQbGFuUmVzcG9uc2USJgoEcGxhbhgBIAEoCzIYLnVuaWJyaWRnZS5hZG1pbi52MS5QbGFuIiAKEkFwcHJvdmVQbGFuUmVxdWVzdBIKCgJpZBgBIAEoAyI9ChNBcHByb3ZlUGxhblJlc3BvbnNlEiYKBHBsYW4YASABKAsyGC51bmlicmlkZ2UuYWRtaW4udjEuUGxhbiKSAQoFRXZlbnQSCgoCaWQYASABKAMSDwoHdW5pdF9pZBgCIAEoCRIMCgRraW5kGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSJQoEZGF0YRgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSJgoCYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkYKEUxpc3RFdmVudHNSZXF1ZXN0Eg8KB3VuaXRfaWQYASABKAkSDQoFbGltaXQYAiABKAUSEQoJYmVmb3JlX2lkGAMgASgDIj8KEkxpc3RFdmVudHNSZXNwb25zZRIpCgZldmVudHMYASADKAsyGS51bmlicmlkZ2UuYWRtaW4udjEuRXZlbnQiFAoSV2F0Y2hFdmVudHNSZXF1ZXN0Ij8KE1dhdGNoRXZlbnRzUmVzcG9uc2USKAoFZXZlbnQYASABKAsyGS51bmlicmlkZ2UuYWRtaW4udjEuRXZlbnQiOQoGU2VjcmV0EgsKA2VudhgBIAEoCRIOCgZzdG9yZWQYAiABKAgSEgoFdmFsdWUYAyABKAlCA4ABASKNAQoIUG9ydFNwZWMSDgoGdXBsaW5rGAEgASgFEhEKCXByb3RlY3RlZBgCIAMoBRIyCgNtYXAYAyADKAsyJS51bmlicmlkZ2UuYWRtaW4udjEuUG9ydFNwZWMuTWFwRW50cnkaKgoITWFwRW50cnkSCwoDa2V5GAEgASgFEg0KBXZhbHVlGAIgASgFOgI4ASJVCghHYXRlU3BlYxIUCgdlbmFibGVkGAEgASgISACIAQESEQoJbWF4X3BvcnRzGAIgASgFEhQKDGF1dG9fYXBwcm92ZRgDIAMoCUIKCghfZW5hYmxlZCKeAQoIVW5pdFNwZWMSDQoFaW5kZXgYASABKAUSDQoFbW9kZWwYAiABKAkSCwoDbWFjGAMgASgJEg4KBnNlcmlhbBgEIAEoCRIrCgVwb3J0cxgFIAEoCzIcLnVuaWJyaWRnZS5hZG1pbi52MS5Qb3J0U3BlYxIqCgRnYXRlGAYgASgLMhwudW5pYnJpZGdlLmFkbWluLnYxLkdhdGVTcGVjIosECgpUYXJnZXRTcGVjEgwKBG5hbWUYASABKAkSDgoGZHJpdmVyGAIgASgJEg8KB2FkZHJlc3MYAyABKAkSEAoIdXNlcm5hbWUYBCABKAkSFAoMdXNlcm5hbWVfZW52GAUgASgJEiwKCHBhc3N3b3JkGAYgASgLMhoudW5pYnJpZGdlLmFkbWluLnYxLlNlY3JldBI8CgdvcHRpb25zGAcgAygLMisudW5pYnJpZGdlLmFkbWluLnYxLlRhcmdldFNwZWMuT3B0aW9uc0VudHJ5EkkKDnNlY3JldF9vcHRpb25zGAggAygLMjEudW5pYnJpZGdlLmFkbWluLnYxLlRhcmdldFNwZWMuU2VjcmV0T3B0aW9uc0VudHJ5EicKBHBvbGwYCSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFwoPdW5oZWFsdGh5X2FmdGVyGAogASgFEisKBXVuaXRzGAsgAygLMhwudW5pYnJpZGdlLmFkbWluLnYxLlVuaXRTcGVjGi4KDE9wdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGlAKElNlY3JldE9wdGlvbnNFbnRyeRILCgNrZXkYASABKAkSKQoFdmFsdWUYAiABKAsyGi51bmlicmlkZ2UuYWRtaW4udjEuU2VjcmV0OgI4ASKZAQoGVGFyZ2V0EiwKBHNwZWMYASABKAsyHi51bmlicmlkZ2UuYWRtaW4udjEuVGFyZ2V0U3BlYxIMCgRldGFnGAIgASgJEi4KCnVwZGF0ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnVwZGF0ZWRfYnkYBCABKAkSDwoHcHJvYmxlbRgFIAEoCSKEAQoMU2FmZXR5Q2hhbmdlEjIKBGtpbmQYASABKA4yJC51bmlicmlkZ2UuYWRtaW4udjEuU2FmZXR5Q2hhbmdlS2luZBISCgp1bml0X2luZGV4GAIgASgFEg0KBWZpZWxkGAMgASgJEg4KBmJlZm9yZRgEIAEoCRINCgVhZnRlchgFIAEoCSJJChRDb25maXJtYXRpb25SZXF1aXJlZBIxCgdjaGFuZ2VzGAEgAygLMiAudW5pYnJpZGdlLmFkbWluLnYxLlNhZmV0eUNoYW5nZSIUChJMaXN0VGFyZ2V0c1JlcXVlc3QieQoTTGlzdFRhcmdldHNSZXNwb25zZRIrCgd0YXJnZXRzGAEgAygLMhoudW5pYnJpZGdlLmFkbWluLnYxLlRhcmdldBI1CgxmaWxlX3RhcmdldHMYAiABKA4yHy51bmlicmlkZ2UuYWRtaW4udjEuRmlsZVRhcmdldHMiVgoTQ3JlYXRlVGFyZ2V0UmVxdWVzdBIsCgRzcGVjGAEgASgLMh4udW5pYnJpZGdlLmFkbWluLnYxLlRhcmdldFNwZWMSEQoJY29uZmlybWVkGAIgASgIIkIKFENyZWF0ZVRhcmdldFJlc3BvbnNlEioKBnRhcmdldBgBIAEoCzIaLnVuaWJyaWRnZS5hZG1pbi52MS5UYXJnZXQiZAoTVXBkYXRlVGFyZ2V0UmVxdWVzdBIsCgRzcGVjGAEgASgLMh4udW5pYnJpZGdlLmFkbWluLnYxLlRhcmdldFNwZWMSDAoEZXRhZxgCIAEoCRIRCgljb25maXJtZWQYAyABKAgiQgoUVXBkYXRlVGFyZ2V0UmVzcG9uc2USKgoGdGFyZ2V0GAEgASgLMhoudW5pYnJpZGdlLmFkbWluLnYxLlRhcmdldCJEChNEZWxldGVUYXJnZXRSZXF1ZXN0EgwKBG5hbWUYASABKAkSDAoEZXRhZxgCIAEoCRIRCgljb25maXJtZWQYAyABKAgiFgoURGVsZXRlVGFyZ2V0UmVzcG9uc2UiGQoXR2V0Q29uZmlnT3B0aW9uc1JlcXVlc3QikgEKGEdldENvbmZpZ09wdGlvbnNSZXNwb25zZRIxCgdkcml2ZXJzGAEgAygLMiAudW5pYnJpZGdlLmFkbWluLnYxLkRyaXZlck9wdGlvbhIvCgZtb2RlbHMYAiADKAsyHy51bmlicmlkZ2UuYWRtaW4udjEuTW9kZWxPcHRpb24SEgoKZ2F0ZV9ydWxlcxgDIAMoCSIxCgxEcml2ZXJPcHRpb24SDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCSJBCgtNb2RlbE9wdGlvbhINCgVtb2RlbBgBIAEoCRIPCgdkaXNwbGF5GAIgASgJEhIKCnBvcnRfY291bnQYAyABKAUqdwoKVW5pdEhlYWx0aBIbChdVTklUX0hFQUxUSF9VTlNQRUNJRklFRBAAEhgKFFVOSVRfSEVBTFRIX1NUQVJUSU5HEAESFwoTVU5JVF9IRUFMVEhfSEVBTFRIWRACEhkKFVVOSVRfSEVBTFRIX1VOSEVBTFRIWRADKpUBCgtJbmZvcm1TdGF0ZRIcChhJTkZPUk1fU1RBVEVfVU5TUEVDSUZJRUQQABIYChRJTkZPUk1fU1RBVEVfREVGQVVMVBABEhkKFUlORk9STV9TVEFURV9BRE9QVElORxACEhoKFklORk9STV9TVEFURV9DT05ORUNURUQQAxIXChNJTkZPUk1fU1RBVEVfUEFVU0VEEAQqqgEKClBsYW5TdGF0dXMSGwoXUExBTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIUChBQTEFOX1NUQVRVU19IRUxEEAESFwoTUExBTl9TVEFUVVNfQVBQTElFRBACEhYKElBMQU5fU1RBVFVTX0ZBSUxFRBADEhoKFlBMQU5fU1RBVFVTX1NVUEVSU0VERUQQBBIcChhQTEFOX1NUQVRVU19BVVRPX0FQUExJRUQQBSp+CgtGaWxlVGFyZ2V0cxIcChhGSUxFX1RBUkdFVFNfVU5TUEVDSUZJRUQQABIVChFGSUxFX1RBUkdFVFNfTk9ORRABEhgKFEZJTEVfVEFSR0VUU19JR05PUkVEEAISIAocRklMRV9UQVJHRVRTX0lHTk9SRURfQ0hBTkdFRBADKqACChBTYWZldHlDaGFuZ2VLaW5kEiIKHlNBRkVUWV9DSEFOR0VfS0lORF9VTlNQRUNJRklFRBAAEh0KGVNBRkVUWV9DSEFOR0VfS0lORF9VUExJTksQARImCiJTQUZFVFlfQ0hBTkdFX0tJTkRfUFJPVEVDVEVEX1BPUlRTEAISHwobU0FGRVRZX0NIQU5HRV9LSU5EX1BPUlRfTUFQEAMSHQoZU0FGRVRZX0NIQU5HRV9LSU5EX0RFVklDRRAEEh8KG1NBRkVUWV9DSEFOR0VfS0lORF9JREVOVElUWRAFEhsKF1NBRkVUWV9DSEFOR0VfS0lORF9HQVRFEAYSIwofU0FGRVRZX0NIQU5HRV9LSU5EX1VOSVRfUkVNT1ZFRBAHMvEBCgtBdXRoU2VydmljZRJMCgVMb2dpbhIgLnVuaWJyaWRnZS5hZG1pbi52MS5Mb2dpblJlcXVlc3QaIS51bmlicmlkZ2UuYWRtaW4udjEuTG9naW5SZXNwb25zZRJPCgZMb2dvdXQSIS51bmlicmlkZ2UuYWRtaW4udjEuTG9nb3V0UmVxdWVzdBoiLnVuaWJyaWRnZS5hZG1pbi52MS5Mb2dvdXRSZXNwb25zZRJDCgJNZRIdLnVuaWJyaWRnZS5hZG1pbi52MS5NZVJlcXVlc3QaHi51bmlicmlkZ2UuYWRtaW4udjEuTWVSZXNwb25zZTLTBAoLVXNlclNlcnZpY2USWAoJTGlzdFVzZXJzEiQudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RVc2Vyc1JlcXVlc3QaJS51bmlicmlkZ2UuYWRtaW4udjEuTGlzdFVzZXJzUmVzcG9uc2USWwoKQ3JlYXRlVXNlchIlLnVuaWJyaWRnZS5hZG1pbi52MS5DcmVhdGVVc2VyUmVxdWVzdBomLnVuaWJyaWRnZS5hZG1pbi52MS5DcmVhdGVVc2VyUmVzcG9uc2USWwoKRGVsZXRlVXNlchIlLnVuaWJyaWRnZS5hZG1pbi52MS5EZWxldGVVc2VyUmVxdWVzdBomLnVuaWJyaWRnZS5hZG1pbi52MS5EZWxldGVVc2VyUmVzcG9uc2USZwoOQ2hhbmdlUGFzc3dvcmQSKS51bmlicmlkZ2UuYWRtaW4udjEuQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0GioudW5pYnJpZGdlLmFkbWluLnYxLkNoYW5nZVBhc3N3b3JkUmVzcG9uc2USYQoMTGlzdFNlc3Npb25zEicudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RTZXNzaW9uc1JlcXVlc3QaKC51bmlicmlkZ2UuYWRtaW4udjEuTGlzdFNlc3Npb25zUmVzcG9uc2USZAoNUmV2b2tlU2Vzc2lvbhIoLnVuaWJyaWRnZS5hZG1pbi52MS5SZXZva2VTZXNzaW9uUmVxdWVzdBopLnVuaWJyaWRnZS5hZG1pbi52MS5SZXZva2VTZXNzaW9uUmVzcG9uc2UyrQIKC1VuaXRTZXJ2aWNlElgKCUxpc3RVbml0cxIkLnVuaWJyaWRnZS5hZG1pbi52MS5MaXN0VW5pdHNSZXF1ZXN0GiUudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RVbml0c1Jlc3BvbnNlElIKB0dldFVuaXQSIi51bmlicmlkZ2UuYWRtaW4udjEuR2V0VW5pdFJlcXVlc3QaIy51bmlicmlkZ2UuYWRtaW4udjEuR2V0VW5pdFJlc3BvbnNlEnAKEUxpc3RVbmhhbmRsZWRLZXlzEiwudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RVbmhhbmRsZWRLZXlzUmVxdWVzdBotLnVuaWJyaWRnZS5hZG1pbi52MS5MaXN0VW5oYW5kbGVkS2V5c1Jlc3BvbnNlMpsCCgtQbGFuU2VydmljZRJYCglMaXN0UGxhbnMSJC51bmlicmlkZ2UuYWRtaW4udjEuTGlzdFBsYW5zUmVxdWVzdBolLnVuaWJyaWRnZS5hZG1pbi52MS5MaXN0UGxhbnNSZXNwb25zZRJSCgdHZXRQbGFuEiIudW5pYnJpZGdlLmFkbWluLnYxLkdldFBsYW5SZXF1ZXN0GiMudW5pYnJpZGdlLmFkbWluLnYxLkdldFBsYW5SZXNwb25zZRJeCgtBcHByb3ZlUGxhbhImLnVuaWJyaWRnZS5hZG1pbi52MS5BcHByb3ZlUGxhblJlcXVlc3QaJy51bmlicmlkZ2UuYWRtaW4udjEuQXBwcm92ZVBsYW5SZXNwb25zZTLNAQoMRXZlbnRTZXJ2aWNlElsKCkxpc3RFdmVudHMSJS51bmlicmlkZ2UuYWRtaW4udjEuTGlzdEV2ZW50c1JlcXVlc3QaJi51bmlicmlkZ2UuYWRtaW4udjEuTGlzdEV2ZW50c1Jlc3BvbnNlEmAKC1dhdGNoRXZlbnRzEiYudW5pYnJpZGdlLmFkbWluLnYxLldhdGNoRXZlbnRzUmVxdWVzdBonLnVuaWJyaWRnZS5hZG1pbi52MS5XYXRjaEV2ZW50c1Jlc3BvbnNlMAEyhwQKDUNvbmZpZ1NlcnZpY2USXgoLTGlzdFRhcmdldHMSJi51bmlicmlkZ2UuYWRtaW4udjEuTGlzdFRhcmdldHNSZXF1ZXN0GicudW5pYnJpZGdlLmFkbWluLnYxLkxpc3RUYXJnZXRzUmVzcG9uc2USYQoMQ3JlYXRlVGFyZ2V0EicudW5pYnJpZGdlLmFkbWluLnYxLkNyZWF0ZVRhcmdldFJlcXVlc3QaKC51bmlicmlkZ2UuYWRtaW4udjEuQ3JlYXRlVGFyZ2V0UmVzcG9uc2USYQoMVXBkYXRlVGFyZ2V0EicudW5pYnJpZGdlLmFkbWluLnYxLlVwZGF0ZVRhcmdldFJlcXVlc3QaKC51bmlicmlkZ2UuYWRtaW4udjEuVXBkYXRlVGFyZ2V0UmVzcG9uc2USYQoMRGVsZXRlVGFyZ2V0EicudW5pYnJpZGdlLmFkbWluLnYxLkRlbGV0ZVRhcmdldFJlcXVlc3QaKC51bmlicmlkZ2UuYWRtaW4udjEuRGVsZXRlVGFyZ2V0UmVzcG9uc2USbQoQR2V0Q29uZmlnT3B0aW9ucxIrLnVuaWJyaWRnZS5hZG1pbi52MS5HZXRDb25maWdPcHRpb25zUmVxdWVzdBosLnVuaWJyaWRnZS5hZG1pbi52MS5HZXRDb25maWdPcHRpb25zUmVzcG9uc2VCSVpHZ2l0aHViLmNvbS9kdXNhbnNpbWljL3VuaWJyaWRnZS9pbnRlcm5hbC9nZW4vdW5pYnJpZGdlL2FkbWluL3YxO2FkbWludjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_struct, file_google_protobuf_timestamp, file_unibridge_model_v1_model]);
 
 /**
  * @generated from message unibridge.admin.v1.User
@@ -1015,6 +1015,578 @@ export const WatchEventsResponseSchema: GenMessage<WatchEventsResponse> = /*@__P
   messageDesc(file_unibridge_admin_v1_admin, 41);
 
 /**
+ * A secret of a target. The API never returns a secret value.
+ *
+ * @generated from message unibridge.admin.v1.Secret
+ */
+export type Secret = Message<"unibridge.admin.v1.Secret"> & {
+  /**
+   * Name of an environment variable that holds the secret.
+   *
+   * @generated from field: string env = 1;
+   */
+  env: string;
+
+  /**
+   * True when unibridge has a stored value. In a request without env and value: true keeps the stored value,
+   * false removes it.
+   *
+   * @generated from field: bool stored = 2;
+   */
+  stored: boolean;
+
+  /**
+   * Only in requests: a new value to store.
+   *
+   * @generated from field: string value = 3;
+   */
+  value: string;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.Secret.
+ * Use `create(SecretSchema)` to create a new message.
+ */
+export const SecretSchema: GenMessage<Secret> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 42);
+
+/**
+ * @generated from message unibridge.admin.v1.PortSpec
+ */
+export type PortSpec = Message<"unibridge.admin.v1.PortSpec"> & {
+  /**
+   * UniFi port number of the uplink. 0 means 1.
+   *
+   * @generated from field: int32 uplink = 1;
+   */
+  uplink: number;
+
+  /**
+   * Ports that unibridge never changes. The uplink is always one of them.
+   *
+   * @generated from field: repeated int32 protected = 2;
+   */
+  protected: number[];
+
+  /**
+   * UniFi port -> device port. Empty means the same numbers.
+   *
+   * @generated from field: map<int32, int32> map = 3;
+   */
+  map: { [key: number]: number };
+};
+
+/**
+ * Describes the message unibridge.admin.v1.PortSpec.
+ * Use `create(PortSpecSchema)` to create a new message.
+ */
+export const PortSpecSchema: GenMessage<PortSpec> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 43);
+
+/**
+ * @generated from message unibridge.admin.v1.GateSpec
+ */
+export type GateSpec = Message<"unibridge.admin.v1.GateSpec"> & {
+  /**
+   * Not set means true.
+   *
+   * @generated from field: optional bool enabled = 1;
+   */
+  enabled?: boolean | undefined;
+
+  /**
+   * 0 means the default.
+   *
+   * @generated from field: int32 max_ports = 2;
+   */
+  maxPorts: number;
+
+  /**
+   * @generated from field: repeated string auto_approve = 3;
+   */
+  autoApprove: string[];
+};
+
+/**
+ * Describes the message unibridge.admin.v1.GateSpec.
+ * Use `create(GateSpecSchema)` to create a new message.
+ */
+export const GateSpecSchema: GenMessage<GateSpec> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 44);
+
+/**
+ * @generated from message unibridge.admin.v1.UnitSpec
+ */
+export type UnitSpec = Message<"unibridge.admin.v1.UnitSpec"> & {
+  /**
+   * @generated from field: int32 index = 1;
+   */
+  index: number;
+
+  /**
+   * @generated from field: string model = 2;
+   */
+  model: string;
+
+  /**
+   * "auto" or a MAC address.
+   *
+   * @generated from field: string mac = 3;
+   */
+  mac: string;
+
+  /**
+   * "auto" or at most 12 characters.
+   *
+   * @generated from field: string serial = 4;
+   */
+  serial: string;
+
+  /**
+   * @generated from field: unibridge.admin.v1.PortSpec ports = 5;
+   */
+  ports?: PortSpec | undefined;
+
+  /**
+   * @generated from field: unibridge.admin.v1.GateSpec gate = 6;
+   */
+  gate?: GateSpec | undefined;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.UnitSpec.
+ * Use `create(UnitSpecSchema)` to create a new message.
+ */
+export const UnitSpecSchema: GenMessage<UnitSpec> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 45);
+
+/**
+ * @generated from message unibridge.admin.v1.TargetSpec
+ */
+export type TargetSpec = Message<"unibridge.admin.v1.TargetSpec"> & {
+  /**
+   * Cannot change after the create: the unit ids contain it.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string driver = 2;
+   */
+  driver: string;
+
+  /**
+   * @generated from field: string address = 3;
+   */
+  address: string;
+
+  /**
+   * Only one of username and username_env.
+   *
+   * @generated from field: string username = 4;
+   */
+  username: string;
+
+  /**
+   * @generated from field: string username_env = 5;
+   */
+  usernameEnv: string;
+
+  /**
+   * @generated from field: unibridge.admin.v1.Secret password = 6;
+   */
+  password?: Secret | undefined;
+
+  /**
+   * @generated from field: map<string, string> options = 7;
+   */
+  options: { [key: string]: string };
+
+  /**
+   * Driver options that are secrets, for example the token of the remote driver.
+   *
+   * @generated from field: map<string, unibridge.admin.v1.Secret> secret_options = 8;
+   */
+  secretOptions: { [key: string]: Secret };
+
+  /**
+   * @generated from field: google.protobuf.Duration poll = 9;
+   */
+  poll?: Duration | undefined;
+
+  /**
+   * @generated from field: int32 unhealthy_after = 10;
+   */
+  unhealthyAfter: number;
+
+  /**
+   * @generated from field: repeated unibridge.admin.v1.UnitSpec units = 11;
+   */
+  units: UnitSpec[];
+};
+
+/**
+ * Describes the message unibridge.admin.v1.TargetSpec.
+ * Use `create(TargetSpecSchema)` to create a new message.
+ */
+export const TargetSpecSchema: GenMessage<TargetSpec> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 46);
+
+/**
+ * @generated from message unibridge.admin.v1.Target
+ */
+export type Target = Message<"unibridge.admin.v1.Target"> & {
+  /**
+   * @generated from field: unibridge.admin.v1.TargetSpec spec = 1;
+   */
+  spec?: TargetSpec | undefined;
+
+  /**
+   * Changes with each write. UpdateTarget and DeleteTarget need the current one.
+   *
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_at = 3;
+   */
+  updatedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string updated_by = 4;
+   */
+  updatedBy: string;
+
+  /**
+   * Why the target cannot start, for example a missing environment variable. Empty when it is fine.
+   *
+   * @generated from field: string problem = 5;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.Target.
+ * Use `create(TargetSchema)` to create a new message.
+ */
+export const TargetSchema: GenMessage<Target> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 47);
+
+/**
+ * @generated from message unibridge.admin.v1.SafetyChange
+ */
+export type SafetyChange = Message<"unibridge.admin.v1.SafetyChange"> & {
+  /**
+   * @generated from field: unibridge.admin.v1.SafetyChangeKind kind = 1;
+   */
+  kind: SafetyChangeKind;
+
+  /**
+   * 0 for a change of the whole target.
+   *
+   * @generated from field: int32 unit_index = 2;
+   */
+  unitIndex: number;
+
+  /**
+   * What changes, for example "address". Never a secret.
+   *
+   * @generated from field: string field = 3;
+   */
+  field: string;
+
+  /**
+   * @generated from field: string before = 4;
+   */
+  before: string;
+
+  /**
+   * @generated from field: string after = 5;
+   */
+  after: string;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.SafetyChange.
+ * Use `create(SafetyChangeSchema)` to create a new message.
+ */
+export const SafetyChangeSchema: GenMessage<SafetyChange> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 48);
+
+/**
+ * Error detail of CreateTarget, UpdateTarget and DeleteTarget (code failed_precondition): send the request again with
+ * confirmed = true.
+ *
+ * @generated from message unibridge.admin.v1.ConfirmationRequired
+ */
+export type ConfirmationRequired = Message<"unibridge.admin.v1.ConfirmationRequired"> & {
+  /**
+   * @generated from field: repeated unibridge.admin.v1.SafetyChange changes = 1;
+   */
+  changes: SafetyChange[];
+};
+
+/**
+ * Describes the message unibridge.admin.v1.ConfirmationRequired.
+ * Use `create(ConfirmationRequiredSchema)` to create a new message.
+ */
+export const ConfirmationRequiredSchema: GenMessage<ConfirmationRequired> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 49);
+
+/**
+ * @generated from message unibridge.admin.v1.ListTargetsRequest
+ */
+export type ListTargetsRequest = Message<"unibridge.admin.v1.ListTargetsRequest"> & {
+};
+
+/**
+ * Describes the message unibridge.admin.v1.ListTargetsRequest.
+ * Use `create(ListTargetsRequestSchema)` to create a new message.
+ */
+export const ListTargetsRequestSchema: GenMessage<ListTargetsRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 50);
+
+/**
+ * @generated from message unibridge.admin.v1.ListTargetsResponse
+ */
+export type ListTargetsResponse = Message<"unibridge.admin.v1.ListTargetsResponse"> & {
+  /**
+   * @generated from field: repeated unibridge.admin.v1.Target targets = 1;
+   */
+  targets: Target[];
+
+  /**
+   * @generated from field: unibridge.admin.v1.FileTargets file_targets = 2;
+   */
+  fileTargets: FileTargets;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.ListTargetsResponse.
+ * Use `create(ListTargetsResponseSchema)` to create a new message.
+ */
+export const ListTargetsResponseSchema: GenMessage<ListTargetsResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 51);
+
+/**
+ * @generated from message unibridge.admin.v1.CreateTargetRequest
+ */
+export type CreateTargetRequest = Message<"unibridge.admin.v1.CreateTargetRequest"> & {
+  /**
+   * @generated from field: unibridge.admin.v1.TargetSpec spec = 1;
+   */
+  spec?: TargetSpec | undefined;
+
+  /**
+   * Needed when the gate of a unit does not hold the first push.
+   *
+   * @generated from field: bool confirmed = 2;
+   */
+  confirmed: boolean;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.CreateTargetRequest.
+ * Use `create(CreateTargetRequestSchema)` to create a new message.
+ */
+export const CreateTargetRequestSchema: GenMessage<CreateTargetRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 52);
+
+/**
+ * @generated from message unibridge.admin.v1.CreateTargetResponse
+ */
+export type CreateTargetResponse = Message<"unibridge.admin.v1.CreateTargetResponse"> & {
+  /**
+   * @generated from field: unibridge.admin.v1.Target target = 1;
+   */
+  target?: Target | undefined;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.CreateTargetResponse.
+ * Use `create(CreateTargetResponseSchema)` to create a new message.
+ */
+export const CreateTargetResponseSchema: GenMessage<CreateTargetResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 53);
+
+/**
+ * @generated from message unibridge.admin.v1.UpdateTargetRequest
+ */
+export type UpdateTargetRequest = Message<"unibridge.admin.v1.UpdateTargetRequest"> & {
+  /**
+   * @generated from field: unibridge.admin.v1.TargetSpec spec = 1;
+   */
+  spec?: TargetSpec | undefined;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+
+  /**
+   * @generated from field: bool confirmed = 3;
+   */
+  confirmed: boolean;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.UpdateTargetRequest.
+ * Use `create(UpdateTargetRequestSchema)` to create a new message.
+ */
+export const UpdateTargetRequestSchema: GenMessage<UpdateTargetRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 54);
+
+/**
+ * @generated from message unibridge.admin.v1.UpdateTargetResponse
+ */
+export type UpdateTargetResponse = Message<"unibridge.admin.v1.UpdateTargetResponse"> & {
+  /**
+   * @generated from field: unibridge.admin.v1.Target target = 1;
+   */
+  target?: Target | undefined;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.UpdateTargetResponse.
+ * Use `create(UpdateTargetResponseSchema)` to create a new message.
+ */
+export const UpdateTargetResponseSchema: GenMessage<UpdateTargetResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 55);
+
+/**
+ * @generated from message unibridge.admin.v1.DeleteTargetRequest
+ */
+export type DeleteTargetRequest = Message<"unibridge.admin.v1.DeleteTargetRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+
+  /**
+   * Always needed: a delete removes units and drops their held plans.
+   *
+   * @generated from field: bool confirmed = 3;
+   */
+  confirmed: boolean;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.DeleteTargetRequest.
+ * Use `create(DeleteTargetRequestSchema)` to create a new message.
+ */
+export const DeleteTargetRequestSchema: GenMessage<DeleteTargetRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 56);
+
+/**
+ * @generated from message unibridge.admin.v1.DeleteTargetResponse
+ */
+export type DeleteTargetResponse = Message<"unibridge.admin.v1.DeleteTargetResponse"> & {
+};
+
+/**
+ * Describes the message unibridge.admin.v1.DeleteTargetResponse.
+ * Use `create(DeleteTargetResponseSchema)` to create a new message.
+ */
+export const DeleteTargetResponseSchema: GenMessage<DeleteTargetResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 57);
+
+/**
+ * @generated from message unibridge.admin.v1.GetConfigOptionsRequest
+ */
+export type GetConfigOptionsRequest = Message<"unibridge.admin.v1.GetConfigOptionsRequest"> & {
+};
+
+/**
+ * Describes the message unibridge.admin.v1.GetConfigOptionsRequest.
+ * Use `create(GetConfigOptionsRequestSchema)` to create a new message.
+ */
+export const GetConfigOptionsRequestSchema: GenMessage<GetConfigOptionsRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 58);
+
+/**
+ * @generated from message unibridge.admin.v1.GetConfigOptionsResponse
+ */
+export type GetConfigOptionsResponse = Message<"unibridge.admin.v1.GetConfigOptionsResponse"> & {
+  /**
+   * @generated from field: repeated unibridge.admin.v1.DriverOption drivers = 1;
+   */
+  drivers: DriverOption[];
+
+  /**
+   * @generated from field: repeated unibridge.admin.v1.ModelOption models = 2;
+   */
+  models: ModelOption[];
+
+  /**
+   * @generated from field: repeated string gate_rules = 3;
+   */
+  gateRules: string[];
+};
+
+/**
+ * Describes the message unibridge.admin.v1.GetConfigOptionsResponse.
+ * Use `create(GetConfigOptionsResponseSchema)` to create a new message.
+ */
+export const GetConfigOptionsResponseSchema: GenMessage<GetConfigOptionsResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 59);
+
+/**
+ * @generated from message unibridge.admin.v1.DriverOption
+ */
+export type DriverOption = Message<"unibridge.admin.v1.DriverOption"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description: string;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.DriverOption.
+ * Use `create(DriverOptionSchema)` to create a new message.
+ */
+export const DriverOptionSchema: GenMessage<DriverOption> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 60);
+
+/**
+ * @generated from message unibridge.admin.v1.ModelOption
+ */
+export type ModelOption = Message<"unibridge.admin.v1.ModelOption"> & {
+  /**
+   * @generated from field: string model = 1;
+   */
+  model: string;
+
+  /**
+   * @generated from field: string display = 2;
+   */
+  display: string;
+
+  /**
+   * @generated from field: int32 port_count = 3;
+   */
+  portCount: number;
+};
+
+/**
+ * Describes the message unibridge.admin.v1.ModelOption.
+ * Use `create(ModelOptionSchema)` to create a new message.
+ */
+export const ModelOptionSchema: GenMessage<ModelOption> = /*@__PURE__*/
+  messageDesc(file_unibridge_admin_v1_admin, 61);
+
+/**
  * @generated from enum unibridge.admin.v1.UnitHealth
  */
 export enum UnitHealth {
@@ -1125,6 +1697,102 @@ export enum PlanStatus {
  */
 export const PlanStatusSchema: GenEnum<PlanStatus> = /*@__PURE__*/
   enumDesc(file_unibridge_admin_v1_admin, 2);
+
+/**
+ * The targets block of the config file, after the import.
+ *
+ * @generated from enum unibridge.admin.v1.FileTargets
+ */
+export enum FileTargets {
+  /**
+   * @generated from enum value: FILE_TARGETS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The file has no targets block (or an empty one).
+   *
+   * @generated from enum value: FILE_TARGETS_NONE = 1;
+   */
+  NONE = 1,
+
+  /**
+   * The file still has the block that was imported. unibridge ignores it.
+   *
+   * @generated from enum value: FILE_TARGETS_IGNORED = 2;
+   */
+  IGNORED = 2,
+
+  /**
+   * As FILE_TARGETS_IGNORED, but the block changed after the import. The change has no effect.
+   *
+   * @generated from enum value: FILE_TARGETS_IGNORED_CHANGED = 3;
+   */
+  IGNORED_CHANGED = 3,
+}
+
+/**
+ * Describes the enum unibridge.admin.v1.FileTargets.
+ */
+export const FileTargetsSchema: GenEnum<FileTargets> = /*@__PURE__*/
+  enumDesc(file_unibridge_admin_v1_admin, 3);
+
+/**
+ * @generated from enum unibridge.admin.v1.SafetyChangeKind
+ */
+export enum SafetyChangeKind {
+  /**
+   * @generated from enum value: SAFETY_CHANGE_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SAFETY_CHANGE_KIND_UPLINK = 1;
+   */
+  UPLINK = 1,
+
+  /**
+   * @generated from enum value: SAFETY_CHANGE_KIND_PROTECTED_PORTS = 2;
+   */
+  PROTECTED_PORTS = 2,
+
+  /**
+   * @generated from enum value: SAFETY_CHANGE_KIND_PORT_MAP = 3;
+   */
+  PORT_MAP = 3,
+
+  /**
+   * Driver, address or an option: the target can be another device now.
+   *
+   * @generated from enum value: SAFETY_CHANGE_KIND_DEVICE = 4;
+   */
+  DEVICE = 4,
+
+  /**
+   * Model, MAC or serial: the controller can see another device.
+   *
+   * @generated from enum value: SAFETY_CHANGE_KIND_IDENTITY = 5;
+   */
+  IDENTITY = 5,
+
+  /**
+   * The safety gate holds fewer plans than before.
+   *
+   * @generated from enum value: SAFETY_CHANGE_KIND_GATE = 6;
+   */
+  GATE = 6,
+
+  /**
+   * @generated from enum value: SAFETY_CHANGE_KIND_UNIT_REMOVED = 7;
+   */
+  UNIT_REMOVED = 7,
+}
+
+/**
+ * Describes the enum unibridge.admin.v1.SafetyChangeKind.
+ */
+export const SafetyChangeKindSchema: GenEnum<SafetyChangeKind> = /*@__PURE__*/
+  enumDesc(file_unibridge_admin_v1_admin, 4);
 
 /**
  * @generated from service unibridge.admin.v1.AuthService
@@ -1296,4 +1964,57 @@ export const EventService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_unibridge_admin_v1_admin, 4);
+
+/**
+ * All methods are for admins only.
+ *
+ * @generated from service unibridge.admin.v1.ConfigService
+ */
+export const ConfigService: GenService<{
+  /**
+   * @generated from rpc unibridge.admin.v1.ConfigService.ListTargets
+   */
+  listTargets: {
+    methodKind: "unary";
+    input: typeof ListTargetsRequestSchema;
+    output: typeof ListTargetsResponseSchema;
+  },
+  /**
+   * @generated from rpc unibridge.admin.v1.ConfigService.CreateTarget
+   */
+  createTarget: {
+    methodKind: "unary";
+    input: typeof CreateTargetRequestSchema;
+    output: typeof CreateTargetResponseSchema;
+  },
+  /**
+   * Replaces the whole spec. Restarts the units of this target only.
+   *
+   * @generated from rpc unibridge.admin.v1.ConfigService.UpdateTarget
+   */
+  updateTarget: {
+    methodKind: "unary";
+    input: typeof UpdateTargetRequestSchema;
+    output: typeof UpdateTargetResponseSchema;
+  },
+  /**
+   * @generated from rpc unibridge.admin.v1.ConfigService.DeleteTarget
+   */
+  deleteTarget: {
+    methodKind: "unary";
+    input: typeof DeleteTargetRequestSchema;
+    output: typeof DeleteTargetResponseSchema;
+  },
+  /**
+   * The values that a target can use.
+   *
+   * @generated from rpc unibridge.admin.v1.ConfigService.GetConfigOptions
+   */
+  getConfigOptions: {
+    methodKind: "unary";
+    input: typeof GetConfigOptionsRequestSchema;
+    output: typeof GetConfigOptionsResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_unibridge_admin_v1_admin, 5);
 

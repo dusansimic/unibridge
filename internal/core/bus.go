@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ const subscriberBuffer = 64
 // bus stores events and fans them out to subscribers without ever blocking the sender.
 type bus struct {
 	st  store.Store
+	log *slog.Logger
 	now func() time.Time
 
 	mu      sync.Mutex
@@ -28,8 +30,8 @@ type bus struct {
 	dropped atomic.Uint64
 }
 
-func newBus(st store.Store, now func() time.Time) *bus {
-	return &bus{st: st, now: now, subs: map[int]chan Event{}}
+func newBus(st store.Store, log *slog.Logger, now func() time.Time) *bus {
+	return &bus{st: st, log: log, now: now, subs: map[int]chan Event{}}
 }
 
 // emit persists the event and sends it to every subscriber. A full subscriber channel drops the event.
@@ -39,7 +41,15 @@ func (b *bus) emit(unitID, kind, msg string, data map[string]any) Event {
 	defer cancel()
 	if saved, err := b.st.InsertEvent(ctx, store.Event{UnitID: unitID, Kind: kind, Message: msg, Data: data, At: ev.At}); err == nil {
 		ev.ID, ev.At = saved.ID, saved.At
+	} else {
+		b.log.Error("saving an event failed", "unit", unitID, "kind", kind, "error", err)
 	}
+	b.publish(ev)
+	return ev
+}
+
+// publish sends an event to every subscriber. It does not store it.
+func (b *bus) publish(ev Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, ch := range b.subs {
@@ -49,7 +59,6 @@ func (b *bus) emit(unitID, kind, msg string, data map[string]any) Event {
 			b.dropped.Add(1)
 		}
 	}
-	return ev
 }
 
 func (b *bus) subscribe() (<-chan Event, func()) {

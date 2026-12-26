@@ -3,6 +3,7 @@ syntax = "proto3";
 
 package unibridge.admin.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "unibridge/model/v1/model.proto";
@@ -284,4 +285,177 @@ message WatchEventsRequest {}
 
 message WatchEventsResponse {
   Event event = 1;
+}
+
+// A secret of a target. The API never returns a secret value.
+message Secret {
+  // Name of an environment variable that holds the secret.
+  string env = 1;
+  // True when unibridge has a stored value. In a request without env and value: true keeps the stored value,
+  // false removes it.
+  bool stored = 2;
+  // Only in requests: a new value to store.
+  string value = 3 [debug_redact = true];
+}
+
+message PortSpec {
+  // UniFi port number of the uplink. 0 means 1.
+  int32 uplink = 1;
+  // Ports that unibridge never changes. The uplink is always one of them.
+  repeated int32 protected = 2;
+  // UniFi port -> device port. Empty means the same numbers.
+  map<int32, int32> map = 3;
+}
+
+message GateSpec {
+  // Not set means true.
+  optional bool enabled = 1;
+  // 0 means the default.
+  int32 max_ports = 2;
+  repeated string auto_approve = 3;
+}
+
+message UnitSpec {
+  int32 index = 1;
+  string model = 2;
+  // "auto" or a MAC address.
+  string mac = 3;
+  // "auto" or at most 12 characters.
+  string serial = 4;
+  PortSpec ports = 5;
+  GateSpec gate = 6;
+}
+
+message TargetSpec {
+  // Cannot change after the create: the unit ids contain it.
+  string name = 1;
+  string driver = 2;
+  string address = 3;
+  // Only one of username and username_env.
+  string username = 4;
+  string username_env = 5;
+  Secret password = 6;
+  map<string, string> options = 7;
+  // Driver options that are secrets, for example the token of the remote driver.
+  map<string, Secret> secret_options = 8;
+  google.protobuf.Duration poll = 9;
+  int32 unhealthy_after = 10;
+  repeated UnitSpec units = 11;
+}
+
+message Target {
+  TargetSpec spec = 1;
+  // Changes with each write. UpdateTarget and DeleteTarget need the current one.
+  string etag = 2;
+  google.protobuf.Timestamp updated_at = 3;
+  string updated_by = 4;
+  // Why the target cannot start, for example a missing environment variable. Empty when it is fine.
+  string problem = 5;
+}
+
+// The targets block of the config file, after the import.
+enum FileTargets {
+  FILE_TARGETS_UNSPECIFIED = 0;
+  // The file has no targets block (or an empty one).
+  FILE_TARGETS_NONE = 1;
+  // The file still has the block that was imported. unibridge ignores it.
+  FILE_TARGETS_IGNORED = 2;
+  // As FILE_TARGETS_IGNORED, but the block changed after the import. The change has no effect.
+  FILE_TARGETS_IGNORED_CHANGED = 3;
+}
+
+enum SafetyChangeKind {
+  SAFETY_CHANGE_KIND_UNSPECIFIED = 0;
+  SAFETY_CHANGE_KIND_UPLINK = 1;
+  SAFETY_CHANGE_KIND_PROTECTED_PORTS = 2;
+  SAFETY_CHANGE_KIND_PORT_MAP = 3;
+  // Driver, address or an option: the target can be another device now.
+  SAFETY_CHANGE_KIND_DEVICE = 4;
+  // Model, MAC or serial: the controller can see another device.
+  SAFETY_CHANGE_KIND_IDENTITY = 5;
+  // The safety gate holds fewer plans than before.
+  SAFETY_CHANGE_KIND_GATE = 6;
+  SAFETY_CHANGE_KIND_UNIT_REMOVED = 7;
+}
+
+message SafetyChange {
+  SafetyChangeKind kind = 1;
+  // 0 for a change of the whole target.
+  int32 unit_index = 2;
+  // What changes, for example "address". Never a secret.
+  string field = 3;
+  string before = 4;
+  string after = 5;
+}
+
+// Error detail of CreateTarget, UpdateTarget and DeleteTarget (code failed_precondition): send the request again with
+// confirmed = true.
+message ConfirmationRequired {
+  repeated SafetyChange changes = 1;
+}
+
+// All methods are for admins only.
+service ConfigService {
+  rpc ListTargets(ListTargetsRequest) returns (ListTargetsResponse);
+  rpc CreateTarget(CreateTargetRequest) returns (CreateTargetResponse);
+  // Replaces the whole spec. Restarts the units of this target only.
+  rpc UpdateTarget(UpdateTargetRequest) returns (UpdateTargetResponse);
+  rpc DeleteTarget(DeleteTargetRequest) returns (DeleteTargetResponse);
+  // The values that a target can use.
+  rpc GetConfigOptions(GetConfigOptionsRequest) returns (GetConfigOptionsResponse);
+}
+
+message ListTargetsRequest {}
+
+message ListTargetsResponse {
+  repeated Target targets = 1;
+  FileTargets file_targets = 2;
+}
+
+message CreateTargetRequest {
+  TargetSpec spec = 1;
+  // Needed when the gate of a unit does not hold the first push.
+  bool confirmed = 2;
+}
+
+message CreateTargetResponse {
+  Target target = 1;
+}
+
+message UpdateTargetRequest {
+  TargetSpec spec = 1;
+  string etag = 2;
+  bool confirmed = 3;
+}
+
+message UpdateTargetResponse {
+  Target target = 1;
+}
+
+message DeleteTargetRequest {
+  string name = 1;
+  string etag = 2;
+  // Always needed: a delete removes units and drops their held plans.
+  bool confirmed = 3;
+}
+
+message DeleteTargetResponse {}
+
+message GetConfigOptionsRequest {}
+
+message GetConfigOptionsResponse {
+  repeated DriverOption drivers = 1;
+  repeated ModelOption models = 2;
+  repeated string gate_rules = 3;
+}
+
+message DriverOption {
+  string name = 1;
+  string description = 2;
+}
+
+message ModelOption {
+  string model = 1;
+  string display = 2;
+  int32 port_count = 3;
 }

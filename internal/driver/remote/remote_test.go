@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -385,6 +386,19 @@ func TestCurrentSystem(t *testing.T) {
 	st.readErr, old = nil, true
 	if _, err := tg.CurrentSystem(t.Context(), 1); !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatalf("old server: want unsupported, got %v", err)
+	}
+}
+
+func TestCAFileMustBeRegular(t *testing.T) {
+	pipe := filepath.Join(t.TempDir(), "ca.pem")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{pipe, "/dev/zero"} { // a read of them never ends
+		_, err := remote.New(driver.TargetConfig{Address: "https://192.0.2.5", Options: map[string]string{"ca_file": path}})
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Errorf("%s: %v", path, err)
+		}
 	}
 }
 

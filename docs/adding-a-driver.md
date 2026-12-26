@@ -267,6 +267,8 @@ implements the generated services (from `buf generate` on the proto files) direc
 
 ### Use it from the bridge
 
+The config file (unibridge imports it at the first start, see [deploy.md](deploy.md#targets)):
+
 ```yaml
 targets:
   - name: lab-sim

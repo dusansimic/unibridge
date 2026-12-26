@@ -128,7 +128,7 @@ func buildTransport(cfg driver.TargetConfig) (string, *http.Transport, error) {
 		if u.Scheme == "https" {
 			tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecureSkip} //nolint:gosec // opt-in, default false
 			if ca := cfg.Options["ca_file"]; ca != "" {
-				pem, err := os.ReadFile(ca) //nolint:gosec // path comes from the operator config
+				pem, err := readCA(ca)
 				if err != nil {
 					return "", nil, fmt.Errorf("remote: read ca_file: %w", err)
 				}
@@ -149,6 +149,23 @@ func buildTransport(cfg driver.TargetConfig) (string, *http.Transport, error) {
 	default:
 		return "", nil, errors.New("remote: the address must start with unix://, https:// or http://")
 	}
+}
+
+// maxCASize is the largest ca_file. The CA bundle of a system has less than 1 MiB.
+const maxCASize = 4 << 20
+
+// readCA reads a ca_file. It refuses a file that is not a regular one: a read of a named pipe or a device can never end.
+func readCA(path string) ([]byte, error) {
+	fi, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return nil, err
+	case !fi.Mode().IsRegular():
+		return nil, errors.New("not a regular file")
+	case fi.Size() > maxCASize:
+		return nil, errors.New("the file is too large")
+	}
+	return os.ReadFile(path) //nolint:gosec // path comes from the operator config
 }
 
 // validHost refuses a host with an encoded character, which can be the "@" after a password. Only an IPv6 zone has a "%".

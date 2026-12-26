@@ -104,10 +104,20 @@ func (h *harness) restart() *harness {
 	return h2
 }
 
+// waitDecided waits until the push ver is held or applied. An older plan can still be held at that time: a restart
+// does not release it.
+func (h *harness) waitDecided(ver string) {
+	h.t.Helper()
+	waitFor(h.t, ver+" decided", func() bool {
+		return h.ctl.reported() == ver ||
+			slices.ContainsFunc(h.plans(store.PlanHeld), func(p store.Plan) bool { return p.CfgVersion == ver })
+	})
+}
+
 // wantHeld waits for the held plan of a push and checks the gate reasons.
 func (h *harness) wantHeld(ver string, reasons ...string) {
 	h.t.Helper()
-	waitFor(h.t, ver+" decided", func() bool { return h.unit().HeldPlanID != 0 || h.ctl.reported() == ver })
+	h.waitDecided(ver)
 	held := h.plans(store.PlanHeld)
 	if len(held) != 1 || held[0].CfgVersion != ver || !slices.Equal(held[0].GateReasons, reasons) {
 		h.t.Fatalf("push %s: want a held plan with reasons %v, got %+v", ver, reasons, held)
@@ -117,7 +127,7 @@ func (h *harness) wantHeld(ver string, reasons ...string) {
 // wantApplied waits until a push is applied without a hold.
 func (h *harness) wantApplied(ver string) {
 	h.t.Helper()
-	waitFor(h.t, ver+" decided", func() bool { return h.unit().HeldPlanID != 0 || h.ctl.reported() == ver })
+	h.waitDecided(ver)
 	if held := h.plans(store.PlanHeld); len(held) != 0 {
 		h.t.Fatalf("push %s must not be held: %+v", ver, held)
 	}

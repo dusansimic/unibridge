@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,8 +67,12 @@ type unitRT struct {
 	adopted     *bool
 	portMap     class.PortMap
 
+	// persistMu keeps the order of the writes of the runtime state: an older state never replaces a newer one.
+	persistMu sync.Mutex
+
 	// applyMu serializes the reconciler, approvals and forget handling.
 	applyMu       sync.Mutex
+	stopped       bool // the target stops: nothing more is applied
 	held          *heldPlan
 	unhandledSeen map[string]bool
 
@@ -93,7 +99,7 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 		firstPush:     row.FirstPushDone, adopted: row.Adopted, lastInform: row.LastInformAt,
 		mac: row.MAC, serial: row.Serial,
 	}
-	if cfg.MAC != config.Auto && cfg.MAC != "" {
+	if u.fixedMAC() {
 		if m, err := finform.ResolveMAC(cfg.MAC, "", t.cfg.Name, cfg.Index); err == nil {
 			u.mac = m
 		}
@@ -106,6 +112,9 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 	}
 	return u
 }
+
+// fixedMAC reports whether the config gives the MAC.
+func (u *unitRT) fixedMAC() bool { return u.cfg.MAC != "" && u.cfg.MAC != config.Auto }
 
 func (u *unitRT) emit(kind, msg string, data map[string]any) {
 	attrs := []any{"kind", kind, "message", msg}
@@ -187,20 +196,40 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 			deviceMAC = ui.GetMac()
 		}
 	}
+	st := u.e.st
+	mac := u.cfg.MAC
+	if hw, err := net.ParseMAC(deviceMAC); !u.fixedMAC() && (err != nil || len(hw) != 6) {
+		// The driver reports no MAC, now or never: the unit stays the device that the controller knows. Only a unit
+		// without a stored MAC gets the fallback from its name.
+		switch row, err := st.GetUnit(ctx, u.id); {
+		case err == nil && row.MAC != "":
+			mac = row.MAC
+		case err != nil && !errors.Is(err, store.ErrNotFound):
+			return fmt.Errorf("load unit: %w", err)
+		}
+	}
 	informURL := u.e.cfg.Controller.InformURL
 	ident, err := finform.ResolveIdentity(finform.IdentityInput{
 		Target: u.t.cfg.Name, Index: u.index, Hostname: u.name, Model: u.cfg.Model,
-		MAC: u.cfg.MAC, Serial: u.cfg.Serial, DeviceMAC: deviceMAC, IP: finform.OutboundIP(informURL),
+		MAC: mac, Serial: u.cfg.Serial, DeviceMAC: deviceMAC, IP: finform.OutboundIP(informURL),
 	})
 	if err != nil {
 		return err
 	}
-	st := u.e.st
+	oldMAC, err := u.resetForNewMAC(ctx, ident.Descriptor.MAC) // set when the adoption was reset
+	if err != nil {
+		return err
+	}
 	if err := st.UpsertUnit(ctx, store.Unit{
 		ID: u.id, Target: u.t.cfg.Name, Index: u.index, MAC: ident.Descriptor.MAC,
 		Serial: ident.Descriptor.Serial, Model: ident.Descriptor.Model,
 	}); err != nil {
 		return fmt.Errorf("save unit: %w", err)
+	}
+	if oldMAC != "" {
+		u.log.Warn("the unit has a new MAC, the adoption is reset", "old_mac", oldMAC, "mac", ident.Descriptor.MAC)
+		u.emit(EventForgotten, "new MAC address: the controller sees a new device, the adoption is reset",
+			map[string]any{"reason": ForgetNewMAC})
 	}
 	row, err := st.GetUnit(ctx, u.id)
 	if err != nil {
@@ -265,6 +294,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	u.firstPush, u.adopted = row.FirstPushDone, row.Adopted
 	u.portMap = pm
 	u.lastError = ""
+	u.heldPlanID = 0
 	if len(held) > 0 {
 		u.heldPlanID = held[0].ID
 	}
@@ -276,6 +306,28 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	}
 	u.applyMu.Unlock()
 	return nil
+}
+
+// resetForNewMAC drops the adoption and the held plans when the stored MAC of the unit is not mac: for the controller it
+// is a new device, so the inform key and the first-push mark belong to another one. It returns the old MAC when it did
+// that. Call it before the new MAC is stored: after an error the old MAC stays and the reset runs again.
+func (u *unitRT) resetForNewMAC(ctx context.Context, mac string) (old string, err error) {
+	row, err := u.e.st.GetUnit(ctx, u.id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("load unit: %w", err)
+	case row.MAC == "" || strings.EqualFold(row.MAC, mac):
+		return "", nil
+	}
+	if err := u.e.st.ResetAdoption(ctx, u.id); err != nil {
+		return "", fmt.Errorf("reset adoption: %w", err)
+	}
+	if _, err := u.e.st.SupersedeHeld(ctx, u.id); err != nil {
+		return "", fmt.Errorf("supersede held plans: %w", err)
+	}
+	return row.MAC, nil
 }
 
 // loadMgmtVLAN reads the management VLAN from the device into the unit context. After an
@@ -298,7 +350,7 @@ func (u *unitRT) loadMgmtVLAN(ctx context.Context, sys driver.SystemFacet) error
 	}
 	u.uc.Store(&uc)
 	if err != nil && !errors.Is(err, errors.ErrUnsupported) {
-		return fmt.Errorf("read system settings: %w", err)
+		return fmt.Errorf("read system settings: %w", u.t.maskErr(err))
 	}
 	return nil
 }
@@ -347,6 +399,8 @@ func (u *unitRT) onInform(at time.Time) {
 
 // persistRuntime saves the first-push flag, adoption and inform state.
 func (u *unitRT) persistRuntime() {
+	u.persistMu.Lock()
+	defer u.persistMu.Unlock()
 	u.mu.Lock()
 	r := u.runner
 	if r == nil {
@@ -371,11 +425,8 @@ func (u *unitRT) onRunnerEvent(kind, msg string, data map[string]any) {
 	case finform.EventAdopted:
 		u.persistRuntime()
 	case finform.EventForgotten:
-		u.e.wg.Add(1)
-		go func() {
-			defer u.e.wg.Done()
-			u.onForgotten()
-		}()
+		// The caller is the runner goroutine, which the group counts, so the stop waits for this one too.
+		u.t.wg.Go(u.onForgotten)
 	}
 }
 
@@ -409,11 +460,7 @@ func (u *unitRT) start(ctx context.Context) {
 		func() { u.collectLoop(ctx) },
 		func() { u.reconcileLoop(ctx) },
 	} {
-		u.e.wg.Add(1)
-		go func() {
-			defer u.e.wg.Done()
-			f()
-		}()
+		u.t.wg.Go(f)
 	}
 }
 
@@ -449,7 +496,7 @@ func (u *unitRT) collectOnce(ctx context.Context) {
 		return
 	}
 	if err != nil {
-		u.collectFailed(err)
+		u.collectFailed(u.t.maskErr(err))
 		return
 	}
 	if snap != nil {

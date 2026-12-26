@@ -102,7 +102,7 @@ func play(t *testing.T, set replaySet, files []string, trips []record.File) (ste
 		}
 		ctl.reply(trip)
 		p.u.runner.InformOnce(t.Context())
-		p.u.e.wg.Wait() // onForgotten
+		p.u.t.wg.Wait() // onForgotten
 		if ctl.sent == nil {
 			t.Fatalf("%s: the unit sent no inform", files[i])
 		}
@@ -327,7 +327,7 @@ func TestReplayForgetRow(t *testing.T) {
 			}
 			ctl.reply(a)
 			u.runner.InformOnce(t.Context())
-			u.e.wg.Wait() // onForgotten
+			u.t.wg.Wait() // onForgotten
 		}
 		return u.runner.SessionState().Adopted
 	}

@@ -42,6 +42,23 @@ type Session struct {
 	Ip         string
 }
 
+type Target struct {
+	Name      string
+	Position  int64
+	Etag      string
+	Spec      string
+	Secrets   string
+	CreatedAt int64
+	UpdatedAt int64
+	UpdatedBy string
+}
+
+type TargetImport struct {
+	ID         int64
+	ImportedAt int64
+	FileHash   string
+}
+
 type UnhandledKey struct {
 	UnitID    string
 	Key       string

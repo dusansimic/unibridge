@@ -49,7 +49,14 @@ const (
 	EventUpgradeFaked   = "upgrade.faked"
 	EventUnhandledKey   = "unhandled.key"
 	EventError          = "error"
+	EventConfigImported = "config.imported"
+	EventConfigCreated  = "config.created"
+	EventConfigUpdated  = "config.updated"
+	EventConfigDeleted  = "config.deleted"
 )
+
+// ForgetNewMAC is the "reason" in the data of an EventForgotten when the unit got a new MAC address.
+const ForgetNewMAC = "new-mac"
 
 // UnitStatus is a point-in-time view of a unit.
 type UnitStatus struct {
