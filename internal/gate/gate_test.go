@@ -100,6 +100,7 @@ func TestEvaluate(t *testing.T) {
 			Switch: sw(ch(kMirror, 4, 0, "off", "dst=4 src=1,2")),
 		}, want: []Rule{WideChange}},
 		{name: "LAG counts members", cfg: def, in: Input{
+			MgmtVLAN: 1, Ports: []*modelv1.PortConfig{{Index: 2, Untagged: []int32{5}}, {Index: 3, Untagged: []int32{5}}, {Index: 4, Untagged: []int32{5}}},
 			Switch: sw(ch(kLAG, 2, 0, "none", "ports=2,3,4")),
 		}, want: []Rule{WideChange}},
 		{name: "ports across switch changes are distinct", cfg: def, in: Input{
@@ -200,6 +201,101 @@ func TestEvaluate(t *testing.T) {
 				t.Fatalf("hold = %v with reasons %v", got.Hold, got.Reasons)
 			}
 		})
+	}
+}
+
+// Ports 1 and 2 carry the management VLAN 10, ports 3 to 6 do not, and the VLANs of port 7 are not known.
+func TestEvaluateLAG(t *testing.T) {
+	ports := []*modelv1.PortConfig{
+		{Index: 1, Untagged: []int32{10}},
+		{Index: 2, Untagged: []int32{5}, Tagged: []int32{10}},
+		{Index: 3, Untagged: []int32{5}},
+		{Index: 4, Pvid: ptr(int32(5))},
+		{Index: 5, Untagged: []int32{5}},
+		{Index: 6, NoVlan: true},
+		{Index: 7},
+	}
+	lags := func(ls ...*modelv1.Lag) *modelv1.SwitchConfig { return &modelv1.SwitchConfig{Ports: ports, Lags: ls} }
+	lag := func(id int32, ports ...int32) *modelv1.Lag { return &modelv1.Lag{Id: id, Ports: ports} }
+	hold := []Rule{MgmtPath}
+	for _, tc := range []struct {
+		name     string
+		cur, des *modelv1.SwitchConfig
+		mgmt     int32
+		want     []Rule
+	}{
+		{"new", lags(), lags(lag(1, 1, 2)), 10, hold},
+		{"new, one port in the VLAN", lags(), lags(lag(1, 2, 3)), 10, hold},
+		{"removed", lags(lag(1, 1, 2)), lags(), 10, hold},
+		{"a port of the VLAN joins", lags(lag(1, 3, 4)), lags(lag(1, 2, 3, 4)), 10, hold},
+		{"a port of the VLAN leaves", lags(lag(1, 2, 3, 4)), lags(lag(1, 3, 4)), 10, hold},
+		{"a port of the VLAN stays", lags(lag(1, 2, 3)), lags(lag(1, 2, 3, 4)), 10, hold},
+		{"the LAG gets another id", lags(lag(1, 2, 3)), lags(lag(2, 2, 3)), 10, hold},
+		{"the second LAG", lags(), lags(lag(1, 3, 4), lag(2, 1, 5)), 10, hold},
+		{"a port with unknown VLANs", lags(), lags(lag(1, 3, 7)), 10, hold},
+		{"a port that is not listed", lags(), lags(lag(1, 3, 8)), 10, hold},
+		{"new, unknown management VLAN", lags(), lags(lag(1, 3, 4)), 0, hold},
+		{"removed, unknown management VLAN", lags(lag(1, 3, 4)), lags(), 0, hold},
+
+		{"new, other VLANs", lags(), lags(lag(1, 3, 4)), 10, nil},
+		{"changed, other VLANs", lags(lag(1, 3, 4)), lags(lag(1, 3, 4, 5, 6)), 10, nil},
+		{"removed, other VLANs", lags(lag(1, 3, 4)), lags(), 10, nil},
+		{"in place", lags(lag(1, 1, 2)), lags(lag(1, 2, 1)), 10, nil},
+		{"in place, unknown management VLAN", lags(lag(1, 1, 2)), lags(lag(1, 1, 2)), 0, nil},
+		{
+			"a port gets the VLAN in the same plan", lags(),
+			&modelv1.SwitchConfig{Ports: []*modelv1.PortConfig{{Index: 3, Untagged: []int32{5}, Tagged: []int32{10}}}, Lags: []*modelv1.Lag{lag(1, 3, 5)}},
+			10, hold,
+		},
+		{
+			"in place, another VLAN change", lags(lag(1, 1, 2)),
+			&modelv1.SwitchConfig{Ports: []*modelv1.PortConfig{{Index: 3, Untagged: []int32{6}}}, Lags: []*modelv1.Lag{lag(1, 1, 2)}},
+			10, nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{Enabled: true, MaxPorts: 8}
+			plan := sw(diff.Switch(tc.cur, tc.des)...)
+			if got := Evaluate(cfg, Input{Switch: plan, MgmtVLAN: tc.mgmt, Ports: ports}); !slices.Equal(got.Reasons, tc.want) {
+				t.Errorf("reasons = %v, want %v: %v", got.Reasons, tc.want, plan)
+			}
+			cfg.AutoApprove = []Rule{MgmtPath}
+			if got := Evaluate(cfg, Input{Switch: plan, MgmtVLAN: tc.mgmt, Ports: ports}); got.Hold {
+				t.Errorf("auto_approve must skip the rule: %v", got.Reasons)
+			}
+		})
+	}
+
+	// A driver can write the change itself. When the ports cannot be read, any port can be in the LAG.
+	for _, values := range [][2]string{{"", ""}, {"none", "none"}, {"", "ports=3,4"}, {"none", "3,4"}, {"none", "ports="}, {"none", "ports=3-5"}, {"none", "ports=3,4 lacp"}, {"none", "ports=3,0"}} {
+		in := Input{MgmtVLAN: 10, Ports: ports, Switch: sw(ch(kLAG, 3, 0, values[0], values[1]))}
+		if got := Evaluate(DefaultConfig(), in); !slices.Equal(got.Reasons, hold) {
+			t.Errorf("%q: reasons = %v", values, got.Reasons)
+		}
+	}
+	// The driver refuses a change with this tag, now and with each later push.
+	in := Input{MgmtVLAN: 10, Ports: ports, Switch: sw(ch(kLAG, 1, 0, "ports=1,2", "none", diff.TagProtected))}
+	if got := Evaluate(DefaultConfig(), in); got.Hold {
+		t.Errorf("a LAG of a protected port: reasons = %v", got.Reasons)
+	}
+}
+
+func TestNeedsPorts(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		plan *modelv1.SwitchPlan
+		want bool
+	}{
+		{"nothing", nil, false},
+		{"VLANs", sw(ch(kPVID, 1, 0, "1", "2"), ch(kMember, 1, 0, "U:1", "U:2")), false},
+		{"disable", sw(enables(1)...), true},
+		{"mirror", sw(ch(kMirror, 1, 0, "off", "dst=1 src=2")), true},
+		{"LAG", sw(ch(kPVID, 1, 0, "1", "2"), ch(kLAG, 2, 0, "none", "ports=2,3")), true},
+		{"LAG of a protected port", sw(ch(kLAG, 1, 0, "none", "ports=1,2", diff.TagProtected)), false},
+	} {
+		if got := NeedsPorts(tc.plan); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

@@ -101,7 +101,7 @@ could not be enabled again.
 | --- | --- |
 | `first-push` | The first `system_cfg` after adoption, after a new target, or after an edit of a port, the device or the identity |
 | `wide-change` | The plan changes more than `gate.max_ports` ports (default 2) |
-| `mgmt-path` | The plan changes PVID or membership of the management VLAN, disables a port that carries it or makes it a mirror port, deletes it, or changes the management VLAN itself, or a change has the tag `mgmt-path` |
+| `mgmt-path` | The plan changes PVID or membership of the management VLAN, disables a port that carries it or makes it a mirror port, makes, changes or removes a LAG with a port that carries it, deletes it, or changes the management VLAN itself, or a change has the tag `mgmt-path` |
 | `vlan-removal` | The plan deletes a VLAN that a port uses |
 | `vlan-mode` | A change has the tag `vlan-mode-change` (the device is not in 802.1Q mode; the switch resets its VLAN table). `gate.auto_approve` cannot skip this rule |
 | `country` | The plan changes the Wi-Fi country. `gate.auto_approve` cannot skip this rule |
@@ -115,9 +115,14 @@ The device is the source of truth for the management VLAN of the `mgmt-path` rul
 
 - When the read fails, unibridge does not plan the push. It tries again later (a temporary error, see above).
 - When the driver cannot report the VLAN, the VLAN is unknown. Then the rule holds each PVID and membership change, each
-  disable of a port, each new mirror port, and each delete of a VLAN that a port uses.
+  disable of a port, each new mirror port, each change of a LAG, and each delete of a VLAN that a port uses.
 - A target without a system facet and without the `mgmt_vlan` capability (for example `tplink-ess`) has no management
   VLAN setting. The rule uses VLAN 1 for it. If it has the capability but no facet, the VLAN is unknown.
+
+For a LAG, the rule looks at each port of the old and the new LAG, also at a port that stays in it: a static LAG on only one
+end of a link can cut the traffic or make a loop. A LAG that is in place and does not change holds nothing. A LAG with a
+protected port does not count, because the driver refuses its change. When the switch refuses a LAG, each later push tries
+it again, so each one waits for approval until the LAG is correct in UniFi.
 
 The `mikrotik` driver finds the management VLAN from the IP address that it connects to, and reports 0 (unknown) when
 it cannot, for example behind NAT (see [drivers/mikrotik.md](drivers/mikrotik.md#management-vlan)).

@@ -24,6 +24,8 @@ const (
 	TagVLANInUse = "vlan-in-use"
 	// TagMgmtPath marks a change that can cut the way that the device uses for management.
 	TagMgmtPath = "mgmt-path"
+	// TagProtected marks a change that touches a protected port. The driver refuses it in Apply.
+	TagProtected = "protected-port"
 	// DefaultVLAN is never deleted: every 802.1Q device keeps VLAN 1.
 	DefaultVLAN = 1
 )
@@ -316,7 +318,7 @@ func lagString(l *modelv1.Lag) string {
 	}
 	p := slices.Clone(l.GetPorts())
 	slices.Sort(p)
-	return "ports=" + joinIDs(p)
+	return lagPortsPrefix + joinIDs(p)
 }
 
 func lagChanges(cur, des []*modelv1.Lag) []*modelv1.Change {
@@ -352,6 +354,31 @@ func LAGID(ch *modelv1.Change) int32 {
 	}
 	return int32(n)
 }
+
+// LAGPorts returns the ports of the old and the new LAG of a LAG change, ascending. ok is false when the change does not
+// name them in the form that Switch writes: then other ports can be in the LAG too.
+func LAGPorts(ch *modelv1.Change) (ports []int32, ok bool) {
+	for _, v := range []string{ch.GetOldValue(), ch.GetNewValue()} {
+		if v == lagString(nil) {
+			continue
+		}
+		list, found := strings.CutPrefix(v, lagPortsPrefix)
+		if !found {
+			return nil, false
+		}
+		for _, f := range strings.Split(list, ",") {
+			n, err := strconv.ParseInt(f, 10, 32)
+			if err != nil || n < 1 {
+				return nil, false
+			}
+			ports = append(ports, int32(n))
+		}
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports), len(ports) > 0
+}
+
+const lagPortsPrefix = "ports="
 
 func lowestPort(ls ...*modelv1.Lag) int32 {
 	var low int32
@@ -396,7 +423,7 @@ func PortsTouched(ch *modelv1.Change) []int32 {
 			set[ch.GetPort()] = true
 		}
 		for _, v := range []string{ch.GetOldValue(), ch.GetNewValue()} {
-			if _, list, ok := strings.Cut(v, "ports="); ok {
+			if _, list, ok := strings.Cut(v, lagPortsPrefix); ok {
 				for _, id := range splitIDs(list) {
 					set[id] = true
 				}

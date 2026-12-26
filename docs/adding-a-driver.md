@@ -192,7 +192,8 @@ The desired config of a port has one of these forms. A port must never carry a V
 - The destination port of a mirror session also has `no_vlan` with the capability. The port must still send the copies of
   frames. If the device cannot do that for a port in no VLAN, do not set the capability.
 - Report the VLANs of each port in `CollectPorts`. The safety gate reads them when a plan disables a port or makes it a
-  mirror port: it holds the plan when the port carries the management VLAN, or when its VLANs are not known.
+  mirror port, or changes a LAG: it holds the plan when such a port carries the management VLAN, or when its VLANs are not
+  known.
 - When the plan removes a VLAN, look at the ports that are not managed too. If the device cannot have a port in no
   VLAN, refuse to remove the last VLAN of a port.
 - `diff.Switch` knows these forms. The new value of a change to `no_vlan` is `none`.
@@ -208,7 +209,9 @@ the refusal only at the write. So `Apply` must do this:
 3. When the LAG is not in effect, each of these changes gets an error, and the ports stay as they are. The other changes
    of the plan go on. The same is true when `Plan` finds that the LAG cannot work.
 
-`diff.Switch` puts the change of a LAG before the changes of the ports, and `diff.LAGID` gives its id. Set the capability
+`diff.Switch` puts the change of a LAG before the changes of the ports, and `diff.LAGID` gives its id. A driver that makes
+these changes itself must use the same values, `none` or `ports=2,3`: the safety gate reads the ports from them, and holds
+a LAG change with other values. Set the capability
 `lag_vlans` when the driver does this. Without it, core does not send the VLANs of a LAG: its ports keep their VLANs, and
 each one gets a commit error (`no_vlan` is still possible, it adds nothing). So a driver server that is older than
 `lag_vlans` never gives a VLAN to a port of a LAG that it refuses. Update it together with unibridge.
