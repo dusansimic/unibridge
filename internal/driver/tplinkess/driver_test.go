@@ -13,6 +13,7 @@ import (
 	"github.com/davidlukac/escp-go/model"
 
 	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/driver/drivertest"
 	"github.com/dusansimic/unibridge/internal/driver/tplinkess"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 	"github.com/dusansimic/unibridge/internal/model/diff"
@@ -83,6 +84,11 @@ func TestRegistered(t *testing.T) {
 	}
 }
 
+func TestConformance(t *testing.T) {
+	tg, _ := open(t, nil, nil)
+	drivertest.Run(t, tg)
+}
+
 func TestConfigValidation(t *testing.T) {
 	base := driver.TargetConfig{Address: "192.0.2.5", Username: "u", Password: "p"}
 	for name, mod := range map[string]func(*driver.TargetConfig){
@@ -125,7 +131,7 @@ func TestDescribeAndInfo(t *testing.T) {
 	if err := tg.Health(ctx(t)); err != nil {
 		t.Fatal(err)
 	}
-	si, err := tg.SwitchInfo(ctx(t), 0)
+	si, err := tg.SwitchInfo(ctx(t), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,14 +140,14 @@ func TestDescribeAndInfo(t *testing.T) {
 		!caps.GetVlan_8021Q() || !caps.GetPvid() || !caps.GetMirror() || !caps.GetLagStatic() || caps.GetLacp() || caps.GetByteCounters() || caps.GetMgmtVlan() {
 		t.Fatalf("switch info: %v", si)
 	}
-	if _, err := tg.SwitchInfo(ctx(t), 1); err == nil {
-		t.Fatal("unit 1 must fail")
+	if _, err := tg.SwitchInfo(ctx(t), 2); err == nil {
+		t.Fatal("unit 2 must fail")
 	}
 }
 
 func TestCollect(t *testing.T) {
 	tg, _ := open(t, nil, nil)
-	snap, err := tg.CollectPorts(ctx(t), 0)
+	snap, err := tg.CollectPorts(ctx(t), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,11 +193,11 @@ func desired() *modelv1.SwitchConfig {
 
 func apply(t *testing.T, tg *tplinkess.Target, want *modelv1.SwitchConfig) (*modelv1.SwitchPlan, *modelv1.ApplyResult) {
 	t.Helper()
-	plan, err := tg.PlanPorts(ctx(t), 0, want)
+	plan, err := tg.PlanPorts(ctx(t), 1, want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := tg.ApplyPorts(ctx(t), 0, plan)
+	res, err := tg.ApplyPorts(ctx(t), 1, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +209,7 @@ func apply(t *testing.T, tg *tplinkess.Target, want *modelv1.SwitchConfig) (*mod
 
 func TestPlanDoesNotWrite(t *testing.T) {
 	tg, sw := open(t, nil, nil)
-	if _, err := tg.PlanPorts(ctx(t), 0, desired()); err != nil {
+	if _, err := tg.PlanPorts(ctx(t), 1, desired()); err != nil {
 		t.Fatal(err)
 	}
 	if n := sw.WriteCount(); n != 0 {
@@ -226,7 +232,7 @@ func TestPlanApplyRoundTrip(t *testing.T) {
 			t.Errorf("change %d %v failed: %s", i, plan.GetChanges()[i], r.GetError())
 		}
 	}
-	snap, err := tg.CollectPorts(ctx(t), 0)
+	snap, err := tg.CollectPorts(ctx(t), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +248,7 @@ func TestPlanApplyRoundTrip(t *testing.T) {
 		t.Errorf("port 4: %v", p4)
 	}
 	// Idempotent: planning the same state again finds nothing.
-	plan2, err := tg.PlanPorts(ctx(t), 0, desired())
+	plan2, err := tg.PlanPorts(ctx(t), 1, desired())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +267,7 @@ func TestApplyTwiceWritesNothingSecondTime(t *testing.T) {
 		}
 	}
 	before := sw.WriteCount()
-	res2, err := tg.ApplyPorts(ctx(t), 0, plan)
+	res2, err := tg.ApplyPorts(ctx(t), 1, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +305,7 @@ func TestPortSettingsMirrorLAGAndDelete(t *testing.T) {
 			t.Errorf("change %d %v: %s", i, plan.GetChanges()[i], r.GetError())
 		}
 	}
-	snap, err := tg.CollectPorts(ctx(t), 0)
+	snap, err := tg.CollectPorts(ctx(t), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +330,7 @@ func TestVLAN1IsNeverDeleted(t *testing.T) {
 	want := desired()
 	want.Vlans = []*modelv1.Vlan{{Id: 20, Name: "iot"}} // VLAN 1 not listed
 	want.Ports[1].Untagged = []int32{1}
-	plan, err := tg.PlanPorts(ctx(t), 0, want)
+	plan, err := tg.PlanPorts(ctx(t), 1, want)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +349,7 @@ func TestVLAN1WithoutMembersIsRefusedInPlan(t *testing.T) {
 	for p := int32(1); p <= 8; p++ {
 		want.Ports = append(want.Ports, &modelv1.PortConfig{Index: p, Pvid: i32(20), Untagged: []int32{20}})
 	}
-	if _, err := tg.PlanPorts(ctx(t), 0, want); err == nil {
+	if _, err := tg.PlanPorts(ctx(t), 1, want); err == nil {
 		t.Fatal("want an error: VLAN 1 would be empty")
 	}
 }
@@ -380,7 +386,7 @@ func TestProtectedPortIsRefused(t *testing.T) {
 	if refused == 0 || ok == 0 {
 		t.Fatalf("refused=%d ok=%d plan=%v", refused, ok, plan.GetChanges())
 	}
-	snap, err := tg.CollectPorts(ctx(t), 0)
+	snap, err := tg.CollectPorts(ctx(t), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +415,7 @@ func TestLibraryGateRefusesProtectedPortWrites(t *testing.T) {
 
 func TestApplyRefusesAForeignPlan(t *testing.T) {
 	tg, _ := open(t, nil, nil)
-	res, err := tg.ApplyPorts(ctx(t), 0, &modelv1.SwitchPlan{
+	res, err := tg.ApplyPorts(ctx(t), 1, &modelv1.SwitchPlan{
 		Changes: []*modelv1.Change{{Kind: modelv1.ChangeKind_CHANGE_KIND_PORT_ENABLE, Port: 3}},
 	})
 	if err != nil {
@@ -430,12 +436,12 @@ func TestSpeedMapping(t *testing.T) {
 			t.Fatalf("%v", r)
 		}
 	}
-	snap, _ := tg.CollectPorts(ctx(t), 0)
+	snap, _ := tg.CollectPorts(ctx(t), 1)
 	if pc := snap.GetConfig().GetPorts()[4]; pc.GetSpeedMbps() != 10 || pc.GetFullDuplex() {
 		t.Fatalf("port 5: %v", pc)
 	}
 	bad := &modelv1.SwitchConfig{Ports: []*modelv1.PortConfig{{Index: 6, SpeedMbps: i32(1000), FullDuplex: b(false)}}}
-	if _, err := tg.PlanPorts(ctx(t), 0, bad); err == nil {
+	if _, err := tg.PlanPorts(ctx(t), 1, bad); err == nil {
 		t.Fatal("1000 half duplex must be refused")
 	}
 }

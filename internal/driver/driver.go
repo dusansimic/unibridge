@@ -32,6 +32,9 @@ type Target interface {
 
 // SwitchFacet is implemented by targets that can report and configure switch ports.
 // Find it with a type assertion on Target.
+//
+// unit is the index of a unit from Describe. The first unit is 1, as in the config. Each method of SwitchFacet and
+// SystemFacet must return an error for a unit that Describe does not list. Package drivertest checks this.
 type SwitchFacet interface {
 	SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInfo, error)
 	CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchSnapshot, error)

@@ -5,6 +5,7 @@ package remote_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,8 +19,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/driver/drivertest"
 	"github.com/dusansimic/unibridge/internal/driver/remote"
 	"github.com/dusansimic/unibridge/internal/driver/serve"
+	"github.com/dusansimic/unibridge/internal/driver/sim"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
 
@@ -34,15 +37,22 @@ func (f *fakeTarget) Describe(context.Context) (*modelv1.TargetInfo, error) {
 		Name: "fake", Driver: "fake", Vendor: "Acme", Model: "X1", Firmware: "1.0",
 		Mac:    "aa:bb:cc:dd:ee:ff",
 		Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH},
-		Units:  []*modelv1.UnitInfo{{Index: 0, Mac: "aa:bb:cc:dd:ee:ff", Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH}}},
+		Units:  []*modelv1.UnitInfo{{Index: 1, Mac: "aa:bb:cc:dd:ee:ff", Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH}}},
 	}, nil
 }
 func (f *fakeTarget) Health(context.Context) error { return f.healthErr }
 func (f *fakeTarget) Close() error                 { return nil }
 
+func (f *fakeTarget) checkUnit(unit int32) error {
+	if unit != 1 {
+		return fmt.Errorf("no unit %d", unit)
+	}
+	return nil
+}
+
 func (f *fakeTarget) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, error) {
-	if unit != 0 {
-		return nil, errors.New("no such unit")
+	if err := f.checkUnit(unit); err != nil {
+		return nil, err
 	}
 	return &modelv1.SwitchInfo{
 		PortCount: 2, Ports: []*modelv1.PortInfo{{Index: 1, Media: "GE"}, {Index: 2, Media: "GE"}},
@@ -50,19 +60,31 @@ func (f *fakeTarget) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchI
 	}, nil
 }
 
-func (f *fakeTarget) CollectPorts(ctx context.Context, _ int32) (*modelv1.SwitchSnapshot, error) {
+func (f *fakeTarget) CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchSnapshot, error) {
+	if err := f.checkUnit(unit); err != nil {
+		return nil, err
+	}
 	if d, ok := ctx.Deadline(); ok && time.Until(d) < 0 {
 		return nil, context.DeadlineExceeded
 	}
 	return &modelv1.SwitchSnapshot{Ports: []*modelv1.PortState{{Index: 1, LinkUp: true, SpeedMbps: 1000, RxPackets: 1 << 40}}}, nil
 }
 
-func (f *fakeTarget) PlanPorts(_ context.Context, _ int32, d *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
-	ch := &modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, Vlan: d.GetVlans()[0].GetId(), Tags: []string{"x"}}
-	return &modelv1.SwitchPlan{Changes: []*modelv1.Change{ch}, Opaque: []byte{1, 2, 3}}, nil
+func (f *fakeTarget) PlanPorts(_ context.Context, unit int32, d *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
+	if err := f.checkUnit(unit); err != nil {
+		return nil, err
+	}
+	plan := &modelv1.SwitchPlan{Opaque: []byte{1, 2, 3}}
+	for _, v := range d.GetVlans() {
+		plan.Changes = append(plan.Changes, &modelv1.Change{Kind: modelv1.ChangeKind_CHANGE_KIND_VLAN_CREATE, Vlan: v.GetId(), Tags: []string{"x"}})
+	}
+	return plan, nil
 }
 
-func (f *fakeTarget) ApplyPorts(_ context.Context, _ int32, p *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+func (f *fakeTarget) ApplyPorts(_ context.Context, unit int32, p *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+	if err := f.checkUnit(unit); err != nil {
+		return nil, err
+	}
 	f.applied = append(f.applied, p)
 	return &modelv1.ApplyResult{Results: []*modelv1.ChangeResult{{ChangeIndex: 0, Ok: true}}}, nil
 }
@@ -140,23 +162,23 @@ func exercise(t *testing.T, tg *remote.Target) {
 	if err := tg.Health(ctx); err != nil {
 		t.Fatal(err)
 	}
-	si, err := tg.SwitchInfo(ctx, 0)
+	si, err := tg.SwitchInfo(ctx, 1)
 	if err != nil || si.GetPortCount() != 2 || si.GetCaps().GetVlanMax() != 8 {
 		t.Fatalf("switch info: %v %v", si, err)
 	}
-	snap, err := tg.CollectPorts(ctx, 0)
+	snap, err := tg.CollectPorts(ctx, 1)
 	if err != nil || snap.GetPorts()[0].GetRxPackets() != 1<<40 {
 		t.Fatalf("collect: %v %v", snap, err)
 	}
 	desired := &modelv1.SwitchConfig{Vlans: []*modelv1.Vlan{{Id: 20, Name: "iot"}}}
-	plan, err := tg.PlanPorts(ctx, 0, desired)
+	plan, err := tg.PlanPorts(ctx, 1, desired)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plan.GetChanges()[0].GetVlan() != 20 || !proto.Equal(&modelv1.SwitchPlan{Opaque: plan.GetOpaque()}, &modelv1.SwitchPlan{Opaque: []byte{1, 2, 3}}) {
 		t.Fatalf("plan: %v", plan)
 	}
-	res, err := tg.ApplyPorts(ctx, 0, plan)
+	res, err := tg.ApplyPorts(ctx, 1, plan)
 	if err != nil || !res.GetResults()[0].GetOk() {
 		t.Fatalf("apply: %v %v", res, err)
 	}
@@ -165,15 +187,15 @@ func exercise(t *testing.T, tg *remote.Target) {
 		t.Fatal("want error for unit 5")
 	}
 	// Missing facet.
-	_, err = tg.CurrentSystem(ctx, 0)
+	_, err = tg.CurrentSystem(ctx, 1)
 	if connect.CodeOf(err) != connect.CodeUnimplemented || !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatalf("CurrentSystem: want unimplemented, got %v", err)
 	}
-	_, err = tg.PlanSystem(ctx, 0, &modelv1.SystemConfig{})
+	_, err = tg.PlanSystem(ctx, 1, &modelv1.SystemConfig{})
 	if connect.CodeOf(err) != connect.CodeUnimplemented {
 		t.Fatalf("PlanSystem: want unimplemented, got %v", err)
 	}
-	_, err = tg.ApplySystem(ctx, 0, &modelv1.SystemPlan{})
+	_, err = tg.ApplySystem(ctx, 1, &modelv1.SystemPlan{})
 	if connect.CodeOf(err) != connect.CodeUnimplemented {
 		t.Fatalf("ApplySystem: want unimplemented, got %v", err)
 	}
@@ -202,6 +224,22 @@ func TestRoundTripUnixSocketWithoutToken(t *testing.T) {
 	tg := open(t, "unix://"+sock, nil)
 	startRun(t, serve.Options{Listen: "unix://" + sock, Target: &fakeTarget{}}, tg)
 	exercise(t, tg)
+}
+
+// TestConformance runs the shared driver test through the server and the client. Both forward the unit and the error.
+func TestConformance(t *testing.T) {
+	device, err := sim.New(driver.TargetConfig{Name: "lab"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]driver.Target{"sim": device, "switch facet only": &fakeTarget{}} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir()) // the length of a socket path has a limit
+			tg := open(t, "unix://d.sock", nil)
+			startRun(t, serve.Options{Listen: "unix://d.sock", Target: target}, tg)
+			drivertest.Run(t, tg)
+		})
+	}
 }
 
 func TestStaleSocketIsReplaced(t *testing.T) {
@@ -269,8 +307,8 @@ func TestTokenRejection(t *testing.T) {
 			for _, call := range []func() error{
 				func() error { _, err := tg.Describe(t.Context()); return err },
 				func() error { return tg.Health(t.Context()) },
-				func() error { _, err := tg.CollectPorts(t.Context(), 0); return err },
-				func() error { _, err := tg.PlanSystem(t.Context(), 0, nil); return err },
+				func() error { _, err := tg.CollectPorts(t.Context(), 1); return err },
+				func() error { _, err := tg.PlanSystem(t.Context(), 1, nil); return err },
 			} {
 				if err := call(); connect.CodeOf(err) != connect.CodeUnauthenticated {
 					t.Fatalf("want unauthenticated, got %v", err)

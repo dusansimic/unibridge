@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/dusansimic/unibridge/internal/driver"
+	"github.com/dusansimic/unibridge/internal/driver/drivertest"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
 
@@ -37,6 +38,38 @@ func TestRegistered(t *testing.T) {
 	}
 	if _, ok := tg.(driver.SystemFacet); !ok {
 		t.Fatal("no system facet")
+	}
+}
+
+func TestConformance(t *testing.T) { drivertest.Run(t, newSim(t, nil)) }
+
+// The unit check comes before all other work: a call without a config is refused, and a plan with changes is not written.
+func TestUnknownUnit(t *testing.T) {
+	ctx := t.Context()
+	s := newSim(t, nil)
+	before := s.Config()
+	desired := s.Config()
+	desired.Ports[2].Enabled = proto.Bool(false)
+	sw, err := s.PlanPorts(ctx, 1, desired)
+	if err != nil || len(sw.Changes) == 0 {
+		t.Fatalf("want a plan with changes: %v %v", sw, err)
+	}
+	sys, err := s.PlanSystem(ctx, 1, &modelv1.SystemConfig{MgmtVlan: 10})
+	if err != nil || len(sys.Changes) == 0 {
+		t.Fatalf("want a plan with changes: %v %v", sys, err)
+	}
+	for name, call := range map[string]func() error{
+		"plan ports":   func() error { _, err := s.PlanPorts(ctx, 2, nil); return err },
+		"plan system":  func() error { _, err := s.PlanSystem(ctx, 2, nil); return err },
+		"apply ports":  func() error { _, err := s.ApplyPorts(ctx, 2, sw); return err },
+		"apply system": func() error { _, err := s.ApplySystem(ctx, 2, sys); return err },
+	} {
+		if err := call(); err == nil {
+			t.Errorf("%s must refuse unit 2", name)
+		}
+	}
+	if s.Applies() != 0 || !proto.Equal(before, s.Config()) || s.SystemConfig().MgmtVlan != 1 {
+		t.Error("a refused plan must not write")
 	}
 }
 

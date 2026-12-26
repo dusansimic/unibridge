@@ -47,8 +47,9 @@ A `Target` has `Describe`, `Health` and `Close`. Facets are extra interfaces tha
 Rules:
 
 - Implement a facet only if the device supports it. Core uses only the facets that `Describe` lists.
-- `Describe` returns `TargetInfo`: vendor, model, firmware, MAC (lower-case, colons) and the units. Most devices have
-  one unit with index 0. Every method that takes a `unit` must refuse a unit that does not exist.
+- `Describe` returns `TargetInfo`: vendor, model, firmware, MAC (lower-case, colons) and the units. Unit
+  numbers start at 1, as `units[].index` in the config does: core passes that number to the driver. Most devices have
+  one unit with index 1. Every method that takes a `unit` must refuse a unit that does not exist, before all other work.
 - `SwitchInfo` returns the port list and `Capabilities`. Set a capability to true only if you can read **and** write it.
   Core refuses UniFi settings that the capabilities do not cover. Hardware facts (port count, table size) do not
   change: read them once.
@@ -97,6 +98,14 @@ Core removes protected ports from the desired state before it calls the driver. 
 
 ### Tests
 
+- Call the shared conformance test, package `internal/driver/drivertest`, with an open target and a fake device that
+  answers. It checks the unit rule and the facet list, and it needs no other code:
+
+  ```go
+  func TestConformance(t *testing.T) { drivertest.Run(t, openFake(t)) }
+  ```
+
+  For a driver server, call it with the `remote` target (see `TestConformance` in `internal/driver/remote`).
 - Write table-driven tests. Use a fake device in the test (escp-go has `escptest`; `internal/driver/sim` is a fake in
   process). Test: describe, collect, plan (no write: count the writes), apply, protected port refusal, idempotency
   (apply twice), plan after apply (no changes), and error paths.
@@ -138,16 +147,23 @@ func (t *target) Describe(context.Context) (*modelv1.TargetInfo, error) {
 	return &modelv1.TargetInfo{
 		Name: t.cfg.Name, Driver: "my-driver", Vendor: "Acme", Model: "X1", Mac: "aa:bb:cc:dd:ee:ff",
 		Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH},
-		Units:  []*modelv1.UnitInfo{{Index: 0, Mac: "aa:bb:cc:dd:ee:ff", Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH}}},
+		Units:  []*modelv1.UnitInfo{{Index: 1, Mac: "aa:bb:cc:dd:ee:ff", Facets: []modelv1.Facet{modelv1.Facet_FACET_SWITCH}}},
 	}, nil
 }
 
 func (t *target) Health(context.Context) error { return nil }
 func (t *target) Close() error                 { return nil }
 
+func checkUnit(unit int32) error {
+	if unit != 1 {
+		return fmt.Errorf("my-driver: no unit %d", unit)
+	}
+	return nil
+}
+
 func (t *target) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, error) {
-	if unit != 0 {
-		return nil, fmt.Errorf("no unit %d", unit)
+	if err := checkUnit(unit); err != nil {
+		return nil, err
 	}
 	return &modelv1.SwitchInfo{
 		PortCount: 1,
@@ -156,7 +172,10 @@ func (t *target) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo,
 	}, nil
 }
 
-func (t *target) CollectPorts(context.Context, int32) (*modelv1.SwitchSnapshot, error) {
+func (t *target) CollectPorts(_ context.Context, unit int32) (*modelv1.SwitchSnapshot, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	return &modelv1.SwitchSnapshot{Ports: []*modelv1.PortState{{Index: 1, LinkUp: true, SpeedMbps: 1000, Enabled: true}}}, nil
 }
 
@@ -170,7 +189,10 @@ func (t *target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 	return &modelv1.SwitchPlan{}, nil
 }
 
-func (t *target) ApplyPorts(_ context.Context, _ int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+func (t *target) ApplyPorts(_ context.Context, unit int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
+	if err := checkUnit(unit); err != nil {
+		return nil, err
+	}
 	res := &modelv1.ApplyResult{}
 	for i := range plan.GetChanges() {
 		res.Results = append(res.Results, &modelv1.ChangeResult{ChangeIndex: int32(i), Error: "not implemented"})
@@ -192,6 +214,7 @@ unibridge (driver: remote)  --ConnectRPC-->  driver server (any language)  -->  
 
 The contract is `proto/unibridge/driver/v1/driver.proto` (messages in `proto/unibridge/model/v1/model.proto`).
 There are three services. Each RPC mirrors a Go facet method. Requests carry a `unit` index.
+The server must answer with an error for a unit that `Describe` does not list.
 
 | Service | RPCs |
 | --- | --- |
