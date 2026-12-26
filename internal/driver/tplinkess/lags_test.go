@@ -13,10 +13,12 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/davidlukac/escp-go/escptest"
 	"github.com/davidlukac/escp-go/model"
 
 	"github.com/dusansimic/unibridge/internal/driver"
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
+	"github.com/dusansimic/unibridge/internal/model/diff"
 )
 
 // withLAGs returns cfg with LAG 1 on the ports, all ports enabled except the ones in off, and automatic speed.
@@ -576,6 +578,15 @@ func lagPorts(cfg *modelv1.SwitchConfig) string {
 	return strings.Join(out, " ")
 }
 
+// setLAGs changes the LAGs of the switch by hand, also of a protected port.
+func (r *orderRig) setLAGs(lags ...*modelv1.Lag) {
+	rows := [][]byte{append([]byte{1}, model.PortSet(0).Mask()...), append([]byte{2}, model.PortSet(0).Mask()...)}
+	for _, l := range lags {
+		rows[l.GetId()-1] = append([]byte{byte(l.GetId())}, setOf(l.GetPorts()).Mask()...)
+	}
+	r.sw.EnableRows(tlvLAG, rows...)
+}
+
 // UniFi numbers its LAGs 1 and 2, in any order. The ports of a LAG give its group on the switch.
 func TestGroupOfALAG(t *testing.T) {
 	const border, second = "the switch makes a LAG only of 2 to 4 ports that are all in the ports 1-4 or all in the ports 5-8", "the switch can have only one LAG in the ports "
@@ -634,14 +645,8 @@ func TestGroupOfALAG(t *testing.T) {
 			r := newOrderRig(t, tc.prot, "2s")
 			if len(tc.prot) == 0 {
 				r.reset(from)
-			} else { // the driver cannot do it
-				var rows [][]byte
-				for _, l := range tc.from {
-					rows = append(rows, append([]byte{byte(l.GetId())}, setOf(l.GetPorts()).Mask()...))
-				}
-				if rows != nil {
-					r.sw.EnableRows(tlvLAG, rows...)
-				}
+			} else {
+				r.setLAGs(tc.from...)
 			}
 			before := r.config()
 			plan, res := r.apply(r.table(), to, none, 0)
@@ -706,5 +711,79 @@ func TestGroupOfALAGInAHeldPlan(t *testing.T) {
 	}
 	if e := failed["CHANGE_KIND_PORT_MEMBERSHIP port=3 vlan=0"]; !strings.Contains(e, "that is the LAG of the ports 1,2") || failed["CHANGE_KIND_LAG port=1 vlan=0"] != "" {
 		t.Errorf("errors: %v", failed)
+	}
+}
+
+// setMirror makes a mirror session by hand, also with a protected port.
+func (r *orderRig) setMirror(dst, src model.PortID) {
+	v := append([]byte{1, byte(dst)}, src.AsSet().Mask()...)
+	r.sw.EnableRows(escptest.TLVType(16640), append(v, src.AsSet().Mask()...))
+}
+
+// The gate does not hold the removal of a LAG with a protected port, because the driver refuses it. So the driver must refuse
+// each change with this tag, also when a person took the protected port away after the plan.
+func TestProtectedChangeStaysRefused(t *testing.T) {
+	cfg := func(change func(*modelv1.SwitchConfig)) *modelv1.SwitchConfig {
+		cfg := withLAGs(config(vlanList(1, 20), access(5, 20)), nil)
+		change(cfg)
+		return cfg
+	}
+	// What the switch has at the time of the plan and at the time of the apply, and what UniFi wants.
+	for _, tc := range []struct {
+		name          string
+		before, after func(r *orderRig)
+		to            *modelv1.SwitchConfig
+		change        string
+	}{
+		{
+			"LAG removed", func(r *orderRig) { r.setLAGs(lag(1, 1, 2)) }, func(r *orderRig) { r.setLAGs(lag(1, 2, 3)) },
+			cfg(func(*modelv1.SwitchConfig) {}), "CHANGE_KIND_LAG port=1 vlan=0",
+		},
+		{
+			"LAG with the group of another one", func(r *orderRig) { r.setLAGs(lag(1, 1, 2)) }, func(r *orderRig) { r.setLAGs(lag(1, 2, 3)) },
+			cfg(func(c *modelv1.SwitchConfig) {
+				c.Lags = []*modelv1.Lag{lag(2, 3, 4)}
+				c.Ports[2], c.Ports[3] = access(3, 1, 20), access(4, 1, 20)
+			}), "CHANGE_KIND_LAG port=1 vlan=0",
+		},
+		{
+			"new LAG", func(*orderRig) {}, func(*orderRig) {},
+			cfg(func(c *modelv1.SwitchConfig) { c.Lags = []*modelv1.Lag{lag(1, 1, 2)} }), "CHANGE_KIND_LAG refused 3",
+		},
+		{
+			"mirror", func(r *orderRig) { r.setMirror(6, 1) }, func(r *orderRig) { r.setMirror(6, 7) },
+			cfg(func(*modelv1.SwitchConfig) {}), "CHANGE_KIND_MIRROR port=6 vlan=0",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newOrderRig(t, []int32{1}, "2s")
+			r.reset(cfg(func(*modelv1.SwitchConfig) {}))
+			tc.before(r)
+			plan, err := r.tg.PlanPorts(ctx(t), 1, tc.to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(plan.GetChanges(), func(c *modelv1.Change) bool {
+				return changeName(c) == tc.change && slices.Contains(c.GetTags(), diff.TagProtected)
+			}) {
+				t.Fatalf("%s has no tag: %v", tc.change, plan.GetChanges())
+			}
+			tc.after(r)
+			writes := r.sw.WriteCount()
+			res, err := r.tg.ApplyPorts(ctx(t), 1, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := r.sw.WriteCount() - writes; n != 0 {
+				t.Errorf("%d writes, now the switch has %v", n, r.config())
+			}
+			failed := failedChanges(plan, res)
+			for _, c := range plan.GetChanges() {
+				if !strings.HasPrefix(failed[changeName(c)], "refused: ") {
+					t.Errorf("%s: error %q", changeName(c), failed[changeName(c)])
+				}
+			}
+		})
 	}
 }

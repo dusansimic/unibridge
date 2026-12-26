@@ -142,7 +142,8 @@ func (t *Target) PlanPorts(ctx context.Context, unit int32, desired *modelv1.Swi
 // settings, mirror, LAGs that go away. It reads the switch first and skips what is already in place, so applying a plan twice
 // writes nothing the second time. At the end it reads the switch again and reports a change as failed
 // when it is not in effect.
-// Changes that touch protected ports are refused with a per-change error.
+// Changes that touch protected ports are refused with a per-change error. This is so also when the switch changed since the
+// plan: the gate can let a plan pass without an approval because the driver refuses such a change.
 func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
 	if err := checkUnit(unit); err != nil {
 		return nil, err
@@ -172,7 +173,8 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 	if err := protojson.Unmarshal(op.Desired, desired); err != nil {
 		return failAll(fmt.Errorf("the plan state is not readable: %w", err))
 	}
-	sc := scopeOf(changes)
+	isProtected := func(c *modelv1.Change) bool { return slices.Contains(c.GetTags(), tagProtected) }
+	sc := scopeOf(slices.DeleteFunc(slices.Clone(changes), isProtected))
 
 	st, err := t.readState(ctx)
 	if err != nil {
@@ -197,6 +199,10 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 	b, err := buildSteps(st, desired, sc, t.protected, nil)
 	if err != nil {
 		return failAll(err)
+	}
+	why := map[key]string{} // the reasons for the changes of protected ports, which are not in sc
+	if all, err := buildSteps(st, desired, scopeOf(changes), t.protected, nil); err == nil {
+		why = all.refused
 	}
 	var noLAG map[model.LAGID]string
 	var opened []model.PortID // ports that had to be enabled before their LAG, so before their VLANs
@@ -298,10 +304,10 @@ func (t *Target) ApplyPorts(ctx context.Context, unit int32, plan *modelv1.Switc
 		switch {
 		case !known:
 			cr.Ok, cr.Error = false, fmt.Sprintf("change kind %s is not supported by this driver", c.GetKind())
+		case isProtected(c):
+			cr.Ok, cr.Error = false, "refused: "+cmp.Or(why[k], "the change touches a protected port")
 		case b.refused[k] != "":
 			cr.Ok, cr.Error = false, "refused: "+b.refused[k]
-		case slices.Contains(c.GetTags(), tagProtected):
-			cr.Ok, cr.Error = false, "refused: the change touches a protected port"
 		case failures[k] != nil:
 			cr.Ok, cr.Error = false, failures[k].Error()
 		case verifyErr != nil:

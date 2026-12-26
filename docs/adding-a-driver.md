@@ -229,7 +229,8 @@ each one gets a commit error (`no_vlan` is still possible, it adds nothing). So 
 writes to them** and must do it even if core is wrong:
 
 - tag changes for a protected port with `protected-port` in `Plan`;
-- return an error `ChangeResult` for them in `Apply` and never put them in a write;
+- return an error `ChangeResult` for them in `Apply` and never put them in a write. Do this for each change with the tag, also
+  when the device changed after the plan: the safety gate does not hold the removal of a LAG with this tag;
 - if the device library has a write gate (escp-go has), set it up with the same ports as a second guard.
 
 Core removes protected ports from the desired state before it calls the driver. The driver check is defence in depth.

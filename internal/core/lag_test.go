@@ -330,7 +330,7 @@ func TestGateHoldsARefusedLAGWithEachPush(t *testing.T) {
 		h.wantHeld(ver, "mgmt-path")
 		h.pushAndApprove(ver, cfg)
 		wantLAG(t, h.freshConfig())
-		h.wantRefused(ver, "switch.lag")
+		h.wantRefused(ver, "switch.port.3.lag")
 	}
 	h.ctl.push("v3", lag)
 	h.wantHeld("v3", "mgmt-path")
@@ -349,7 +349,7 @@ func TestGateIgnoresTheLAGOfAProtectedPort(t *testing.T) {
 	sw.EnableRows(escptest.TLVType(4608), []byte{1, 0, 0, 0, 0b11}, []byte{2, 0, 0, 0, 0}) // LAG 1: ports 1 and 2
 	h.ctl.push("v2", moved(demoCfg(t), 5))
 	h.wantApplied("v2")
-	h.wantRefused("v2", "switch.lag")
+	h.wantRefused("v2", "switch.port.1.lag")
 	wantLAG(t, h.freshConfig(), 1, 2)
 }
 

@@ -254,7 +254,8 @@ What is not measured on a real TL-SG108E (issue #13):
 `ProtectedPorts` (the `protected` list of the unit, in device port numbers) is enforced twice:
 
 1. `ApplyPorts` never puts a protected port in a write. Changes for a protected port get the tag
-   `protected-port` in the plan and an error result in Apply. The membership of a protected port stays as it
+   `protected-port` in the plan and an error result in Apply, also when the protected port left the LAG, the mirror session or
+   the VLAN after the plan was made. The membership of a protected port stays as it
    is, so a new VLAN is not added to the uplink. Add new VLANs to the uplink by hand on the switch.
 2. A write gate in escp-go (`WriteGate`) refuses any write that would change a protected port
    (`tplinkess.ErrProtectedPort`), even if driver code has a bug. The gate also refuses every write method that
