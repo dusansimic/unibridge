@@ -84,6 +84,10 @@ run = "scripts/test-ui-real.sh"
 description = "Hardware tests against a real switch (local only)"
 run = "go test -tags hardware ./internal/driver/tplinkess/..."
 
+[tasks."test:chr"]
+description = "RouterOS CHR virtual machine tests of the mikrotik driver (local only, needs KVM and UB_CHR_IMAGE)"
+run = "go test -tags chr -count=1 -v ./internal/driver/mikrotik/..."
+
 # ---- web ----
 
 [tasks."web:install"]
