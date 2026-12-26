@@ -136,6 +136,19 @@ function Loaded({ id }: { id: string }) {
   const unit = q.data;
   const notFound = q.isError && ConnectError.from(q.error).code === Code.NotFound;
 
+  if (unit?.kind === "wireless") {
+    return (
+      <EmptyState
+        title="Not possible for an access point"
+        description="unibridge copies only the port config of a switch to UniFi. Make the WLANs in UniFi."
+        action={
+          <Button asChild variant="outline" size="sm">
+            <Link to={unitPath(unit.id)}>Back to the unit</Link>
+          </Button>
+        }
+      />
+    );
+  }
   // A failed poll keeps the page, also the result of a write.
   if (unit) return <Seed unit={unit} />;
   if (q.isPending) return <PageSkeleton />;

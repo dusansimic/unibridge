@@ -158,6 +158,11 @@ message Unit {
   string controller_url = 19;
   // The first push of this adoption is on the device. Before that, a seed is possible.
   bool first_push_done = 20;
+  // An access point has no switch_info, snapshot and port_map. A switch has no wireless_info and wireless.
+  UnitKind kind = 21;
+  unibridge.model.v1.WirelessInfo wireless_info = 22;
+  // Never has a passphrase.
+  unibridge.model.v1.WirelessSnapshot wireless = 23;
 }
 
 message UnhandledKey {

@@ -26,9 +26,9 @@ func start(t *testing.T, o devctl.Options) (*devctl.Server, *httptest.Server) {
 	return s, ts
 }
 
-func runner(t *testing.T, url, model, mac string, cfgs chan<- string) *finform.Runner {
+func runner(t *testing.T, url, model, mac string, cfgs chan<- string, bands ...string) *finform.Runner {
 	t.Helper()
-	id, err := finform.ResolveIdentity(finform.IdentityInput{Target: "t", Index: 1, Hostname: "t-1", Model: model, MAC: mac, Serial: "auto"})
+	id, err := finform.ResolveIdentity(finform.IdentityInput{Target: "t", Index: 1, Hostname: "t-1", Model: model, MAC: mac, Serial: "auto", Bands: bands})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +100,22 @@ func TestDemoScenarioAdoptAndPush(t *testing.T) {
 	}
 	if r.State() != finform.StateConnected {
 		t.Fatalf("state %v", r.State())
+	}
+}
+
+// An access point gets the Wi-Fi config of the scenario, a switch the switch config.
+func TestDemoScenarioAccessPoint(t *testing.T) {
+	_, ts := start(t, devctl.Options{Scenario: "demo"})
+	cfgs := make(chan string, 1)
+	r := runner(t, ts.URL, "UAL6", "02:aa:bb:cc:dd:06", cfgs, "ng", "na")
+	select {
+	case <-cfgs:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no config push")
+	}
+	_, cfg, ok := r.Pending()
+	if !ok || !strings.Contains(cfg, "aaa.1.ssid=Demo-Home") || strings.Contains(cfg, "switch.port.") || strings.Contains(cfg, "#") {
+		t.Fatalf("bad access point push: %q", cfg)
 	}
 }
 

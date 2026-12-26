@@ -100,8 +100,9 @@ func (t *Target) running(ctx context.Context, cfg uciConfig, radios []string) (r
 	return out, ctx.Err()
 }
 
-// expect makes the list of what the touched radios must do with the config cfg. old is the config before the write.
-func (t *Target) expect(cfg, old uciConfig, touched []string, foreign map[string][]wlanWant) map[string]radioWant {
+// expect makes the list of what the touched radios must do with the config cfg. before has
+// the sections that could run before: the ones of the old config and the new ones.
+func (t *Target) expect(cfg, before uciConfig, touched []string, foreign map[string][]wlanWant) map[string]radioWant {
 	out := map[string]radioWant{}
 	for _, name := range touched {
 		want := radioWant{off: uciBool(cfg.find(name).get("disabled"))}
@@ -113,8 +114,8 @@ func (t *Target) expect(cfg, old uciConfig, touched []string, foreign map[string
 			}
 			want.wlans = append(want.wlans, foreign[name]...)
 		}
-		for _, s := range old {
-			if key, ok := t.managed(s); ok && t.radios[key.Radio-1] == name {
+		for _, s := range before {
+			if key, ok := t.managed(s); ok && t.radios[key.Radio-1] == name && !slices.Contains(want.gone, s.name) {
 				if now := cfg.find(s.name); now == nil || uciBool(now.get("disabled")) {
 					want.gone = append(want.gone, s.name)
 				}

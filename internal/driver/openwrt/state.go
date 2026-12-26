@@ -238,7 +238,9 @@ func (t *Target) collect(ctx context.Context) (*modelv1.WirelessSnapshot, error)
 			wlan   *modelv1.WlanState
 		}
 		var up []running
+		reported := map[string]bool{}
 		for _, iface := range rs.Interfaces {
+			reported[iface.Section] = true
 			if !isAP(iface.Config.Mode) {
 				continue
 			}
@@ -268,6 +270,16 @@ func (t *Target) collect(ctx context.Context) (*modelv1.WirelessSnapshot, error)
 				state.UtilizationPercent = &p
 			}
 			up = append(up, running{iface.Ifname, ws})
+		}
+		// netifd does not report the WLANs of a radio that is off. The ones of somebody else start with the radio, also
+		// when they have no key.
+		for _, s := range cfg {
+			if s.typ != "wifi-iface" || reported[s.name] || !slices.Contains(s.devices(), name) || !isAP(s.get("mode")) || uciBool(s.get("disabled")) {
+				continue
+			}
+			if key, ok := t.managed(s); !ok || key.Radio != radio {
+				snap.Wlans = append(snap.Wlans, &modelv1.WlanState{Radio: radio, Ssid: s.get("ssid")})
+			}
 		}
 		if len(up) > 0 {
 			t.radioFacts(ctx, up[0].ifname, state)

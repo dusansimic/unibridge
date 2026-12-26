@@ -101,6 +101,7 @@ export const us8Unit: UnitView = {
   lastCollect: ago(12),
   lastError: "",
   heldPlanId: 41,
+  kind: "switch",
   ports: us8Ports,
   vlans,
   membership: us8Membership,
@@ -138,6 +139,7 @@ export const usminiUnit: UnitView = {
   lastCollect: ago(95),
   lastError: "collect: dial tcp 10.0.99.12:80: i/o timeout",
   heldPlanId: 0,
+  kind: "switch",
   ports: miniPorts,
   vlans: vlans.slice(0, 2),
   membership: miniPorts.map((p) => ({

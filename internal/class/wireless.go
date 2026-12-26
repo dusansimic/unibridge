@@ -365,7 +365,7 @@ func known(set map[string]bool, name string) bool { return set[CollapseKey(name)
 
 // noSchedule reports whether name is a setting of a schedule that is off.
 func noSchedule(b fields, name string) bool {
-	return strings.HasPrefix(name, "schedule_") && b.get("schedule_enabled") == "disabled"
+	return strings.HasPrefix(name, "schedule_") && b.get("schedule_enabled") == "disabled" && !b["schedule_enabled"].conflict
 }
 
 // wlan returns the config of entry n, or the reason why unibridge does not create the WLAN.

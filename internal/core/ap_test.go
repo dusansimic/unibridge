@@ -242,6 +242,7 @@ type apDevice struct {
 	applyErr    error
 	collectErr  error
 	leakChanges bool
+	oldKey      string // is in each change of a passphrase
 	plans       int
 	refuseOpen  bool                       // refuses a config with an open WLAN
 	failKinds   map[modelv1.ChangeKind]int // how many applies with such a change fail
@@ -302,6 +303,11 @@ func (d *apDevice) PlanWireless(ctx context.Context, unit int32, desired *modelv
 	if err == nil && d.leakChanges {
 		for _, c := range p.Changes {
 			c.OldValue = "was " + apKey
+		}
+	}
+	for _, c := range p.GetChanges() {
+		if d.oldKey != "" && c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_WLAN_PASSPHRASE {
+			c.OldValue = d.oldKey
 		}
 	}
 	d.newPlan = p
@@ -876,6 +882,30 @@ func TestAccessPointApproveAfterChangeOnDevice(t *testing.T) {
 	h.approve(id)
 	if got := d.Wireless().GetCountry(); got != "DE" || d.wlans() != "home WPA2, home WPA2" || len(h.plans(store.PlanFailed)) != 0 {
 		t.Fatalf("country %s, WLANs %s, commit errors %s", got, d.wlans(), h.commitErrors())
+	}
+}
+
+// A bad driver puts the old key of the device into the plan. The mask does not know that key.
+func TestAccessPointPassphraseChangeHasNoValues(t *testing.T) {
+	h, d, push := openToWPA2(t, nil)
+	h.ctl.push("v2", push)
+	waitFor(t, "WPA2", func() bool { return d.wlans() == "home WPA2, home WPA2" })
+	d.set(func(d *apDevice) { d.oldKey = "key-from-before" })
+	h.ctl.push("v3", strings.ReplaceAll(push, apKey, "another-pass-02"))
+	waitFor(t, "v3 reported", func() bool { return h.ctl.reported() == "v3" })
+	n := 0
+	for _, p := range h.plans("") {
+		for _, c := range p.Changes {
+			if c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_WLAN_PASSPHRASE && p.CfgVersion == "v3" {
+				n++
+			}
+			if strings.Contains(c.String(), "key-from-before") {
+				t.Errorf("%v", c)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d changes of a passphrase", n)
 	}
 }
 

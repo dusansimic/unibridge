@@ -167,26 +167,52 @@ func (t *Target) apply(ctx context.Context, hash [sha256.Size]byte, desired *mod
 	before := atStart
 	// wait looks at the radios, and stops WLANs that run open before it waits for the other radios.
 	wait := func(cfg uciConfig) {
+		end := time.Now().Add(t.waitLimit)
+		var seen map[string]verdict // set while an open WLAN did not stop
+		look := func(expect map[string]radioWant, first bool) []string {
+			// After the end a short look is still necessary: it shows whether a WLAN stopped.
+			ctx, cancel := context.WithTimeout(ctx, max(time.Until(end), t.stopLimit))
+			defer cancel()
+			out.radios = t.wait(ctx, expect, first)
+			for name, v := range out.radios {
+				// Nothing shows that an open WLAN is gone. And before another try of the stop, nothing was written.
+				if last, ok := seen[name]; ok && v.radio == radioPending && (last.open() || !first) {
+					out.radios[name] = last
+				}
+			}
+			return openSections(out.radios)
+		}
 		for range 4 {
 			// UCI names a section without a name by its position, so a write can give it another name.
 			if now, _, err := t.show(ctx, "wireless", ""); err == nil {
 				before = atStart.renamed(old, now)
 			}
-			expect := t.expect(cfg, old, touched, before.foreign)
-			out.radios = t.wait(ctx, expect, true)
-			open := openSections(out.radios)
+			expect := t.expect(cfg, slices.Concat(old, want), touched, before.foreign)
+			open := look(expect, true)
 			if len(open) == 0 {
 				return
 			}
+			ran := open
 			fix := t.stop(ctx, open, out)
-			if ctx.Err() != nil {
+			for fix == nil { // the other radios still get their time, and then the stop gets another try
+				seen = out.radios
+				if ctx.Err() != nil {
+					return
+				}
+				if open = look(expect, false); len(open) == 0 {
+					if now, _, err := t.show(ctx, "wireless", ""); err == nil && out.markStopped(now, ran) {
+						fix = now
+					}
+					break
+				}
+				ran = append(ran, open...)
+				fix = t.stop(ctx, open, out)
+			}
+			out.markStopped(fix, ran)
+			if fix == nil || ctx.Err() != nil {
 				return
 			}
-			if fix == nil { // the other radios still get their time
-				out.radios = t.wait(ctx, expect, false)
-				return
-			}
-			cfg = fix
+			cfg, seen = fix, nil
 		}
 	}
 	wait(want)
@@ -230,7 +256,12 @@ func (t *Target) apply(ctx context.Context, hash [sha256.Size]byte, desired *mod
 		if errs[i] != nil {
 			continue
 		}
-		if general != nil {
+		if err := t.ranOpen(c, out); err != nil {
+			if general != nil {
+				err = fmt.Errorf("%w; %w", err, general)
+			}
+			errs[i] = err
+		} else if general != nil {
 			errs[i] = general
 		} else if err := t.result(c, out); err != nil {
 			errs[i] = err
@@ -286,6 +317,7 @@ func (t *Target) stop(ctx context.Context, open []string, out outcome) uciConfig
 			for _, name := range open {
 				out.stopped[name] = true
 			}
+			t.log.Warn("a WLAN ran without a key, so it is disabled", "sections", open)
 			return fix
 		}
 		t.log.Error("cannot stop a WLAN that runs without a key", "error", err)
@@ -379,6 +411,38 @@ type outcome struct {
 	removed     map[string]bool // new WLAN sections that stopped other WLANs
 }
 
+// markStopped marks the sections that are disabled in the config, and reports whether there is one. A stop can work
+// although it had an error, for example because the answer to the reload came too late.
+func (o outcome) markStopped(cfg uciConfig, sections []string) bool {
+	found := false
+	for _, name := range sections {
+		if s := cfg.find(name); s != nil && uciBool(s.get("disabled")) {
+			o.stopped[name], found = true, true
+		}
+	}
+	return found
+}
+
+// ranOpen is the error of a change to a WLAN that ran without a key. No other error may hide it.
+func (t *Target) ranOpen(c *modelv1.Change, out outcome) error {
+	i := int(c.GetRadio())
+	if c.GetWlan() == "" || i < 1 || i > len(t.radios) {
+		return nil
+	}
+	section, v := wlanSection(t.radios[i-1], c.GetWlan()), out.radios[t.radios[i-1]]
+	switch problem := v.wlans[section]; {
+	case !out.stopped[section] && problem == problemOpen:
+		return errors.New(problemOpen)
+	case !out.stopped[section]:
+		return nil
+	case problem == problemPresent:
+		return errors.New("the WLAN runs without a key, and it did not stop")
+	case problem == problemOpen || v.radio == radioPending:
+		return errors.New("the WLAN ran without a key. It is disabled now, but nothing shows yet that it stopped")
+	}
+	return errors.New("the WLAN ran without a key, so it was stopped")
+}
+
 // result is the error of one change that was written.
 func (t *Target) result(c *modelv1.Change, out outcome) error {
 	const back = "did not start with the new settings, so the old settings are back " +
@@ -410,10 +474,11 @@ func (t *Target) result(c *modelv1.Change, out outcome) error {
 	}
 	section, v := wlanSection(radio, c.GetWlan()), out.radios[radio]
 	switch {
+	case out.removed[section] && (v.radio == radioPending || v.wlans[section] == problemPresent):
+		return errors.New("the other WLANs of the radio did not run with this new WLAN. It is removed from the config, " +
+			"but nothing shows yet that it stopped")
 	case out.removed[section]:
 		return errors.New("the other WLANs of the radio did not run with this new WLAN, so it was removed")
-	case out.stopped[section]:
-		return errors.New("the WLAN ran without a key, so it was stopped")
 	case c.GetKind() == modelv1.ChangeKind_CHANGE_KIND_WLAN_DELETE:
 		if v.radio == radioPending { // it is not known what runs
 			return v.problem(radio)

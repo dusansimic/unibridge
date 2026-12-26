@@ -129,6 +129,38 @@ func TestCollect(t *testing.T) {
 	}
 }
 
+// netifd does not report a WLAN on a radio that is off, but the WLAN starts with the radio.
+func TestCollectForeignWLANOfRadioThatIsOff(t *testing.T) {
+	f := newFake(t)
+	for name, opts := range map[string]map[string][]string{
+		"default_radio1": {"mode": {"ap"}, "ssid": {"OpenWrt"}, "encryption": {"none"}},
+		"text":           {"mode": {"ap"}, "ssid": {"text"}, "device": {"radio0 radio1"}},
+		"list":           {"mode": {"ap"}, "ssid": {"list"}, "device": {"radio0", "radio1"}},
+		"yes":            {"mode": {"ap"}, "ssid": {"yes"}, "disabled": {"yes"}}, // netifd runs it
+		"off":            {"mode": {"ap"}, "ssid": {"off"}, "disabled": {"1"}},
+		"client":         {"mode": {"sta"}, "ssid": {"uplink"}},
+	} {
+		if opts["device"] == nil {
+			opts["device"] = []string{"radio1"}
+		}
+		f.config = append(f.config, &section{name: name, typ: "wifi-iface", opts: opts})
+	}
+	snap, err := openTarget(t, f, nil).CollectWireless(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, w := range snap.GetWlans() {
+		if w.GetRadio() == 2 && w.GetId() == "" && !w.GetUp() {
+			got = append(got, w.GetSsid())
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"OpenWrt", "list", "text", "yes"}) {
+		t.Fatalf("wlans: %v", got)
+	}
+}
+
 // The outputs of the VM, as recorded.
 func TestRecordedOutputs(t *testing.T) {
 	conf := openTarget(t, newFake(t), nil)
@@ -337,6 +369,7 @@ func TestApplyRewritesChangedSection(t *testing.T) {
 		"other network":      func(s *section) { s.set("network", "guest") },
 		"mode":               func(s *section) { s.set("mode", "sta") },
 		"other device":       func(s *section) { s.set("device", "radio1") },
+		"one more device":    func(s *section) { s.opts["device"] = []string{"radio0", "radio1"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t)
@@ -349,7 +382,7 @@ func TestApplyRewritesChangedSection(t *testing.T) {
 			allOK(t, errs)
 			s := f.section("ub_w1_radio0")
 			if s.get("encryption") != "psk2+ccmp" || s.get("disabled") != "0" || s.get("mode") != "ap" ||
-				s.get("network") != "lan" || s.get("device") != "radio0" || len(s.opts["wpa_psk_file"]) != 0 {
+				s.get("network") != "lan" || !slices.Equal(s.opts["device"], []string{"radio0"}) || len(s.opts["wpa_psk_file"]) != 0 {
 				t.Fatalf("section: %v", s.opts)
 			}
 		})
@@ -774,7 +807,7 @@ func TestApplyStopsOpenWLAN(t *testing.T) {
 	}
 }
 
-// An open WLAN shows only when the old channel is back, and radio1 looks for a channel until the time of the apply is over.
+// An open WLAN shows only when the old channel is back, and radio1 never finds a channel.
 func TestApplyStopsOpenWLANLate(t *testing.T) {
 	f := newFake(t)
 	f.config.find("radio1").set("disabled", "0")
@@ -791,7 +824,7 @@ func TestApplyStopsOpenWLANLate(t *testing.T) {
 		return ""
 	}
 	tg := openTarget(t, f, nil)
-	tg.waitLimit, tg.total = 300*time.Millisecond, 500*time.Millisecond
+	tg.waitLimit, tg.total = 500*time.Millisecond, 3*time.Second
 	desired := config(keep(), wlan(1, "w2", "new", wpa2, hardKey), wlan(2, "w5", "five", wpa2, hardKey))
 	desired.Radios = []*modelv1.RadioConfig{radio(1, channel(11))}
 	_, errs := apply(t, tg, desired)
@@ -877,6 +910,334 @@ func TestApplyStopsOpenWLANAfterError(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// uci fails for longer than one stop takes, and works again while the driver waits for radio1.
+func TestApplyStopsOpenWLANAfterOtherRadio(t *testing.T) {
+	f := newFake(t)
+	f.config.find("radio1").set("disabled", "0")
+	f.acsPolls = 100
+	f.fault = func(s *section) string {
+		switch s.name {
+		case "radio1":
+			return faultACS
+		case "ub_w2_radio0":
+			return faultOpen
+		}
+		return ""
+	}
+	tg := openTarget(t, f, nil)
+	tg.stopLimit = 20 * time.Millisecond
+	var first time.Time
+	f.onCall = func(line string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if strings.HasSuffix(line, " reload") && first.IsZero() {
+			first = time.Now()
+		}
+		if f.fail = ""; !first.IsZero() && f.acs > 20 {
+			f.fail = " batch"
+		}
+	}
+	_, errs := apply(t, tg, config(keep(), wlan(1, "w2", "new", wpa2, hardKey), wlan(2, "w5", "five", wpa2, hardKey)))
+	if len(errs) != 2 || !strings.Contains(errs[0], "so it was stopped") || errs[1] != "" {
+		t.Errorf("%q", errs)
+	}
+	if f.section("ub_w2_radio0").get("disabled") != "1" {
+		t.Error("the open WLAN stays on")
+	}
+}
+
+// uci fails until the driver has no more time to wait for radio1. The open WLAN must still stop, and no other error may
+// hide that it ran open.
+func TestApplyStopsOpenWLANAtTheEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		total time.Duration
+		text  string
+	}{
+		{"time to check", 5 * time.Second, "so it was stopped"},
+		{"no time to check", time.Second, "nothing shows yet that it stopped"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t)
+			f.config.find("radio1").set("disabled", "0")
+			f.acsPolls = 1 << 30
+			f.fault = func(s *section) string {
+				switch s.name {
+				case "radio1":
+					return faultACS
+				case "ub_w2_radio0":
+					return faultOpen
+				}
+				return ""
+			}
+			tg := openTarget(t, f, nil)
+			tg.stopLimit, tg.waitLimit, tg.total = 500*time.Millisecond, time.Second, tc.total
+			var first time.Time
+			f.onCall = func(line string) {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				if strings.HasSuffix(line, " reload") && first.IsZero() {
+					first = time.Now()
+				}
+				if f.fail = ""; !first.IsZero() && time.Since(first) < 700*time.Millisecond {
+					f.fail = " batch"
+				}
+			}
+			_, errs := apply(t, tg, config(keep(), wlan(1, "w2", "new", wpa2, hardKey), wlan(2, "w5", "five", wpa2, hardKey)))
+			if len(errs) != 2 || !strings.Contains(errs[0], tc.text) || errs[1] == "" {
+				t.Errorf("%q", errs)
+			}
+			if f.section("ub_w2_radio0").get("disabled") != "1" {
+				t.Error("the open WLAN stays on")
+			}
+		})
+	}
+}
+
+// No other radio takes time, and uci fails for much longer than one stop takes.
+func TestApplyStopsOpenWLANAfterLongError(t *testing.T) {
+	f := newFake(t)
+	f.fault = func(s *section) string {
+		if s.name == "ub_w2_radio0" {
+			return faultOpen
+		}
+		return ""
+	}
+	tg := openTarget(t, f, nil)
+	tg.stopLimit, tg.waitLimit, tg.total = 100*time.Millisecond, 500*time.Millisecond, 4*time.Second
+	var first time.Time
+	f.onCall = func(line string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if strings.HasSuffix(line, " reload") && first.IsZero() {
+			first = time.Now()
+		}
+		if f.fail = ""; !first.IsZero() && time.Since(first) < 600*time.Millisecond {
+			f.fail = " batch"
+		}
+	}
+	_, errs := apply(t, tg, config(keep(), wlan(1, "w2", "new", wpa2, hardKey)))
+	if len(errs) != 1 || !strings.Contains(errs[0], "so it was stopped") {
+		t.Errorf("%q", errs)
+	}
+	if f.section("ub_w2_radio0").get("disabled") != "1" {
+		t.Error("the open WLAN stays on")
+	}
+}
+
+// The reload works, but its answer is an error each time. The WLAN is off, and the new channel of the radio stays.
+func TestApplyOpenWLANStopsWithError(t *testing.T) {
+	f := newFake(t)
+	f.fault = func(s *section) string {
+		if s.name == "ub_w2_radio0" {
+			return faultOpen
+		}
+		return ""
+	}
+	tg := openTarget(t, f, nil)
+	tg.stopLimit = 20 * time.Millisecond
+	reloads := 0
+	f.onCall = func(line string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if strings.HasSuffix(line, " reload") {
+			if reloads++; reloads > 1 {
+				f.reload()
+				f.fail = " reload"
+			}
+		}
+	}
+	desired := config(keep(), wlan(1, "w2", "new", wpa2, hardKey))
+	desired.Radios = []*modelv1.RadioConfig{radio(1, channel(6))}
+	plan, errs := apply(t, tg, desired)
+	for i, c := range plan.GetChanges() {
+		if c.GetWlan() == "w2" && !strings.Contains(errs[i], "so it was stopped") || c.GetWlan() == "" && errs[i] != "" {
+			t.Errorf("%s: %q", c.GetField(), errs[i])
+		}
+	}
+	if f.section("radio0").get("channel") != "6" {
+		t.Error("the channel is rolled back")
+	}
+}
+
+// The stop of w2 works with an error, and then w5 runs open too. Both must have an error.
+func TestApplyTwoOpenWLANs(t *testing.T) {
+	for name, showFails := range map[string]bool{"": false, "one read of the config fails": true} {
+		t.Run(name, func(t *testing.T) { testTwoOpenWLANs(t, showFails) })
+	}
+}
+
+func testTwoOpenWLANs(t *testing.T, showFails bool) {
+	f := newFake(t)
+	f.config.find("radio1").set("disabled", "0")
+	f.acsPolls = 1 << 30
+	f.fault = func(s *section) string {
+		stopped := uciBool(f.config.find("ub_w2_radio0").get("disabled"))
+		switch {
+		case s.name == "radio1" && !stopped:
+			return faultACS
+		case s.name == "ub_w2_radio0", s.name == "ub_w5_radio1" && stopped:
+			return faultOpen
+		}
+		return ""
+	}
+	tg := openTarget(t, f, nil)
+	tg.stopLimit = 100 * time.Millisecond
+	reloads := 0
+	var second time.Time
+	looked := false
+	f.onCall = func(line string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.fail = ""
+		if looked = looked || reloads > 1 && strings.HasSuffix(line, " status"); looked && showFails && strings.Contains(line, " show ") {
+			f.fail, showFails = " show ", false // the first one after the look
+		}
+		if !strings.HasSuffix(line, " reload") {
+			return
+		}
+		if reloads++; reloads == 2 {
+			second = time.Now()
+			f.reload()
+		}
+		if reloads > 1 && time.Since(second) < 150*time.Millisecond {
+			f.fail = " reload"
+		}
+	}
+	_, errs := apply(t, tg, config(keep(), wlan(1, "w2", "new", wpa2, hardKey), wlan(2, "w5", "five", wpa2, hardKey)))
+	if len(errs) != 2 || !strings.Contains(errs[0], "so it was stopped") || !strings.Contains(errs[1], "so it was stopped") {
+		t.Errorf("%q", errs)
+	}
+}
+
+// uci hangs and fails until the time is over, also in the rollback of radio1. The error must still say that the WLAN is open.
+func TestApplyOpenWLANNotHiddenByRollback(t *testing.T) {
+	f := newFake(t)
+	f.config.find("radio1").set("disabled", "0")
+	f.fault = func(s *section) string {
+		switch {
+		case s.name == "radio1" && s.get("channel") == "40":
+			return faultRetry
+		case s.name == "ub_w2_radio0":
+			return faultOpen
+		}
+		return ""
+	}
+	tg := openTarget(t, f, nil)
+	tg.stopLimit, tg.waitLimit, tg.total = 20*time.Millisecond, 500*time.Millisecond, time.Second
+	reloads := 0
+	f.onCall = func(line string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if strings.HasSuffix(line, " reload") {
+			reloads++
+		}
+		if reloads > 0 && strings.HasSuffix(line, " batch") {
+			time.Sleep(400 * time.Millisecond)
+			f.fail = " batch"
+		}
+	}
+	desired := config(keep(), wlan(1, "w2", "new", wpa2, hardKey))
+	desired.Radios = []*modelv1.RadioConfig{radio(2, channel(40))}
+	plan, errs := apply(t, tg, desired)
+	for i, c := range plan.GetChanges() {
+		if c.GetWlan() == "w2" && !strings.Contains(errs[i], problemOpen) {
+			t.Errorf("%q", errs)
+		}
+	}
+}
+
+// The stop is written, but netifd does not finish the setup of the radio.
+func TestApplyOpenWLANStopNotSeen(t *testing.T) {
+	f := newFake(t)
+	f.fault = func(s *section) string {
+		if s.name == "ub_w2_radio0" {
+			return faultOpen
+		}
+		return ""
+	}
+	tg := openTarget(t, f, nil)
+	tg.waitLimit = 500 * time.Millisecond
+	reloads := 0
+	f.onCall = func(line string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if strings.HasSuffix(line, " reload") {
+			if reloads++; reloads == 2 {
+				f.pending = 1 << 30
+			}
+		}
+	}
+	_, errs := apply(t, tg, config(keep(), wlan(1, "w2", "new", wpa2, hardKey)))
+	if len(errs) != 1 || !strings.Contains(errs[0], "nothing shows yet that it stopped") {
+		t.Errorf("%q", errs)
+	}
+}
+
+// The new WLAN stops the other one, so it is removed, but netifd does not finish the setup after that.
+func TestApplyRemovedNotSeen(t *testing.T) {
+	for name, pending := range map[string]bool{"seen": false, "not seen": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			f.fault = func(s *section) string {
+				if s.name == "radio0" && f.config.find("ub_w2_radio0") != nil {
+					return faultRetry
+				}
+				return ""
+			}
+			tg := openTarget(t, f, nil)
+			tg.waitLimit = 500 * time.Millisecond
+			reloads := 0
+			f.onCall = func(line string) {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				if strings.HasSuffix(line, " reload") {
+					if reloads++; reloads == 2 && pending {
+						f.pending = 1 << 30
+					}
+				}
+			}
+			_, errs := apply(t, tg, config(keep(), wlan(1, "w2", "new", wpa2, hardKey)))
+			if len(errs) != 1 || strings.Contains(errs[0], "nothing shows yet") != pending || strings.Contains(errs[0], "so it was removed") == pending {
+				t.Errorf("%q", errs)
+			}
+		})
+	}
+}
+
+// netifd answers the reload, but the WLAN stays on the air.
+func TestApplyOpenWLANDoesNotStop(t *testing.T) {
+	f := newFake(t)
+	f.fault = func(s *section) string {
+		if s.name == "ub_w2_radio0" {
+			return faultOpen
+		}
+		return ""
+	}
+	tg := openTarget(t, f, nil)
+	tg.waitLimit = 500 * time.Millisecond
+	f.onCall = func(string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.stuck = f.stuck || f.config.find("ub_w2_radio0") != nil && len(f.radios["radio0"].bss) == 3
+	}
+	_, errs := apply(t, tg, config(keep(), wlan(1, "w2", "new", wpa2, hardKey)))
+	if len(errs) != 1 || !strings.Contains(errs[0], "did not stop") {
+		t.Errorf("%q", errs)
+	}
+}
+
+// The time of the apply is over, and the stop must still work.
+func TestStopHasItsOwnTime(t *testing.T) {
+	f := newFake(t)
+	tg := openTarget(t, f, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if tg.stop(ctx, []string{"ub_w1_radio0"}, outcome{stopped: map[string]bool{}}) == nil || f.section("ub_w1_radio0").get("disabled") != "1" {
+		t.Fatal("not stopped")
 	}
 }
 
@@ -1021,6 +1382,14 @@ func TestMgmtTags(t *testing.T) {
 		"uplink, mesh":      {"none", uplink("radio0", "mesh"), []string{country, ch1, tx1, ssid, create}},
 		"uplink, not known": {"", uplink("radio1", "sta"), []string{country, ch1, tx1, ch2, ssid}},
 		"a disabled uplink": {"none", disabledUplink, nil},
+		"an uplink that runs with disabled='yes'": {"none", func(f *fake) {
+			disabledUplink(f)
+			for _, s := range f.config {
+				if s.get("mode") == "sta" {
+					s.set("disabled", "yes")
+				}
+			}
+		}, []string{country, ch2}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t)

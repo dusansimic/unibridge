@@ -1,14 +1,45 @@
 // SPDX-License-Identifier: BSD-2-Clause
 import { Link } from "react-router";
 import { PortStrip } from "@/components/port-strip";
+import { RadioSummary } from "@/components/radios";
 import { RelativeTime } from "@/components/relative-time";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { UnitView } from "@/lib/types";
+import type { UnitView, WirelessView } from "@/lib/types";
 
 export function unitPath(id: string): string {
   return `/units/${encodeURIComponent(id)}`;
+}
+
+function count(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** What an access point card shows in place of the port strip. */
+function WirelessSummary({ wifi }: { wifi: WirelessView }) {
+  const own = new Set(wifi.wlans.filter((w) => w.id !== "").map((w) => w.id)).size;
+  const foreign = wifi.wlans.filter((w) => w.id === "").length;
+  return (
+    <div className="space-y-1.5" data-testid="wireless-summary">
+      {wifi.radios.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No radio data yet.</p>
+      ) : (
+        <RadioSummary radios={wifi.radios} />
+      )}
+      <p className="text-xs text-muted-foreground">
+        {wifi.known ? (
+          <>
+            {count(own, "WLAN")}
+            {foreign > 0 && ` \u00b7 ${foreign} not managed`}
+            {` \u00b7 ${count(wifi.clients.length, "client")}`}
+          </>
+        ) : (
+          "WLANs and clients not known yet"
+        )}
+      </p>
+    </div>
+  );
 }
 
 export function UnitCard({ unit }: { unit: UnitView }) {
@@ -33,7 +64,11 @@ export function UnitCard({ unit }: { unit: UnitView }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-3 px-4">
-        <PortStrip ports={unit.ports} size="sm" />
+        {unit.wireless ? (
+          <WirelessSummary wifi={unit.wireless} />
+        ) : (
+          <PortStrip ports={unit.ports} size="sm" />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <StatusBadge status={unit.informState} />
           <span>

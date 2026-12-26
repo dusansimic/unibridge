@@ -55,6 +55,11 @@ for (const scheme of schemes) {
       await shot(page, `${prefix}-unit-detail-vlans-${scheme}`);
     });
 
+    test("access point", async ({ page }) => {
+      test.skip(REAL, "uses mock data");
+      await accessPointShots(page, scheme);
+    });
+
     test("plans", async ({ page }) => {
       await openSignedIn(page, "/plans");
       await expect(page.getByRole("heading", { name: "Plans", level: 1 })).toBeVisible();
@@ -93,6 +98,22 @@ for (const scheme of schemes) {
       await controllerShots(page, scheme);
     });
   });
+}
+
+/** The units page, the access point with its WLANs and clients, and its held plan. */
+async function accessPointShots(page: Page, suffix: string) {
+  await openSignedIn(page, "/units");
+  await expect(page.getByTestId("wireless-summary")).toBeVisible();
+  await shot(page, `${prefix}-ap-units-${suffix}`);
+  await page.goto("/units/lab-ap%2F1");
+  await expect(page.getByTestId("wlan-table")).toBeVisible();
+  await shot(page, `${prefix}-ap-wlans-${suffix}`);
+  await page.getByRole("tab", { name: "Clients" }).click();
+  await expect(page.getByTestId("client-table")).toBeVisible();
+  await shot(page, `${prefix}-ap-clients-${suffix}`);
+  await page.goto("/plans/42");
+  await expect(page.getByTestId("plan-diff-row").first()).toBeVisible();
+  await shot(page, `${prefix}-ap-plan-${suffix}`);
 }
 
 /** The config list, the form and the confirm dialog. Nothing is saved. */
@@ -136,6 +157,11 @@ async function controllerShots(page: Page, suffix: string) {
 test.describe("phone", () => {
   test.use({ colorScheme: "dark", viewport: { width: 390, height: 844 } });
 
+  test("access point", async ({ page }) => {
+    test.skip(REAL, "uses mock data");
+    await accessPointShots(page, "phone-dark");
+  });
+
   test("units", async ({ page }) => {
     await openSignedIn(page, "/units");
     await expect(page.getByTestId("port-strip").first()).toBeVisible();
@@ -159,6 +185,11 @@ test.describe("phone", () => {
 
 test.describe("phone light", () => {
   test.use({ colorScheme: "light", viewport: { width: 390, height: 844 } });
+
+  test("access point", async ({ page }) => {
+    test.skip(REAL, "uses mock data");
+    await accessPointShots(page, "phone-light");
+  });
 
   test("config", async ({ page }) => {
     await configShots(page, "phone-light");

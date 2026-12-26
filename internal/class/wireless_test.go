@@ -471,6 +471,12 @@ func TestWirelessUnknownSettings(t *testing.T) {
 	if len(p.Wireless.GetWlans()) != 1 || messages(p) != "" || !slices.Equal(p.Unhandled, []string{"wireless.*.schedule_mode"}) {
 		t.Errorf("schedule off: %v %s %v", p.Wireless.GetWlans(), messages(p), p.Unhandled)
 	}
+	// Two values: nobody knows if the schedule is on.
+	for _, v := range []string{"enabled\nwireless.1.schedule_enabled=disabled", "disabled\nwireless.1.schedule_enabled=enabled"} {
+		if p := parseAP(t, apUC(), edit(wpa2Cfg)+"\nwireless.1.schedule_enabled="+v+"\n"); len(p.Wireless.GetWlans()) != 0 {
+			t.Errorf("schedule %q: %v", v, p.Wireless.GetWlans())
+		}
+	}
 	// The WLANs of a radio that UniFi turned off must not stay on the air.
 	uc := apUC()
 	uc.Wireless.Caps.RadioEnable = false

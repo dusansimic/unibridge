@@ -59,6 +59,66 @@ test.describe("approval", () => {
   });
 });
 
+test.describe("access point", () => {
+  // An approval cannot be undone, so a second try would have no held plan.
+  test.describe.configure({ retries: 0 });
+
+  // The Wi-Fi password of the demo push, testdata/devctl/demo.ap.
+  const password = "demo-wifi-password";
+
+  test("approve the first push, then the WLANs appear", async ({ page }) => {
+    const answers: string[] = [];
+    const reads: Promise<void>[] = [];
+    page.on("response", (res) => {
+      // The event stream stays open, so it has no whole body.
+      if (!res.url().includes("/unibridge.admin.v1.") || res.url().includes("WatchEvents")) return;
+      // A request that the page leaves before the end has no body.
+      reads.push(
+        res.text().then(
+          (body) => void answers.push(body),
+          () => undefined,
+        ),
+      );
+    });
+    const noPassword = async () => expect(await page.content()).not.toContain(password);
+
+    await openSignedIn(page, "/units");
+    await expect(page.getByTestId("wireless-summary")).toBeVisible();
+    await page.getByRole("link", { name: "lab-ap", exact: true }).click();
+    await expect(page).toHaveURL(/\/units\/lab-ap%2F1$/);
+    // Only the WLAN of somebody else is there before the approval.
+    await expect(page.getByTestId("wlan-row")).toHaveCount(1);
+    await expect(page.getByTestId("wlan-row")).toContainText("Not managed by unibridge");
+
+    await page.getByTestId("held-plan-alert").getByRole("link").click();
+    await expect(page.getByTestId("gate-reasons")).toContainText("first-push");
+    await expect(page.getByTestId("open-wlan")).toBeVisible();
+    await noPassword();
+    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Approve and apply" }).click();
+    await expect(page.getByText("Applied", { exact: true })).toBeVisible();
+    const results = page.getByTestId("plan-diff-result");
+    await expect(results.first()).toHaveText("OK");
+    await expect(results.filter({ hasNotText: /^OK$/ })).toHaveCount(0);
+    await noPassword();
+
+    await page.getByRole("link", { name: "lab-ap/1" }).click();
+    const rows = page.getByTestId("wlan-row");
+    await expect(rows.filter({ hasText: "Demo-Home" })).toContainText("WPA2", { timeout: 15_000 });
+    await expect(rows.filter({ hasText: "Demo-IoT" })).toContainText("WPA3");
+    await expect(rows.filter({ hasText: "Demo-Guest" })).toContainText("Open");
+    await noPassword();
+    await page.getByRole("tab", { name: "Clients" }).click();
+    await expect(page.getByTestId("client-row").first()).toBeVisible({ timeout: 15_000 });
+    await noHorizontalOverflow(page);
+    await noPassword();
+
+    await Promise.all(reads);
+    expect(answers.filter((a) => a.includes("Demo-Home")).length).toBeGreaterThan(0);
+    for (const answer of answers) expect(answer).not.toContain(password);
+  });
+});
+
 test.describe("config", () => {
   // A second try would start from the state of the first one.
   test.describe.configure({ retries: 0 });

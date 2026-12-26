@@ -23,13 +23,18 @@ import {
 } from "@/gen/unibridge/admin/v1/admin_pb";
 import {
   ChangeKind as PbChangeKind,
+  WifiBand,
+  WlanSecurity,
   type Change as PbChange,
   type PortConfig,
   type PortState as PbPortState,
+  type WlanConfig,
+  type WlanState,
 } from "@/gen/unibridge/model/v1/model_pb";
 import type {
   ChangeKind,
   ChangeView,
+  ClientView,
   ConfigOptionsView,
   ControllerView,
   EventView,
@@ -39,6 +44,7 @@ import type {
   PortMembership,
   PortStatsView,
   PortView,
+  RadioView,
   SeedPlanView,
   SeedStatus,
   SeedView,
@@ -50,6 +56,9 @@ import type {
   UnitHealth,
   UnitView,
   UserView,
+  WirelessView,
+  WlanSecurityView,
+  WlanView,
 } from "@/lib/types";
 
 export function toDate(ts: Timestamp | undefined): Date | null {
@@ -114,11 +123,27 @@ const CHANGE_KINDS: Partial<Record<PbChangeKind, ChangeKind>> = {
   [PbChangeKind.SYSTEM_MGMT_VLAN]: "SYSTEM_MGMT_VLAN",
   [PbChangeKind.SYSTEM_OTHER]: "SYSTEM_OTHER",
   [PbChangeKind.PORT_NAME]: "PORT_NAME",
+  [PbChangeKind.WLAN_CREATE]: "WLAN_CREATE",
+  [PbChangeKind.WLAN_DELETE]: "WLAN_DELETE",
+  [PbChangeKind.WLAN_SSID]: "WLAN_SSID",
+  [PbChangeKind.WLAN_SECURITY]: "WLAN_SECURITY",
+  [PbChangeKind.WLAN_PASSPHRASE]: "WLAN_PASSPHRASE",
+  [PbChangeKind.WLAN_VLAN]: "WLAN_VLAN",
+  [PbChangeKind.WLAN_OPTION]: "WLAN_OPTION",
+  [PbChangeKind.RADIO_ENABLE]: "RADIO_ENABLE",
+  [PbChangeKind.RADIO_CHANNEL]: "RADIO_CHANNEL",
+  [PbChangeKind.RADIO_WIDTH]: "RADIO_WIDTH",
+  [PbChangeKind.RADIO_TX_POWER]: "RADIO_TX_POWER",
+  [PbChangeKind.WIFI_COUNTRY]: "WIFI_COUNTRY",
 };
 
 export function mapChange(c: PbChange, index?: number): ChangeView {
+  const kind = CHANGE_KINDS[c.kind];
   return {
-    kind: CHANGE_KINDS[c.kind] ?? "SYSTEM_OTHER",
+    kind: kind ?? "UNKNOWN",
+    ...(kind ? {} : { kindNumber: c.kind }),
+    radio: c.radio,
+    wlan: c.wlan,
     port: c.port,
     vlan: c.vlan,
     field: c.field,
@@ -238,6 +263,189 @@ function mapCapabilities(u: PbUnit): Record<string, boolean | number> {
 
 export const CAPABILITY_KEYS: readonly string[] = CAP_KEYS;
 
+function mapWirelessCapabilities(u: PbUnit): Record<string, boolean | number | string> {
+  const caps = u.wirelessInfo?.caps;
+  if (!caps) return {};
+  return {
+    max_wlans_per_radio: caps.maxWlansPerRadio || "not known",
+    wpa3: caps.wpa3,
+    vlan: caps.vlan,
+    hidden: caps.hidden,
+    client_isolation: caps.clientIsolation,
+    channel: caps.channel,
+    width: caps.width,
+    tx_power: caps.txPower,
+    radio_enable: caps.radioEnable,
+    country: caps.country,
+    client_counters: caps.clientCounters,
+    vlan_ids: !caps.vlan
+      ? "untagged"
+      : caps.vlanIds.length === 0
+        ? "every VLAN"
+        : caps.vlanIds.map((v) => (v === 0 ? "untagged" : String(v))).join(", "),
+  };
+}
+
+const BANDS: Partial<Record<WifiBand, string>> = {
+  [WifiBand.WIFI_BAND_2G4]: "2.4 GHz",
+  [WifiBand.WIFI_BAND_5G]: "5 GHz",
+  [WifiBand.WIFI_BAND_6G]: "6 GHz",
+};
+
+const SECURITY: Partial<Record<WlanSecurity, WlanSecurityView>> = {
+  [WlanSecurity.OPEN]: "open",
+  [WlanSecurity.WPA2_PSK]: "wpa2",
+  [WlanSecurity.WPA2_WPA3_PSK]: "wpa2-wpa3",
+  [WlanSecurity.WPA3_SAE]: "wpa3",
+};
+
+/** Byte-wise order, the same in every locale. */
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function mapRadios(u: PbUnit): RadioView[] {
+  const infos = new Map((u.wirelessInfo?.radios ?? []).map((r) => [r.index, r]));
+  const states = new Map((u.wireless?.radios ?? []).map((r) => [r.index, r]));
+  const configs = new Map((u.wireless?.config?.radios ?? []).map((r) => [r.radio, r]));
+  const indexes = [...new Set([...infos.keys(), ...states.keys()])].sort((a, b) => a - b);
+  return indexes.map((index) => {
+    const info = infos.get(index);
+    const state = states.get(index);
+    const config = configs.get(index);
+    return {
+      index,
+      name: info?.name ?? "",
+      band: (info && BANDS[info.band]) ?? "",
+      up: state ? state.up : null,
+      channel: state?.channel ?? 0,
+      widthMhz: state?.widthMhz ?? 0,
+      txPowerDbm: state?.txPowerDbm ?? 0,
+      noiseDbm: state?.noiseDbm ?? 0,
+      utilization: state?.utilizationPercent ?? null,
+      // Not set means not managed; 0 means automatic.
+      channelAuto: config?.channel === 0,
+      txPowerAuto: config?.txPowerDbm === 0,
+    };
+  });
+}
+
+const wlanKey = (radio: number, id: string) => `${radio}/${id}`;
+
+/**
+ * The WLANs of the config and of the state. A WLAN with equal settings on several radios is one
+ * entry. A state without an id is a WLAN that unibridge did not make.
+ */
+function mapWlans(u: PbUnit, radios: RadioView[], clients: ClientView[]): WlanView[] {
+  const configs = new Map<string, WlanConfig>(
+    (u.wireless?.config?.wlans ?? []).map((w) => [wlanKey(w.radio, w.id), w]),
+  );
+  const states = u.wireless?.wlans ?? [];
+  const managed = new Map<string, WlanState>(
+    states.filter((s) => s.id !== "").map((s) => [wlanKey(s.radio, s.id), s]),
+  );
+  const band = (radio: number) => radios.find((r) => r.index === radio)?.band ?? "";
+
+  const radioView = (radio: number, state: WlanState | undefined, count: number) => ({
+    radio,
+    band: band(radio),
+    up: state ? state.up : null,
+    rxBytes: toNum(state?.rxBytes ?? 0n),
+    txBytes: toNum(state?.txBytes ?? 0n),
+    clients: count,
+  });
+
+  const groups = new Map<string, WlanView>();
+  for (const key of new Set([...configs.keys(), ...managed.keys()])) {
+    const config = configs.get(key);
+    const state = managed.get(key);
+    const radio = config?.radio ?? state?.radio ?? 0;
+    const id = config?.id ?? state?.id ?? "";
+    const security = (config && SECURITY[config.security]) ?? "unknown";
+    const settings = {
+      id,
+      ssid: config?.ssid ?? state?.ssid ?? "",
+      security,
+      // A driver that cannot read the settings of a WLAN sends no security and VLAN 0.
+      vlan: security === "unknown" ? config?.vlan || null : (config?.vlan ?? null),
+      hidden: config?.hidden ?? false,
+      clientIsolation: config?.clientIsolation ?? false,
+    };
+    const group = JSON.stringify(Object.values(settings));
+    const entry = groups.get(group) ?? { key: group, ...settings, radios: [] };
+    const count = clients.filter((c) => c.radio === radio && c.wlanId === id).length;
+    entry.radios.push(radioView(radio, state, count));
+    groups.set(group, entry);
+  }
+  const own = [...groups.values()];
+  for (const w of own) w.radios.sort((a, b) => a.radio - b.radio);
+  own.sort(
+    (a, b) =>
+      compare(a.ssid, b.ssid) ||
+      compare(a.id, b.id) ||
+      (a.radios[0]?.radio ?? 0) - (b.radios[0]?.radio ?? 0),
+  );
+
+  const foreign: WlanView[] = states
+    .filter((s) => s.id === "")
+    .map((s, i) => ({
+      key: `foreign-${i}`,
+      id: "",
+      ssid: s.ssid,
+      security: "unknown",
+      vlan: null,
+      hidden: false,
+      clientIsolation: false,
+      radios: [radioView(s.radio, s, 0)],
+    }));
+  return [...own, ...foreign];
+}
+
+function mapClients(u: PbUnit, radios: RadioView[]): ClientView[] {
+  const ssids = new Map<string, string>(
+    [...(u.wireless?.wlans ?? []), ...(u.wireless?.config?.wlans ?? [])].map((w) => [
+      wlanKey(w.radio, w.id),
+      w.ssid,
+    ]),
+  );
+  // WLANs of somebody else all have an empty id: only the BSSID says which one it is.
+  const byBssid = new Map((u.wireless?.wlans ?? []).map((w) => [w.bssid, w.ssid]));
+  byBssid.delete("");
+  const ssid = (c: { radio: number; wlanId: string; bssid: string }) =>
+    (c.wlanId === "" ? byBssid.get(c.bssid) : ssids.get(wlanKey(c.radio, c.wlanId))) ?? null;
+  return (u.wireless?.clients ?? [])
+    .map((c) => ({
+      mac: c.mac,
+      radio: c.radio,
+      band: radios.find((r) => r.index === c.radio)?.band ?? "",
+      wlanId: c.wlanId,
+      ssid: ssid(c),
+      signalDbm: c.signalDbm,
+      rxRateKbps: c.rxRateKbps,
+      txRateKbps: c.txRateKbps,
+      rxBytes: toNum(c.rxBytes),
+      txBytes: toNum(c.txBytes),
+      connectedSeconds: toNum(c.connectedSeconds),
+    }))
+    .sort(
+      (a, b) =>
+        compare(a.ssid ?? "", b.ssid ?? "") || compare(a.wlanId, b.wlanId) || compare(a.mac, b.mac),
+    );
+}
+
+function mapWireless(u: PbUnit): WirelessView {
+  const radios = mapRadios(u);
+  const clients = mapClients(u, radios);
+  return {
+    known: u.wireless !== undefined,
+    country: u.wireless?.config?.country ?? "",
+    radios,
+    wlans: mapWlans(u, radios, clients),
+    clients,
+    counters: u.wirelessInfo?.caps?.clientCounters ?? false,
+  };
+}
+
 function cfgFor(cfgPorts: PortConfig[], index: number): PortConfig | undefined {
   return cfgPorts.find((p) => p.index === index);
 }
@@ -317,10 +525,15 @@ export function mapUnit(u: PbUnit): UnitView {
     lastCollect: toDate(u.lastCollect),
     lastError: u.lastError,
     heldPlanId: toNum(u.heldPlanId),
+    // An old server does not send the kind: it has only switches.
+    ...(u.kind === UnitKind.ACCESS_POINT
+      ? { kind: "wireless", wireless: mapWireless(u) }
+      : { kind: "switch" }),
     ports,
     vlans: (snap?.config?.vlans ?? []).map((v) => ({ id: v.id, name: v.name })),
     membership,
-    capabilities: mapCapabilities(u),
+    capabilities:
+      u.kind === UnitKind.ACCESS_POINT ? mapWirelessCapabilities(u) : mapCapabilities(u),
     portStats: stats,
     controllerUrl: u.controllerUrl || undefined,
     portMap: u.portMap
@@ -330,7 +543,7 @@ export function mapUnit(u: PbUnit): UnitView {
           profilePortCount: u.portMap.profilePortCount,
         }
       : undefined,
-    snapshotAt: toDate(snap?.at),
+    snapshotAt: toDate(snap?.at ?? u.wireless?.at),
     firstPushDone: u.firstPushDone,
   };
 }

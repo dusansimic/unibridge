@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -126,14 +125,12 @@ func (t *Target) tagMgmt(cfg uciConfig, desired *modelv1.WirelessConfig, changes
 		if !uplink && !t.mgmt[ssid] {
 			continue
 		}
-		for _, device := range s.opts["device"] {
-			for _, name := range strings.Fields(device) {
-				if dev := cfg.find(name); t.mgmt[ssid] && dev != nil && !uciBool(dev.get("disabled")) {
-					found[ssid] = true
-				}
-				radios[name] = true
-				uplinks[name] = uplinks[name] || uplink
+		for _, name := range s.devices() {
+			if dev := cfg.find(name); t.mgmt[ssid] && dev != nil && !uciBool(dev.get("disabled")) {
+				found[ssid] = true
 			}
+			radios[name] = true
+			uplinks[name] = uplinks[name] || uplink
 		}
 	}
 	unknown := t.mgmt == nil || len(found) < len(t.mgmt)

@@ -137,7 +137,8 @@ Rules:
 `WirelessConfig` has the country, the radio settings and the WLANs. One `WlanConfig` is one WLAN on one radio. Its key
 is `radio` and `id`. A country, a radio or a radio field that is not set is not managed. The WLAN list is always managed:
 an empty list removes all WLANs that unibridge made. A nil config means no changes. Never change or report in `config`
-a WLAN of somebody else. `CollectWireless` reports it in `wlans` with an empty `id`.
+a WLAN of somebody else. `CollectWireless` reports it in `wlans` with an empty `id`, also when its radio is
+off: then the web UI can warn about it in a plan that turns the radio on.
 
 - **Secrets.** A passphrase is only in the desired config and in `WirelessPlan.opaque`. Snapshots, changes, results,
   errors and logs never have it. Never store or log `opaque`. Core also masks the passphrases of a push in the texts of
@@ -161,7 +162,12 @@ a WLAN of somebody else. `CollectWireless` reports it in `wlans` with an empty `
   set, the driver must check it with the other one (`diff.WidthFits`). It also does not know which channels the country
   allows. Use
   `diff.Wireless(current, desired)` for the changes: put the passphrases of the device into `current`, but only inside the
-  driver.
+  driver. The web UI marks a WLAN that becomes open. For that it reads the `new_value` that this function writes: the
+  quoted SSID and the security for a new WLAN (`"Guest" open`), and `open` for a change of the security.
+  In a held plan it also marks the changes of a WLAN that is open now: for that it uses the config that the device
+  reports.
+- **Values that are not known.** Send `client_counters: false` when the device has no counters, security 0 for a WLAN
+  that the driver cannot read, and 0 for a signal, a rate or a time that is not known. The web UI then shows a dash.
 
 ### VLAN membership of a port
 

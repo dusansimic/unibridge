@@ -7,11 +7,13 @@ import {
   PlanSchema,
   PlanStatus,
   UnitHealth,
+  UnitKind,
   UnitSchema,
 } from "@/gen/unibridge/admin/v1/admin_pb";
 import { portDescription } from "@/components/port-strip";
 import { ChangeKind, PortConfigSchema } from "@/gen/unibridge/model/v1/model_pb";
 import { mapPlan, mapUnit } from "@/lib/map";
+import { accessPointMsg } from "@/test/access-point";
 
 const at = new Date("2026-03-01T10:00:00Z");
 
@@ -121,6 +123,136 @@ describe("mapUnit", () => {
     expect(bare.name).toBe("a/0");
     expect(bare.health).toBe("starting");
     expect(bare.capabilities).toEqual({});
+  });
+});
+
+describe("mapUnit of an access point", () => {
+  const v = mapUnit(accessPointMsg());
+  const wifi = v.wireless!;
+
+  it("sets the kind; an old server has only switches", () => {
+    expect(v.kind).toBe("wireless");
+    expect(v.ports).toEqual([]);
+    expect(mapUnit(unitMsg()).kind).toBe("switch");
+    expect(mapUnit(unitMsg()).wireless).toBeUndefined();
+  });
+
+  it("merges radio facts, state and config", () => {
+    expect(wifi.country).toBe("DE");
+    expect(wifi.radios[0]).toEqual({
+      index: 1,
+      name: "radio0",
+      band: "2.4 GHz",
+      up: true,
+      channel: 6,
+      widthMhz: 20,
+      txPowerDbm: 20,
+      noiseDbm: -95,
+      utilization: 0,
+      channelAuto: true,
+      txPowerAuto: true,
+    });
+    // A fixed channel and a TX power that is not managed are not automatic.
+    expect(wifi.radios[1]).toMatchObject({
+      band: "5 GHz",
+      up: false,
+      channel: 0,
+      utilization: null,
+      channelAuto: false,
+      txPowerAuto: false,
+    });
+  });
+
+  it("groups a WLAN of several radios only when its settings are equal", () => {
+    expect(wifi.wlans.map((w) => [w.ssid, w.security, w.radios.map((r) => r.radio)])).toEqual([
+      ["Home", "wpa2", [1, 2]],
+      ["Odd", "unknown", [1]],
+      ["Split", "open", [1]],
+      ["Split", "wpa3", [2]],
+      ["by-hand", "unknown", [1]],
+    ]);
+    const home = wifi.wlans[0]!;
+    expect(home.radios[0]).toMatchObject({ up: true, rxBytes: 2048, txBytes: 4096, clients: 1 });
+    expect(home.radios[1]).toMatchObject({ up: false, clients: 1 });
+    expect(wifi.wlans[1]).toMatchObject({ hidden: true, clientIsolation: true });
+    expect(wifi.wlans[1]?.radios[0]?.up).toBeNull();
+    // Not made by unibridge: no id and no settings.
+    expect(wifi.wlans[4]).toMatchObject({ id: "", vlan: null });
+  });
+
+  it("sorts clients by WLAN, then MAC, with the WLAN name and band", () => {
+    expect(wifi.clients.map((c) => [c.ssid, c.mac, c.band])).toEqual([
+      ["Home", "02:00:00:00:00:01", "2.4 GHz"],
+      ["Home", "02:00:00:00:00:02", "5 GHz"],
+      ["Split", "02:00:00:00:00:03", "2.4 GHz"],
+    ]);
+    expect(wifi.clients[1]).toMatchObject({ connectedSeconds: 3700, rxRateKbps: 433_300 });
+  });
+
+  it("maps the wireless capabilities", () => {
+    expect(v.capabilities).toMatchObject({
+      max_wlans_per_radio: "not known",
+      wpa3: true,
+      hidden: false,
+      vlan: true,
+      vlan_ids: "untagged, 20",
+    });
+    const vlanIds = (caps: { vlan: boolean; vlanIds?: number[] }) => {
+      const msg = accessPointMsg();
+      Object.assign(msg.wirelessInfo!.caps!, { vlanIds: [], ...caps });
+      return mapUnit(msg).capabilities["vlan_ids"];
+    };
+    expect(vlanIds({ vlan: true })).toBe("every VLAN");
+    expect(vlanIds({ vlan: false })).toBe("untagged");
+    expect(v.capabilities["vlan_8021q"]).toBeUndefined();
+  });
+
+  it("copes with a unit that has no snapshot or no info yet", () => {
+    const early = mapUnit(accessPointMsg({})).wireless!;
+    expect(early.radios.map((r) => r.up)).toEqual([null, null]);
+    expect(early.wlans).toEqual([]);
+    const bare = mapUnit(create(UnitSchema, { id: "a/1", kind: UnitKind.ACCESS_POINT }));
+    expect(bare.wireless).toEqual({
+      known: false,
+      country: "",
+      radios: [],
+      wlans: [],
+      clients: [],
+      counters: false,
+    });
+    expect(bare.capabilities).toEqual({});
+  });
+});
+
+describe("mapPlan of Wi-Fi changes", () => {
+  it("knows the kinds 12 to 23", () => {
+    const kinds = Array.from({ length: 12 }, (_, i) => ({ kind: (12 + i) as ChangeKind }));
+    const plan = mapPlan(create(PlanSchema, { changes: kinds }));
+    expect(plan.changes.map((c) => c.kind)).toEqual([
+      "WLAN_CREATE",
+      "WLAN_DELETE",
+      "WLAN_SSID",
+      "WLAN_SECURITY",
+      "WLAN_PASSPHRASE",
+      "WLAN_VLAN",
+      "WLAN_OPTION",
+      "RADIO_ENABLE",
+      "RADIO_CHANNEL",
+      "RADIO_WIDTH",
+      "RADIO_TX_POWER",
+      "WIFI_COUNTRY",
+    ]);
+  });
+
+  it("keeps the number of a kind that it does not know, and never calls it System", () => {
+    const plan = mapPlan(
+      create(PlanSchema, { changes: [{ kind: 99 as ChangeKind }, { radio: 2, wlan: "w" }] }),
+    );
+    expect(plan.changes.map((c) => [c.kind, c.kindNumber])).toEqual([
+      ["UNKNOWN", 99],
+      ["UNKNOWN", 0],
+    ]);
+    expect(plan.changes[1]).toMatchObject({ radio: 2, wlan: "w" });
   });
 });
 

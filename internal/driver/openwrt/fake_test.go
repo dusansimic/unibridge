@@ -79,6 +79,7 @@ type fake struct {
 	acsPolls int
 	// fault says what is wrong with a radio section or a WLAN section with the current config.
 	fault    func(s *section) string
+	stuck    bool   // netifd answers a reload, but does nothing
 	drop     string // uci batch ignores a line with this text
 	fail     string // a command line with this text fails
 	failText string
@@ -155,7 +156,7 @@ func (f *fake) reload() {
 		r.noBSS = fault == faultNoBSS
 		conf := "driver=nl80211\n"
 		for _, s := range f.config {
-			if s.typ != "wifi-iface" || s.get("device") != dev.name || uciBool(s.get("disabled")) || r.disabled || !r.up {
+			if s.typ != "wifi-iface" || !slices.Contains(s.devices(), dev.name) || uciBool(s.get("disabled")) || r.disabled || !r.up {
 				continue
 			}
 			b := fakeBSS{section: s.name, ifname: fmt.Sprintf("%s-ap%d", phy, len(r.bss)), ssid: s.get("ssid"), status: enabled}
@@ -365,7 +366,9 @@ func (f *fake) ubus(args []string) ([]byte, error) {
 	object, method := args[1], args[2]
 	switch {
 	case object == "network" && method == "reload":
-		f.reload()
+		if !f.stuck {
+			f.reload()
+		}
 		return nil, nil
 	case object == "network.wireless" && method == "status":
 		return f.statusJSON(), nil
