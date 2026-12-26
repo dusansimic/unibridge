@@ -167,7 +167,8 @@ func closes(ch *modelv1.Change) bool {
 
 // changesLAG reports whether ch makes, changes or removes a LAG. The removal of a LAG with a protected port does not count:
 // the driver refuses it, and a LAG of the uplink that was made by hand gives such a change with each push. A new or changed
-// LAG counts also with the tag: when the old LAG goes away after the plan, the driver can make the new one.
+// LAG counts also with the tag. The driver must refuse it too, so this is only a second guard: an older driver server can
+// make the new LAG when the old one goes away after the plan.
 func changesLAG(ch *modelv1.Change) bool {
 	refused := ch.GetNewValue() == diff.NoLAG && slices.Contains(ch.GetTags(), diff.TagProtected)
 	return ch.GetKind() == modelv1.ChangeKind_CHANGE_KIND_LAG && !refused

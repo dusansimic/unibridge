@@ -2211,9 +2211,11 @@ func (x *Mirror) GetSources() []int32 {
 }
 
 type Lag struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            int32                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	Ports         []int32                `protobuf:"varint,2,rep,packed,name=ports,proto3" json:"ports,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// In a desired config: the number that UniFi gave the aggregate. The user cannot choose it, and it says nothing about the
+	// ports. In a snapshot and in a plan: the number that the driver uses, for example the group of the device. It can be another.
+	Id            int32   `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Ports         []int32 `protobuf:"varint,2,rep,packed,name=ports,proto3" json:"ports,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
