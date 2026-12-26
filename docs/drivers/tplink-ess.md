@@ -257,6 +257,9 @@ What is not measured on a real TL-SG108E (issue #13):
    `protected-port` in the plan and an error result in Apply, also when the protected port left the LAG, the mirror session or
    the VLAN after the plan was made. The membership of a protected port stays as it
    is, so a new VLAN is not added to the uplink. Add new VLANs to the uplink by hand on the switch.
+   There is one exception, and it does not write to the protected port: UniFi deletes a VLAN, and the protected port left
+   that VLAN after the plan was made. When the other changes of the push take the last port out of the VLAN, the driver
+   deletes it, because the switch cannot keep an empty VLAN. The delete still has an error result.
 2. A write gate in escp-go (`WriteGate`) refuses any write that would change a protected port
    (`tplinkess.ErrProtectedPort`), even if driver code has a bug. The gate also refuses every write method that
    unibridge does not use, and the deletion of VLAN 1.

@@ -124,6 +124,7 @@ end of a link can cut the traffic or make a loop. A LAG that is in place and doe
 of a LAG with a protected port does not count, also with an unknown management VLAN, because the driver refuses it. When the
 switch or the driver refuses a new or changed LAG that this rule holds, each later push tries it again and waits for approval
 too, until the cause is gone: correct the LAG in UniFi, or remove a LAG of the uplink that was made by hand on the switch.
+The refused LAG and its ports also count for the `wide-change` rule in each of these pushes.
 
 The `mikrotik` driver finds the management VLAN from the IP address that it connects to, and reports 0 (unknown) when
 it cannot, for example behind NAT (see [drivers/mikrotik.md](drivers/mikrotik.md#management-vlan)).
