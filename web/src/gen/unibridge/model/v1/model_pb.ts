@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file unibridge/model/v1/model.proto.
  */
 export const file_unibridge_model_v1_model: GenFile = /*@__PURE__*/
-  fileDesc("Ch51bmlicmlkZ2UvbW9kZWwvdjEvbW9kZWwucHJvdG8SEnVuaWJyaWRnZS5tb2RlbC52MSLAAQoKVGFyZ2V0SW5mbxIMCgRuYW1lGAEgASgJEg4KBmRyaXZlchgCIAEoCRIOCgZ2ZW5kb3IYAyABKAkSDQoFbW9kZWwYBCABKAkSEAoIZmlybXdhcmUYBSABKAkSCwoDbWFjGAYgASgJEikKBmZhY2V0cxgHIAMoDjIZLnVuaWJyaWRnZS5tb2RlbC52MS5GYWNldBIrCgV1bml0cxgIIAMoCzIcLnVuaWJyaWRnZS5tb2RlbC52MS5Vbml0SW5mbyJRCghVbml0SW5mbxINCgVpbmRleBgBIAEoBRILCgNtYWMYAiABKAkSKQoGZmFjZXRzGAMgAygOMhkudW5pYnJpZGdlLm1vZGVsLnYxLkZhY2V0IpICCgxDYXBhYmlsaXRpZXMSEgoKdmxhbl84MDIxcRgBIAEoCBIQCgh2bGFuX21heBgCIAEoBRITCgt2bGFuX2lkX21heBgDIAEoBRIMCgRwdmlkGAQgASgIEhMKC3BvcnRfZW5hYmxlGAUgASgIEhIKCnBvcnRfc3BlZWQYBiABKAgSDgoGbWlycm9yGAcgASgIEhIKCmxhZ19zdGF0aWMYCCABKAgSDAoEbGFjcBgJIAEoCBITCgtpZ21wX2dsb2JhbBgKIAEoCBILCgNmZGIYCyABKAgSFQoNYnl0ZV9jb3VudGVycxgMIAEoCBIRCgltZ210X3ZsYW4YDSABKAgSEgoKcG9ydF9uYW1lcxgOIAEoCCJqCghQb3J0SW5mbxINCgVpbmRleBgBIAEoBRIMCgRuYW1lGAIgASgJEg0KBW1lZGlhGAMgASgJEhcKD3NwZWVkX2NhcHNfbWJwcxgEIAMoBRIZChFpc191cGxpbmtfY2FwYWJsZRgFIAEoCCJ9CgpTd2l0Y2hJbmZvEhIKCnBvcnRfY291bnQYASABKAUSKwoFcG9ydHMYAiADKAsyHC51bmlicmlkZ2UubW9kZWwudjEuUG9ydEluZm8SLgoEY2FwcxgDIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5DYXBhYmlsaXRpZXMi1wEKCVBvcnRTdGF0ZRINCgVpbmRleBgBIAEoBRIPCgdsaW5rX3VwGAIgASgIEhIKCnNwZWVkX21icHMYAyABKAUSEwoLZnVsbF9kdXBsZXgYBCABKAgSDwoHZW5hYmxlZBgFIAEoCBISCgpyeF9wYWNrZXRzGAYgASgEEhIKCnR4X3BhY2tldHMYByABKAQSEAoIcnhfYnl0ZXMYCCABKAQSEAoIdHhfYnl0ZXMYCSABKAQSEQoJcnhfZXJyb3JzGAogASgEEhEKCXR4X2Vycm9ycxgLIAEoBCIzCghGZGJFbnRyeRILCgNtYWMYASABKAkSDAoEdmxhbhgCIAEoBRIMCgRwb3J0GAMgASgFIsMBCg5Td2l0Y2hTbmFwc2hvdBImCgJhdBgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoFcG9ydHMYAiADKAsyHS51bmlicmlkZ2UubW9kZWwudjEuUG9ydFN0YXRlEjAKBmNvbmZpZxgDIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5Td2l0Y2hDb25maWcSKQoDZmRiGAQgAygLMhwudW5pYnJpZGdlLm1vZGVsLnYxLkZkYkVudHJ5IiAKBFZsYW4SCgoCaWQYASABKAUSDAoEbmFtZRgCIAEoCSLsAQoKUG9ydENvbmZpZxINCgVpbmRleBgBIAEoBRIUCgdlbmFibGVkGAIgASgISACIAQESEQoEcHZpZBgDIAEoBUgBiAEBEhAKCHVudGFnZ2VkGAQgAygFEg4KBnRhZ2dlZBgFIAMoBRIPCgd0YWdfYWxsGAYgASgIEhcKCnNwZWVkX21icHMYByABKAVIAogBARIYCgtmdWxsX2R1cGxleBgIIAEoCEgDiAEBEgwKBG5hbWUYCSABKAlCCgoIX2VuYWJsZWRCBwoFX3B2aWRCDQoLX3NwZWVkX21icHNCDgoMX2Z1bGxfZHVwbGV4Ii4KBk1pcnJvchITCgtkZXN0aW5hdGlvbhgBIAEoBRIPCgdzb3VyY2VzGAIgAygFIiAKA0xhZxIKCgJpZBgBIAEoBRINCgVwb3J0cxgCIAMoBSK5AQoMU3dpdGNoQ29uZmlnEicKBXZsYW5zGAEgAygLMhgudW5pYnJpZGdlLm1vZGVsLnYxLlZsYW4SLQoFcG9ydHMYAiADKAsyHi51bmlicmlkZ2UubW9kZWwudjEuUG9ydENvbmZpZxIqCgZtaXJyb3IYAyABKAsyGi51bmlicmlkZ2UubW9kZWwudjEuTWlycm9yEiUKBGxhZ3MYBCADKAsyFy51bmlicmlkZ2UubW9kZWwudjEuTGFnIl4KDFN5c3RlbUNvbmZpZxIRCgltZ210X3ZsYW4YASABKAUSEwoLbnRwX3NlcnZlcnMYAiADKAkSEAoIdGltZXpvbmUYAyABKAkSFAoMc3lzbG9nX2hvc3RzGAQgAygJIpUBCgZDaGFuZ2USLAoEa2luZBgBIAEoDjIeLnVuaWJyaWRnZS5tb2RlbC52MS5DaGFuZ2VLaW5kEgwKBHBvcnQYAiABKAUSDAoEdmxhbhgDIAEoBRINCgVmaWVsZBgEIAEoCRIRCglvbGRfdmFsdWUYBSABKAkSEQoJbmV3X3ZhbHVlGAYgASgJEgwKBHRhZ3MYByADKAkiSQoKU3dpdGNoUGxhbhIrCgdjaGFuZ2VzGAEgAygLMhoudW5pYnJpZGdlLm1vZGVsLnYxLkNoYW5nZRIOCgZvcGFxdWUYAiABKAwiSQoKU3lzdGVtUGxhbhIrCgdjaGFuZ2VzGAEgAygLMhoudW5pYnJpZGdlLm1vZGVsLnYxLkNoYW5nZRIOCgZvcGFxdWUYAiABKAwiPwoMQ2hhbmdlUmVzdWx0EhQKDGNoYW5nZV9pbmRleBgBIAEoBRIKCgJvaxgCIAEoCBINCgVlcnJvchgDIAEoCSJACgtBcHBseVJlc3VsdBIxCgdyZXN1bHRzGAEgAygLMiAudW5pYnJpZGdlLm1vZGVsLnYxLkNoYW5nZVJlc3VsdCpCCgVGYWNldBIVChFGQUNFVF9VTlNQRUNJRklFRBAAEhAKDEZBQ0VUX1NZU1RFTRABEhAKDEZBQ0VUX1NXSVRDSBACKuACCgpDaGFuZ2VLaW5kEhsKF0NIQU5HRV9LSU5EX1VOU1BFQ0lGSUVEEAASGwoXQ0hBTkdFX0tJTkRfVkxBTl9DUkVBVEUQARIbChdDSEFOR0VfS0lORF9WTEFOX0RFTEVURRACEhkKFUNIQU5HRV9LSU5EX1BPUlRfUFZJRBADEh8KG0NIQU5HRV9LSU5EX1BPUlRfTUVNQkVSU0hJUBAEEhsKF0NIQU5HRV9LSU5EX1BPUlRfRU5BQkxFEAUSGgoWQ0hBTkdFX0tJTkRfUE9SVF9TUEVFRBAGEhYKEkNIQU5HRV9LSU5EX01JUlJPUhAHEhMKD0NIQU5HRV9LSU5EX0xBRxAIEiAKHENIQU5HRV9LSU5EX1NZU1RFTV9NR01UX1ZMQU4QCRIcChhDSEFOR0VfS0lORF9TWVNURU1fT1RIRVIQChIZChVDSEFOR0VfS0lORF9QT1JUX05BTUUQC0JJWkdnaXRodWIuY29tL2R1c2Fuc2ltaWMvdW5pYnJpZGdlL2ludGVybmFsL2dlbi91bmlicmlkZ2UvbW9kZWwvdjE7bW9kZWx2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Ch51bmlicmlkZ2UvbW9kZWwvdjEvbW9kZWwucHJvdG8SEnVuaWJyaWRnZS5tb2RlbC52MSLAAQoKVGFyZ2V0SW5mbxIMCgRuYW1lGAEgASgJEg4KBmRyaXZlchgCIAEoCRIOCgZ2ZW5kb3IYAyABKAkSDQoFbW9kZWwYBCABKAkSEAoIZmlybXdhcmUYBSABKAkSCwoDbWFjGAYgASgJEikKBmZhY2V0cxgHIAMoDjIZLnVuaWJyaWRnZS5tb2RlbC52MS5GYWNldBIrCgV1bml0cxgIIAMoCzIcLnVuaWJyaWRnZS5tb2RlbC52MS5Vbml0SW5mbyJRCghVbml0SW5mbxINCgVpbmRleBgBIAEoBRILCgNtYWMYAiABKAkSKQoGZmFjZXRzGAMgAygOMhkudW5pYnJpZGdlLm1vZGVsLnYxLkZhY2V0IpICCgxDYXBhYmlsaXRpZXMSEgoKdmxhbl84MDIxcRgBIAEoCBIQCgh2bGFuX21heBgCIAEoBRITCgt2bGFuX2lkX21heBgDIAEoBRIMCgRwdmlkGAQgASgIEhMKC3BvcnRfZW5hYmxlGAUgASgIEhIKCnBvcnRfc3BlZWQYBiABKAgSDgoGbWlycm9yGAcgASgIEhIKCmxhZ19zdGF0aWMYCCABKAgSDAoEbGFjcBgJIAEoCBITCgtpZ21wX2dsb2JhbBgKIAEoCBILCgNmZGIYCyABKAgSFQoNYnl0ZV9jb3VudGVycxgMIAEoCBIRCgltZ210X3ZsYW4YDSABKAgSEgoKcG9ydF9uYW1lcxgOIAEoCCJqCghQb3J0SW5mbxINCgVpbmRleBgBIAEoBRIMCgRuYW1lGAIgASgJEg0KBW1lZGlhGAMgASgJEhcKD3NwZWVkX2NhcHNfbWJwcxgEIAMoBRIZChFpc191cGxpbmtfY2FwYWJsZRgFIAEoCCJ9CgpTd2l0Y2hJbmZvEhIKCnBvcnRfY291bnQYASABKAUSKwoFcG9ydHMYAiADKAsyHC51bmlicmlkZ2UubW9kZWwudjEuUG9ydEluZm8SLgoEY2FwcxgDIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5DYXBhYmlsaXRpZXMi1wEKCVBvcnRTdGF0ZRINCgVpbmRleBgBIAEoBRIPCgdsaW5rX3VwGAIgASgIEhIKCnNwZWVkX21icHMYAyABKAUSEwoLZnVsbF9kdXBsZXgYBCABKAgSDwoHZW5hYmxlZBgFIAEoCBISCgpyeF9wYWNrZXRzGAYgASgEEhIKCnR4X3BhY2tldHMYByABKAQSEAoIcnhfYnl0ZXMYCCABKAQSEAoIdHhfYnl0ZXMYCSABKAQSEQoJcnhfZXJyb3JzGAogASgEEhEKCXR4X2Vycm9ycxgLIAEoBCIzCghGZGJFbnRyeRILCgNtYWMYASABKAkSDAoEdmxhbhgCIAEoBRIMCgRwb3J0GAMgASgFIsMBCg5Td2l0Y2hTbmFwc2hvdBImCgJhdBgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoFcG9ydHMYAiADKAsyHS51bmlicmlkZ2UubW9kZWwudjEuUG9ydFN0YXRlEjAKBmNvbmZpZxgDIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5Td2l0Y2hDb25maWcSKQoDZmRiGAQgAygLMhwudW5pYnJpZGdlLm1vZGVsLnYxLkZkYkVudHJ5IiAKBFZsYW4SCgoCaWQYASABKAUSDAoEbmFtZRgCIAEoCSLsAQoKUG9ydENvbmZpZxINCgVpbmRleBgBIAEoBRIUCgdlbmFibGVkGAIgASgISACIAQESEQoEcHZpZBgDIAEoBUgBiAEBEhAKCHVudGFnZ2VkGAQgAygFEg4KBnRhZ2dlZBgFIAMoBRIPCgd0YWdfYWxsGAYgASgIEhcKCnNwZWVkX21icHMYByABKAVIAogBARIYCgtmdWxsX2R1cGxleBgIIAEoCEgDiAEBEgwKBG5hbWUYCSABKAlCCgoIX2VuYWJsZWRCBwoFX3B2aWRCDQoLX3NwZWVkX21icHNCDgoMX2Z1bGxfZHVwbGV4Iv0BChRXaXJlbGVzc0NhcGFiaWxpdGllcxIbChNtYXhfd2xhbnNfcGVyX3JhZGlvGAEgASgFEgwKBHdwYTMYAiABKAgSDAoEdmxhbhgDIAEoCBIOCgZoaWRkZW4YBCABKAgSGAoQY2xpZW50X2lzb2xhdGlvbhgFIAEoCBIPCgdjaGFubmVsGAYgASgIEg0KBXdpZHRoGAcgASgIEhAKCHR4X3Bvd2VyGAggASgIEhQKDHJhZGlvX2VuYWJsZRgJIAEoCBIPCgdjb3VudHJ5GAogASgIEhcKD2NsaWVudF9jb3VudGVycxgLIAEoCBIQCgh2bGFuX2lkcxgMIAMoBSKpAQoJUmFkaW9JbmZvEg0KBWluZGV4GAEgASgFEgwKBG5hbWUYAiABKAkSKgoEYmFuZBgDIAEoDjIcLnVuaWJyaWRnZS5tb2RlbC52MS5XaWZpQmFuZBISCgp3aWR0aHNfbWh6GAQgAygFEhgKEG1pbl90eF9wb3dlcl9kYm0YBSABKAUSGAoQbWF4X3R4X3Bvd2VyX2RibRgGIAEoBRILCgNuc3MYByABKAUidQoMV2lyZWxlc3NJbmZvEi0KBnJhZGlvcxgBIAMoCzIdLnVuaWJyaWRnZS5tb2RlbC52MS5SYWRpb0luZm8SNgoEY2FwcxgCIAEoCzIoLnVuaWJyaWRnZS5tb2RlbC52MS5XaXJlbGVzc0NhcGFiaWxpdGllcyKyAQoLUmFkaW9Db25maWcSDQoFcmFkaW8YASABKAUSFAoHZW5hYmxlZBgCIAEoCEgAiAEBEhQKB2NoYW5uZWwYAyABKAVIAYgBARIWCgl3aWR0aF9taHoYBCABKAVIAogBARIZCgx0eF9wb3dlcl9kYm0YBSABKAVIA4gBAUIKCghfZW5hYmxlZEIKCghfY2hhbm5lbEIMCgpfd2lkdGhfbWh6Qg8KDV90eF9wb3dlcl9kYm0itQEKCldsYW5Db25maWcSDQoFcmFkaW8YASABKAUSCgoCaWQYAiABKAkSDAoEc3NpZBgDIAEoCRIyCghzZWN1cml0eRgEIAEoDjIgLnVuaWJyaWRnZS5tb2RlbC52MS5XbGFuU2VjdXJpdHkSEgoKcGFzc3BocmFzZRgFIAEoCRIMCgR2bGFuGAYgASgFEg4KBmhpZGRlbhgHIAEoCBIYChBjbGllbnRfaXNvbGF0aW9uGAggASgIIoEBCg5XaXJlbGVzc0NvbmZpZxIPCgdjb3VudHJ5GAEgASgJEi8KBnJhZGlvcxgCIAMoCzIfLnVuaWJyaWRnZS5tb2RlbC52MS5SYWRpb0NvbmZpZxItCgV3bGFucxgDIAMoCzIeLnVuaWJyaWRnZS5tb2RlbC52MS5XbGFuQ29uZmlnIq4BCgpSYWRpb1N0YXRlEg0KBWluZGV4GAEgASgFEgoKAnVwGAIgASgIEg8KB2NoYW5uZWwYAyABKAUSEQoJd2lkdGhfbWh6GAQgASgFEhQKDHR4X3Bvd2VyX2RibRgFIAEoBRIRCglub2lzZV9kYm0YBiABKAUSIAoTdXRpbGl6YXRpb25fcGVyY2VudBgHIAEoBUgAiAEBQhYKFF91dGlsaXphdGlvbl9wZXJjZW50IpsBCglXbGFuU3RhdGUSDQoFcmFkaW8YASABKAUSCgoCaWQYAiABKAkSDAoEc3NpZBgDIAEoCRINCgVic3NpZBgEIAEoCRIKCgJ1cBgFIAEoCBIQCghyeF9ieXRlcxgGIAEoBBIQCgh0eF9ieXRlcxgHIAEoBBISCgpyeF9wYWNrZXRzGAggASgEEhIKCnR4X3BhY2tldHMYCSABKAQimgIKDldpcmVsZXNzQ2xpZW50EgsKA21hYxgBIAEoCRINCgVyYWRpbxgCIAEoBRIPCgd3bGFuX2lkGAMgASgJEg0KBWJzc2lkGAQgASgJEhIKCnNpZ25hbF9kYm0YBSABKAUSEQoJbm9pc2VfZGJtGAYgASgFEhAKCHJ4X2J5dGVzGAcgASgEEhAKCHR4X2J5dGVzGAggASgEEhIKCnJ4X3BhY2tldHMYCSABKAQSEgoKdHhfcGFja2V0cxgKIAEoBBIUCgxyeF9yYXRlX2ticHMYCyABKAUSFAoMdHhfcmF0ZV9rYnBzGAwgASgFEhkKEWNvbm5lY3RlZF9zZWNvbmRzGA0gASgDEhIKCmF1dGhvcml6ZWQYDiABKAgigQIKEFdpcmVsZXNzU25hcHNob3QSJgoCYXQYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KBnJhZGlvcxgCIAMoCzIeLnVuaWJyaWRnZS5tb2RlbC52MS5SYWRpb1N0YXRlEiwKBXdsYW5zGAMgAygLMh0udW5pYnJpZGdlLm1vZGVsLnYxLldsYW5TdGF0ZRIzCgdjbGllbnRzGAQgAygLMiIudW5pYnJpZGdlLm1vZGVsLnYxLldpcmVsZXNzQ2xpZW50EjIKBmNvbmZpZxgFIAEoCzIiLnVuaWJyaWRnZS5tb2RlbC52MS5XaXJlbGVzc0NvbmZpZyIuCgZNaXJyb3ISEwoLZGVzdGluYXRpb24YASABKAUSDwoHc291cmNlcxgCIAMoBSIgCgNMYWcSCgoCaWQYASABKAUSDQoFcG9ydHMYAiADKAUiuQEKDFN3aXRjaENvbmZpZxInCgV2bGFucxgBIAMoCzIYLnVuaWJyaWRnZS5tb2RlbC52MS5WbGFuEi0KBXBvcnRzGAIgAygLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlBvcnRDb25maWcSKgoGbWlycm9yGAMgASgLMhoudW5pYnJpZGdlLm1vZGVsLnYxLk1pcnJvchIlCgRsYWdzGAQgAygLMhcudW5pYnJpZGdlLm1vZGVsLnYxLkxhZyJeCgxTeXN0ZW1Db25maWcSEQoJbWdtdF92bGFuGAEgASgFEhMKC250cF9zZXJ2ZXJzGAIgAygJEhAKCHRpbWV6b25lGAMgASgJEhQKDHN5c2xvZ19ob3N0cxgEIAMoCSKyAQoGQ2hhbmdlEiwKBGtpbmQYASABKA4yHi51bmlicmlkZ2UubW9kZWwudjEuQ2hhbmdlS2luZBIMCgRwb3J0GAIgASgFEgwKBHZsYW4YAyABKAUSDQoFZmllbGQYBCABKAkSEQoJb2xkX3ZhbHVlGAUgASgJEhEKCW5ld192YWx1ZRgGIAEoCRIMCgR0YWdzGAcgAygJEg0KBXJhZGlvGAggASgFEgwKBHdsYW4YCSABKAkiSQoKU3dpdGNoUGxhbhIrCgdjaGFuZ2VzGAEgAygLMhoudW5pYnJpZGdlLm1vZGVsLnYxLkNoYW5nZRIOCgZvcGFxdWUYAiABKAwiSQoKU3lzdGVtUGxhbhIrCgdjaGFuZ2VzGAEgAygLMhoudW5pYnJpZGdlLm1vZGVsLnYxLkNoYW5nZRIOCgZvcGFxdWUYAiABKAwiSwoMV2lyZWxlc3NQbGFuEisKB2NoYW5nZXMYASADKAsyGi51bmlicmlkZ2UubW9kZWwudjEuQ2hhbmdlEg4KBm9wYXF1ZRgCIAEoDCI/CgxDaGFuZ2VSZXN1bHQSFAoMY2hhbmdlX2luZGV4GAEgASgFEgoKAm9rGAIgASgIEg0KBWVycm9yGAMgASgJIkAKC0FwcGx5UmVzdWx0EjEKB3Jlc3VsdHMYASADKAsyIC51bmlicmlkZ2UubW9kZWwudjEuQ2hhbmdlUmVzdWx0KlYKBUZhY2V0EhUKEUZBQ0VUX1VOU1BFQ0lGSUVEEAASEAoMRkFDRVRfU1lTVEVNEAESEAoMRkFDRVRfU1dJVENIEAISEgoORkFDRVRfV0lSRUxFU1MQAypcCghXaWZpQmFuZBIZChVXSUZJX0JBTkRfVU5TUEVDSUZJRUQQABIRCg1XSUZJX0JBTkRfMkc0EAESEAoMV0lGSV9CQU5EXzVHEAISEAoMV0lGSV9CQU5EXzZHEAMqngEKDFdsYW5TZWN1cml0eRIdChlXTEFOX1NFQ1VSSVRZX1VOU1BFQ0lGSUVEEAASFgoSV0xBTl9TRUNVUklUWV9PUEVOEAESGgoWV0xBTl9TRUNVUklUWV9XUEEyX1BTSxACEh8KG1dMQU5fU0VDVVJJVFlfV1BBMl9XUEEzX1BTSxADEhoKFldMQU5fU0VDVVJJVFlfV1BBM19TQUUQBCrFBQoKQ2hhbmdlS2luZBIbChdDSEFOR0VfS0lORF9VTlNQRUNJRklFRBAAEhsKF0NIQU5HRV9LSU5EX1ZMQU5fQ1JFQVRFEAESGwoXQ0hBTkdFX0tJTkRfVkxBTl9ERUxFVEUQAhIZChVDSEFOR0VfS0lORF9QT1JUX1BWSUQQAxIfChtDSEFOR0VfS0lORF9QT1JUX01FTUJFUlNISVAQBBIbChdDSEFOR0VfS0lORF9QT1JUX0VOQUJMRRAFEhoKFkNIQU5HRV9LSU5EX1BPUlRfU1BFRUQQBhIWChJDSEFOR0VfS0lORF9NSVJST1IQBxITCg9DSEFOR0VfS0lORF9MQUcQCBIgChxDSEFOR0VfS0lORF9TWVNURU1fTUdNVF9WTEFOEAkSHAoYQ0hBTkdFX0tJTkRfU1lTVEVNX09USEVSEAoSGQoVQ0hBTkdFX0tJTkRfUE9SVF9OQU1FEAsSGwoXQ0hBTkdFX0tJTkRfV0xBTl9DUkVBVEUQDBIbChdDSEFOR0VfS0lORF9XTEFOX0RFTEVURRANEhkKFUNIQU5HRV9LSU5EX1dMQU5fU1NJRBAOEh0KGUNIQU5HRV9LSU5EX1dMQU5fU0VDVVJJVFkQDxIfChtDSEFOR0VfS0lORF9XTEFOX1BBU1NQSFJBU0UQEBIZChVDSEFOR0VfS0lORF9XTEFOX1ZMQU4QERIbChdDSEFOR0VfS0lORF9XTEFOX09QVElPThASEhwKGENIQU5HRV9LSU5EX1JBRElPX0VOQUJMRRATEh0KGUNIQU5HRV9LSU5EX1JBRElPX0NIQU5ORUwQFBIbChdDSEFOR0VfS0lORF9SQURJT19XSURUSBAVEh4KGkNIQU5HRV9LSU5EX1JBRElPX1RYX1BPV0VSEBYSHAoYQ0hBTkdFX0tJTkRfV0lGSV9DT1VOVFJZEBdCSVpHZ2l0aHViLmNvbS9kdXNhbnNpbWljL3VuaWJyaWRnZS9pbnRlcm5hbC9nZW4vdW5pYnJpZGdlL21vZGVsL3YxO21vZGVsdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message unibridge.model.v1.TargetInfo
@@ -455,6 +455,520 @@ export const PortConfigSchema: GenMessage<PortConfig> = /*@__PURE__*/
   messageDesc(file_unibridge_model_v1_model, 9);
 
 /**
+ * @generated from message unibridge.model.v1.WirelessCapabilities
+ */
+export type WirelessCapabilities = Message<"unibridge.model.v1.WirelessCapabilities"> & {
+  /**
+   * 0 means that the driver does not know a limit.
+   *
+   * @generated from field: int32 max_wlans_per_radio = 1;
+   */
+  maxWlansPerRadio: number;
+
+  /**
+   * @generated from field: bool wpa3 = 2;
+   */
+  wpa3: boolean;
+
+  /**
+   * @generated from field: bool vlan = 3;
+   */
+  vlan: boolean;
+
+  /**
+   * @generated from field: bool hidden = 4;
+   */
+  hidden: boolean;
+
+  /**
+   * @generated from field: bool client_isolation = 5;
+   */
+  clientIsolation: boolean;
+
+  /**
+   * @generated from field: bool channel = 6;
+   */
+  channel: boolean;
+
+  /**
+   * @generated from field: bool width = 7;
+   */
+  width: boolean;
+
+  /**
+   * @generated from field: bool tx_power = 8;
+   */
+  txPower: boolean;
+
+  /**
+   * @generated from field: bool radio_enable = 9;
+   */
+  radioEnable: boolean;
+
+  /**
+   * @generated from field: bool country = 10;
+   */
+  country: boolean;
+
+  /**
+   * @generated from field: bool client_counters = 11;
+   */
+  clientCounters: boolean;
+
+  /**
+   * The VLANs that the device has a network for, 0 is untagged. Empty means every VLAN.
+   *
+   * @generated from field: repeated int32 vlan_ids = 12;
+   */
+  vlanIds: number[];
+};
+
+/**
+ * Describes the message unibridge.model.v1.WirelessCapabilities.
+ * Use `create(WirelessCapabilitiesSchema)` to create a new message.
+ */
+export const WirelessCapabilitiesSchema: GenMessage<WirelessCapabilities> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 10);
+
+/**
+ * @generated from message unibridge.model.v1.RadioInfo
+ */
+export type RadioInfo = Message<"unibridge.model.v1.RadioInfo"> & {
+  /**
+   * Radio number of the device. The first radio is 1.
+   *
+   * @generated from field: int32 index = 1;
+   */
+  index: number;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: unibridge.model.v1.WifiBand band = 3;
+   */
+  band: WifiBand;
+
+  /**
+   * @generated from field: repeated int32 widths_mhz = 4;
+   */
+  widthsMhz: number[];
+
+  /**
+   * @generated from field: int32 min_tx_power_dbm = 5;
+   */
+  minTxPowerDbm: number;
+
+  /**
+   * @generated from field: int32 max_tx_power_dbm = 6;
+   */
+  maxTxPowerDbm: number;
+
+  /**
+   * @generated from field: int32 nss = 7;
+   */
+  nss: number;
+};
+
+/**
+ * Describes the message unibridge.model.v1.RadioInfo.
+ * Use `create(RadioInfoSchema)` to create a new message.
+ */
+export const RadioInfoSchema: GenMessage<RadioInfo> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 11);
+
+/**
+ * @generated from message unibridge.model.v1.WirelessInfo
+ */
+export type WirelessInfo = Message<"unibridge.model.v1.WirelessInfo"> & {
+  /**
+   * @generated from field: repeated unibridge.model.v1.RadioInfo radios = 1;
+   */
+  radios: RadioInfo[];
+
+  /**
+   * @generated from field: unibridge.model.v1.WirelessCapabilities caps = 2;
+   */
+  caps?: WirelessCapabilities | undefined;
+};
+
+/**
+ * Describes the message unibridge.model.v1.WirelessInfo.
+ * Use `create(WirelessInfoSchema)` to create a new message.
+ */
+export const WirelessInfoSchema: GenMessage<WirelessInfo> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 12);
+
+/**
+ * A field that is not set is not managed.
+ *
+ * @generated from message unibridge.model.v1.RadioConfig
+ */
+export type RadioConfig = Message<"unibridge.model.v1.RadioConfig"> & {
+  /**
+   * @generated from field: int32 radio = 1;
+   */
+  radio: number;
+
+  /**
+   * @generated from field: optional bool enabled = 2;
+   */
+  enabled?: boolean | undefined;
+
+  /**
+   * 0 means automatic.
+   *
+   * @generated from field: optional int32 channel = 3;
+   */
+  channel?: number | undefined;
+
+  /**
+   * @generated from field: optional int32 width_mhz = 4;
+   */
+  widthMhz?: number | undefined;
+
+  /**
+   * 0 means automatic.
+   *
+   * @generated from field: optional int32 tx_power_dbm = 5;
+   */
+  txPowerDbm?: number | undefined;
+};
+
+/**
+ * Describes the message unibridge.model.v1.RadioConfig.
+ * Use `create(RadioConfigSchema)` to create a new message.
+ */
+export const RadioConfigSchema: GenMessage<RadioConfig> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 13);
+
+/**
+ * WlanConfig is one WLAN on one radio. The key is radio and id.
+ *
+ * @generated from message unibridge.model.v1.WlanConfig
+ */
+export type WlanConfig = Message<"unibridge.model.v1.WlanConfig"> & {
+  /**
+   * @generated from field: int32 radio = 1;
+   */
+  radio: number;
+
+  /**
+   * Id of the WLAN from UniFi: 1 to 32 letters, digits, "-" or "_". It is the same on each radio.
+   *
+   * @generated from field: string id = 2;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string ssid = 3;
+   */
+  ssid: string;
+
+  /**
+   * @generated from field: unibridge.model.v1.WlanSecurity security = 4;
+   */
+  security: WlanSecurity;
+
+  /**
+   * SECRET. Only a desired config that goes to a driver and WirelessPlan.opaque have it. A snapshot never has it.
+   *
+   * @generated from field: string passphrase = 5;
+   */
+  passphrase: string;
+
+  /**
+   * 0 means untagged, the native network of the device.
+   *
+   * @generated from field: int32 vlan = 6;
+   */
+  vlan: number;
+
+  /**
+   * @generated from field: bool hidden = 7;
+   */
+  hidden: boolean;
+
+  /**
+   * @generated from field: bool client_isolation = 8;
+   */
+  clientIsolation: boolean;
+};
+
+/**
+ * Describes the message unibridge.model.v1.WlanConfig.
+ * Use `create(WlanConfigSchema)` to create a new message.
+ */
+export const WlanConfigSchema: GenMessage<WlanConfig> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 14);
+
+/**
+ * WirelessConfig is used for both the current and the desired device config.
+ *
+ * @generated from message unibridge.model.v1.WirelessConfig
+ */
+export type WirelessConfig = Message<"unibridge.model.v1.WirelessConfig"> & {
+  /**
+   * ISO 3166 alpha-2. Empty means not managed.
+   *
+   * @generated from field: string country = 1;
+   */
+  country: string;
+
+  /**
+   * A radio that is not listed is not managed.
+   *
+   * @generated from field: repeated unibridge.model.v1.RadioConfig radios = 2;
+   */
+  radios: RadioConfig[];
+
+  /**
+   * Always managed: an empty list removes all WLANs that unibridge made. It never has WLANs of somebody else.
+   *
+   * @generated from field: repeated unibridge.model.v1.WlanConfig wlans = 3;
+   */
+  wlans: WlanConfig[];
+};
+
+/**
+ * Describes the message unibridge.model.v1.WirelessConfig.
+ * Use `create(WirelessConfigSchema)` to create a new message.
+ */
+export const WirelessConfigSchema: GenMessage<WirelessConfig> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 15);
+
+/**
+ * @generated from message unibridge.model.v1.RadioState
+ */
+export type RadioState = Message<"unibridge.model.v1.RadioState"> & {
+  /**
+   * @generated from field: int32 index = 1;
+   */
+  index: number;
+
+  /**
+   * @generated from field: bool up = 2;
+   */
+  up: boolean;
+
+  /**
+   * 0 means not known, for the channel, the width, the TX power and the noise.
+   *
+   * @generated from field: int32 channel = 3;
+   */
+  channel: number;
+
+  /**
+   * @generated from field: int32 width_mhz = 4;
+   */
+  widthMhz: number;
+
+  /**
+   * @generated from field: int32 tx_power_dbm = 5;
+   */
+  txPowerDbm: number;
+
+  /**
+   * @generated from field: int32 noise_dbm = 6;
+   */
+  noiseDbm: number;
+
+  /**
+   * @generated from field: optional int32 utilization_percent = 7;
+   */
+  utilizationPercent?: number | undefined;
+};
+
+/**
+ * Describes the message unibridge.model.v1.RadioState.
+ * Use `create(RadioStateSchema)` to create a new message.
+ */
+export const RadioStateSchema: GenMessage<RadioState> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 16);
+
+/**
+ * @generated from message unibridge.model.v1.WlanState
+ */
+export type WlanState = Message<"unibridge.model.v1.WlanState"> & {
+  /**
+   * @generated from field: int32 radio = 1;
+   */
+  radio: number;
+
+  /**
+   * Empty: unibridge did not make this WLAN.
+   *
+   * @generated from field: string id = 2;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string ssid = 3;
+   */
+  ssid: string;
+
+  /**
+   * @generated from field: string bssid = 4;
+   */
+  bssid: string;
+
+  /**
+   * @generated from field: bool up = 5;
+   */
+  up: boolean;
+
+  /**
+   * @generated from field: uint64 rx_bytes = 6;
+   */
+  rxBytes: bigint;
+
+  /**
+   * @generated from field: uint64 tx_bytes = 7;
+   */
+  txBytes: bigint;
+
+  /**
+   * @generated from field: uint64 rx_packets = 8;
+   */
+  rxPackets: bigint;
+
+  /**
+   * @generated from field: uint64 tx_packets = 9;
+   */
+  txPackets: bigint;
+};
+
+/**
+ * Describes the message unibridge.model.v1.WlanState.
+ * Use `create(WlanStateSchema)` to create a new message.
+ */
+export const WlanStateSchema: GenMessage<WlanState> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 17);
+
+/**
+ * @generated from message unibridge.model.v1.WirelessClient
+ */
+export type WirelessClient = Message<"unibridge.model.v1.WirelessClient"> & {
+  /**
+   * @generated from field: string mac = 1;
+   */
+  mac: string;
+
+  /**
+   * @generated from field: int32 radio = 2;
+   */
+  radio: number;
+
+  /**
+   * @generated from field: string wlan_id = 3;
+   */
+  wlanId: string;
+
+  /**
+   * @generated from field: string bssid = 4;
+   */
+  bssid: string;
+
+  /**
+   * @generated from field: int32 signal_dbm = 5;
+   */
+  signalDbm: number;
+
+  /**
+   * @generated from field: int32 noise_dbm = 6;
+   */
+  noiseDbm: number;
+
+  /**
+   * @generated from field: uint64 rx_bytes = 7;
+   */
+  rxBytes: bigint;
+
+  /**
+   * @generated from field: uint64 tx_bytes = 8;
+   */
+  txBytes: bigint;
+
+  /**
+   * @generated from field: uint64 rx_packets = 9;
+   */
+  rxPackets: bigint;
+
+  /**
+   * @generated from field: uint64 tx_packets = 10;
+   */
+  txPackets: bigint;
+
+  /**
+   * @generated from field: int32 rx_rate_kbps = 11;
+   */
+  rxRateKbps: number;
+
+  /**
+   * @generated from field: int32 tx_rate_kbps = 12;
+   */
+  txRateKbps: number;
+
+  /**
+   * @generated from field: int64 connected_seconds = 13;
+   */
+  connectedSeconds: bigint;
+
+  /**
+   * @generated from field: bool authorized = 14;
+   */
+  authorized: boolean;
+};
+
+/**
+ * Describes the message unibridge.model.v1.WirelessClient.
+ * Use `create(WirelessClientSchema)` to create a new message.
+ */
+export const WirelessClientSchema: GenMessage<WirelessClient> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 18);
+
+/**
+ * @generated from message unibridge.model.v1.WirelessSnapshot
+ */
+export type WirelessSnapshot = Message<"unibridge.model.v1.WirelessSnapshot"> & {
+  /**
+   * @generated from field: google.protobuf.Timestamp at = 1;
+   */
+  at?: Timestamp | undefined;
+
+  /**
+   * @generated from field: repeated unibridge.model.v1.RadioState radios = 2;
+   */
+  radios: RadioState[];
+
+  /**
+   * @generated from field: repeated unibridge.model.v1.WlanState wlans = 3;
+   */
+  wlans: WlanState[];
+
+  /**
+   * @generated from field: repeated unibridge.model.v1.WirelessClient clients = 4;
+   */
+  clients: WirelessClient[];
+
+  /**
+   * The current config, with the WLANs that unibridge manages only and without passphrases.
+   *
+   * @generated from field: unibridge.model.v1.WirelessConfig config = 5;
+   */
+  config?: WirelessConfig | undefined;
+};
+
+/**
+ * Describes the message unibridge.model.v1.WirelessSnapshot.
+ * Use `create(WirelessSnapshotSchema)` to create a new message.
+ */
+export const WirelessSnapshotSchema: GenMessage<WirelessSnapshot> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 19);
+
+/**
  * @generated from message unibridge.model.v1.Mirror
  */
 export type Mirror = Message<"unibridge.model.v1.Mirror"> & {
@@ -476,7 +990,7 @@ export type Mirror = Message<"unibridge.model.v1.Mirror"> & {
  * Use `create(MirrorSchema)` to create a new message.
  */
 export const MirrorSchema: GenMessage<Mirror> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 10);
+  messageDesc(file_unibridge_model_v1_model, 20);
 
 /**
  * @generated from message unibridge.model.v1.Lag
@@ -498,7 +1012,7 @@ export type Lag = Message<"unibridge.model.v1.Lag"> & {
  * Use `create(LagSchema)` to create a new message.
  */
 export const LagSchema: GenMessage<Lag> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 11);
+  messageDesc(file_unibridge_model_v1_model, 21);
 
 /**
  * SwitchConfig is used for both the current and the desired device config.
@@ -532,7 +1046,7 @@ export type SwitchConfig = Message<"unibridge.model.v1.SwitchConfig"> & {
  * Use `create(SwitchConfigSchema)` to create a new message.
  */
 export const SwitchConfigSchema: GenMessage<SwitchConfig> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 12);
+  messageDesc(file_unibridge_model_v1_model, 22);
 
 /**
  * @generated from message unibridge.model.v1.SystemConfig
@@ -564,7 +1078,7 @@ export type SystemConfig = Message<"unibridge.model.v1.SystemConfig"> & {
  * Use `create(SystemConfigSchema)` to create a new message.
  */
 export const SystemConfigSchema: GenMessage<SystemConfig> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 13);
+  messageDesc(file_unibridge_model_v1_model, 23);
 
 /**
  * @generated from message unibridge.model.v1.Change
@@ -601,11 +1115,24 @@ export type Change = Message<"unibridge.model.v1.Change"> & {
   newValue: string;
 
   /**
-   * Known tags: "vlan-in-use", "protected-port".
+   * Known tags: "vlan-in-use", "protected-port", "mgmt-path" (the change can cut the way that the device uses for
+   * management).
    *
    * @generated from field: repeated string tags = 7;
    */
   tags: string[];
+
+  /**
+   * @generated from field: int32 radio = 8;
+   */
+  radio: number;
+
+  /**
+   * WlanConfig.id.
+   *
+   * @generated from field: string wlan = 9;
+   */
+  wlan: string;
 };
 
 /**
@@ -613,7 +1140,7 @@ export type Change = Message<"unibridge.model.v1.Change"> & {
  * Use `create(ChangeSchema)` to create a new message.
  */
 export const ChangeSchema: GenMessage<Change> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 14);
+  messageDesc(file_unibridge_model_v1_model, 24);
 
 /**
  * @generated from message unibridge.model.v1.SwitchPlan
@@ -637,7 +1164,7 @@ export type SwitchPlan = Message<"unibridge.model.v1.SwitchPlan"> & {
  * Use `create(SwitchPlanSchema)` to create a new message.
  */
 export const SwitchPlanSchema: GenMessage<SwitchPlan> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 15);
+  messageDesc(file_unibridge_model_v1_model, 25);
 
 /**
  * @generated from message unibridge.model.v1.SystemPlan
@@ -659,7 +1186,31 @@ export type SystemPlan = Message<"unibridge.model.v1.SystemPlan"> & {
  * Use `create(SystemPlanSchema)` to create a new message.
  */
 export const SystemPlanSchema: GenMessage<SystemPlan> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 16);
+  messageDesc(file_unibridge_model_v1_model, 26);
+
+/**
+ * @generated from message unibridge.model.v1.WirelessPlan
+ */
+export type WirelessPlan = Message<"unibridge.model.v1.WirelessPlan"> & {
+  /**
+   * @generated from field: repeated unibridge.model.v1.Change changes = 1;
+   */
+  changes: Change[];
+
+  /**
+   * Driver-private state. It can have passphrases: never store or log it.
+   *
+   * @generated from field: bytes opaque = 2;
+   */
+  opaque: Uint8Array;
+};
+
+/**
+ * Describes the message unibridge.model.v1.WirelessPlan.
+ * Use `create(WirelessPlanSchema)` to create a new message.
+ */
+export const WirelessPlanSchema: GenMessage<WirelessPlan> = /*@__PURE__*/
+  messageDesc(file_unibridge_model_v1_model, 27);
 
 /**
  * @generated from message unibridge.model.v1.ChangeResult
@@ -686,7 +1237,7 @@ export type ChangeResult = Message<"unibridge.model.v1.ChangeResult"> & {
  * Use `create(ChangeResultSchema)` to create a new message.
  */
 export const ChangeResultSchema: GenMessage<ChangeResult> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 17);
+  messageDesc(file_unibridge_model_v1_model, 28);
 
 /**
  * @generated from message unibridge.model.v1.ApplyResult
@@ -703,7 +1254,7 @@ export type ApplyResult = Message<"unibridge.model.v1.ApplyResult"> & {
  * Use `create(ApplyResultSchema)` to create a new message.
  */
 export const ApplyResultSchema: GenMessage<ApplyResult> = /*@__PURE__*/
-  messageDesc(file_unibridge_model_v1_model, 18);
+  messageDesc(file_unibridge_model_v1_model, 29);
 
 /**
  * Facet is a capability group that a target or unit can provide.
@@ -725,6 +1276,11 @@ export enum Facet {
    * @generated from enum value: FACET_SWITCH = 2;
    */
   SWITCH = 2,
+
+  /**
+   * @generated from enum value: FACET_WIRELESS = 3;
+   */
+  WIRELESS = 3,
 }
 
 /**
@@ -732,6 +1288,75 @@ export enum Facet {
  */
 export const FacetSchema: GenEnum<Facet> = /*@__PURE__*/
   enumDesc(file_unibridge_model_v1_model, 0);
+
+/**
+ * @generated from enum unibridge.model.v1.WifiBand
+ */
+export enum WifiBand {
+  /**
+   * @generated from enum value: WIFI_BAND_UNSPECIFIED = 0;
+   */
+  WIFI_BAND_UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: WIFI_BAND_2G4 = 1;
+   */
+  WIFI_BAND_2G4 = 1,
+
+  /**
+   * @generated from enum value: WIFI_BAND_5G = 2;
+   */
+  WIFI_BAND_5G = 2,
+
+  /**
+   * @generated from enum value: WIFI_BAND_6G = 3;
+   */
+  WIFI_BAND_6G = 3,
+}
+
+/**
+ * Describes the enum unibridge.model.v1.WifiBand.
+ */
+export const WifiBandSchema: GenEnum<WifiBand> = /*@__PURE__*/
+  enumDesc(file_unibridge_model_v1_model, 1);
+
+/**
+ * @generated from enum unibridge.model.v1.WlanSecurity
+ */
+export enum WlanSecurity {
+  /**
+   * Not known. A driver must refuse it and must never treat it as open.
+   *
+   * @generated from enum value: WLAN_SECURITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: WLAN_SECURITY_OPEN = 1;
+   */
+  OPEN = 1,
+
+  /**
+   * @generated from enum value: WLAN_SECURITY_WPA2_PSK = 2;
+   */
+  WPA2_PSK = 2,
+
+  /**
+   * @generated from enum value: WLAN_SECURITY_WPA2_WPA3_PSK = 3;
+   */
+  WPA2_WPA3_PSK = 3,
+
+  /**
+   * @generated from enum value: WLAN_SECURITY_WPA3_SAE = 4;
+   */
+  WPA3_SAE = 4,
+}
+
+/**
+ * Describes the enum unibridge.model.v1.WlanSecurity.
+ */
+export const WlanSecuritySchema: GenEnum<WlanSecurity> = /*@__PURE__*/
+  enumDesc(file_unibridge_model_v1_model, 2);
 
 /**
  * @generated from enum unibridge.model.v1.ChangeKind
@@ -796,11 +1421,73 @@ export enum ChangeKind {
    * @generated from enum value: CHANGE_KIND_PORT_NAME = 11;
    */
   PORT_NAME = 11,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_WLAN_CREATE = 12;
+   */
+  WLAN_CREATE = 12,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_WLAN_DELETE = 13;
+   */
+  WLAN_DELETE = 13,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_WLAN_SSID = 14;
+   */
+  WLAN_SSID = 14,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_WLAN_SECURITY = 15;
+   */
+  WLAN_SECURITY = 15,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_WLAN_PASSPHRASE = 16;
+   */
+  WLAN_PASSPHRASE = 16,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_WLAN_VLAN = 17;
+   */
+  WLAN_VLAN = 17,
+
+  /**
+   * Hidden or client isolation: field says which one.
+   *
+   * @generated from enum value: CHANGE_KIND_WLAN_OPTION = 18;
+   */
+  WLAN_OPTION = 18,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_RADIO_ENABLE = 19;
+   */
+  RADIO_ENABLE = 19,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_RADIO_CHANNEL = 20;
+   */
+  RADIO_CHANNEL = 20,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_RADIO_WIDTH = 21;
+   */
+  RADIO_WIDTH = 21,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_RADIO_TX_POWER = 22;
+   */
+  RADIO_TX_POWER = 22,
+
+  /**
+   * @generated from enum value: CHANGE_KIND_WIFI_COUNTRY = 23;
+   */
+  WIFI_COUNTRY = 23,
 }
 
 /**
  * Describes the enum unibridge.model.v1.ChangeKind.
  */
 export const ChangeKindSchema: GenEnum<ChangeKind> = /*@__PURE__*/
-  enumDesc(file_unibridge_model_v1_model, 1);
+  enumDesc(file_unibridge_model_v1_model, 3);
 

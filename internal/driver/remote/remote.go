@@ -45,7 +45,7 @@ func init() {
 }
 
 // Target forwards to a remote driver server. It implements driver.Target,
-// driver.SwitchFacet and driver.SystemFacet. The server may lack a facet:
+// driver.SwitchFacet, driver.SystemFacet and driver.WirelessFacet. The server may lack a facet:
 // Describe lists the facets that work, and a call to a missing facet fails
 // with an error that matches connect.CodeUnimplemented.
 type Target struct {
@@ -53,13 +53,15 @@ type Target struct {
 	target driverv1connect.TargetServiceClient
 	sw     driverv1connect.SwitchServiceClient
 	sys    driverv1connect.SystemServiceClient
+	wifi   driverv1connect.WirelessServiceClient
 	hc     *http.Client
 }
 
 var (
-	_ driver.Target      = (*Target)(nil)
-	_ driver.SwitchFacet = (*Target)(nil)
-	_ driver.SystemFacet = (*Target)(nil)
+	_ driver.Target        = (*Target)(nil)
+	_ driver.SwitchFacet   = (*Target)(nil)
+	_ driver.SystemFacet   = (*Target)(nil)
+	_ driver.WirelessFacet = (*Target)(nil)
 )
 
 // Open creates the Target. It sends nothing: the first call connects.
@@ -88,6 +90,7 @@ func New(cfg driver.TargetConfig) (*Target, error) {
 		target: driverv1connect.NewTargetServiceClient(hc, base, opts...),
 		sw:     driverv1connect.NewSwitchServiceClient(hc, base, opts...),
 		sys:    driverv1connect.NewSystemServiceClient(hc, base, opts...),
+		wifi:   driverv1connect.NewWirelessServiceClient(hc, base, opts...),
 	}, nil
 }
 
@@ -321,6 +324,42 @@ func (t *Target) ApplySystem(ctx context.Context, unit int32, plan *modelv1.Syst
 	r, err := t.sys.ApplySystem(ctx, connect.NewRequest(&driverv1.ApplySystemRequest{Unit: unit, Plan: plan}))
 	if err != nil {
 		return nil, t.mapErr("apply system", err)
+	}
+	return r.Msg.GetResult(), nil
+}
+
+// WirelessInfo implements driver.WirelessFacet.
+func (t *Target) WirelessInfo(ctx context.Context, unit int32) (*modelv1.WirelessInfo, error) {
+	r, err := t.wifi.GetWirelessInfo(ctx, connect.NewRequest(&driverv1.GetWirelessInfoRequest{Unit: unit}))
+	if err != nil {
+		return nil, t.mapErr("wireless info", err)
+	}
+	return r.Msg.GetInfo(), nil
+}
+
+// CollectWireless implements driver.WirelessFacet.
+func (t *Target) CollectWireless(ctx context.Context, unit int32) (*modelv1.WirelessSnapshot, error) {
+	r, err := t.wifi.CollectWireless(ctx, connect.NewRequest(&driverv1.CollectWirelessRequest{Unit: unit}))
+	if err != nil {
+		return nil, t.mapErr("collect wireless", err)
+	}
+	return r.Msg.GetSnapshot(), nil
+}
+
+// PlanWireless implements driver.WirelessFacet.
+func (t *Target) PlanWireless(ctx context.Context, unit int32, desired *modelv1.WirelessConfig) (*modelv1.WirelessPlan, error) {
+	r, err := t.wifi.PlanWireless(ctx, connect.NewRequest(&driverv1.PlanWirelessRequest{Unit: unit, Desired: desired}))
+	if err != nil {
+		return nil, t.mapPlanErr("plan wireless", err)
+	}
+	return r.Msg.GetPlan(), nil
+}
+
+// ApplyWireless implements driver.WirelessFacet.
+func (t *Target) ApplyWireless(ctx context.Context, unit int32, plan *modelv1.WirelessPlan) (*modelv1.ApplyResult, error) {
+	r, err := t.wifi.ApplyWireless(ctx, connect.NewRequest(&driverv1.ApplyWirelessRequest{Unit: unit, Plan: plan}))
+	if err != nil {
+		return nil, t.mapErr("apply wireless", err)
 	}
 	return r.Msg.GetResult(), nil
 }

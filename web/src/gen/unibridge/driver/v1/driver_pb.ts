@@ -6,7 +6,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { ApplyResult, SwitchConfig, SwitchInfo, SwitchPlan, SwitchSnapshot, SystemConfig, SystemPlan, TargetInfo } from "../../model/v1/model_pb";
+import type { ApplyResult, SwitchConfig, SwitchInfo, SwitchPlan, SwitchSnapshot, SystemConfig, SystemPlan, TargetInfo, WirelessConfig, WirelessInfo, WirelessPlan, WirelessSnapshot } from "../../model/v1/model_pb";
 import { file_unibridge_model_v1_model } from "../../model/v1/model_pb";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file unibridge/driver/v1/driver.proto.
  */
 export const file_unibridge_driver_v1_driver: GenFile = /*@__PURE__*/
-  fileDesc("CiB1bmlicmlkZ2UvZHJpdmVyL3YxL2RyaXZlci5wcm90bxITdW5pYnJpZGdlLmRyaXZlci52MSIRCg9EZXNjcmliZVJlcXVlc3QiQAoQRGVzY3JpYmVSZXNwb25zZRIsCgRpbmZvGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlRhcmdldEluZm8iDwoNSGVhbHRoUmVxdWVzdCIQCg5IZWFsdGhSZXNwb25zZSIkChRHZXRTd2l0Y2hJbmZvUmVxdWVzdBIMCgR1bml0GAEgASgFIkUKFUdldFN3aXRjaEluZm9SZXNwb25zZRIsCgRpbmZvGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaEluZm8iIwoTQ29sbGVjdFBvcnRzUmVxdWVzdBIMCgR1bml0GAEgASgFIkwKFENvbGxlY3RQb3J0c1Jlc3BvbnNlEjQKCHNuYXBzaG90GAEgASgLMiIudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFNuYXBzaG90IlMKEFBsYW5Qb3J0c1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIxCgdkZXNpcmVkGAIgASgLMiAudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaENvbmZpZyJBChFQbGFuUG9ydHNSZXNwb25zZRIsCgRwbGFuGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFBsYW4iTwoRQXBwbHlQb3J0c1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIsCgRwbGFuGAIgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFBsYW4iRQoSQXBwbHlQb3J0c1Jlc3BvbnNlEi8KBnJlc3VsdBgBIAEoCzIfLnVuaWJyaWRnZS5tb2RlbC52MS5BcHBseVJlc3VsdCIxCg5TZXR0aW5nUmVmdXNlZBIPCgdzZXR0aW5nGAEgASgJEg4KBnJlYXNvbhgCIAEoCSIkChRDdXJyZW50U3lzdGVtUmVxdWVzdBIMCgR1bml0GAEgASgFIkkKFUN1cnJlbnRTeXN0ZW1SZXNwb25zZRIwCgZjb25maWcYASABKAsyIC51bmlicmlkZ2UubW9kZWwudjEuU3lzdGVtQ29uZmlnIlQKEVBsYW5TeXN0ZW1SZXF1ZXN0EgwKBHVuaXQYASABKAUSMQoHZGVzaXJlZBgCIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5TeXN0ZW1Db25maWciQgoSUGxhblN5c3RlbVJlc3BvbnNlEiwKBHBsYW4YASABKAsyHi51bmlicmlkZ2UubW9kZWwudjEuU3lzdGVtUGxhbiJQChJBcHBseVN5c3RlbVJlcXVlc3QSDAoEdW5pdBgBIAEoBRIsCgRwbGFuGAIgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN5c3RlbVBsYW4iRgoTQXBwbHlTeXN0ZW1SZXNwb25zZRIvCgZyZXN1bHQYASABKAsyHy51bmlicmlkZ2UubW9kZWwudjEuQXBwbHlSZXN1bHQyuwEKDVRhcmdldFNlcnZpY2USVwoIRGVzY3JpYmUSJC51bmlicmlkZ2UuZHJpdmVyLnYxLkRlc2NyaWJlUmVxdWVzdBolLnVuaWJyaWRnZS5kcml2ZXIudjEuRGVzY3JpYmVSZXNwb25zZRJRCgZIZWFsdGgSIi51bmlicmlkZ2UuZHJpdmVyLnYxLkhlYWx0aFJlcXVlc3QaIy51bmlicmlkZ2UuZHJpdmVyLnYxLkhlYWx0aFJlc3BvbnNlMpcDCg1Td2l0Y2hTZXJ2aWNlEmYKDUdldFN3aXRjaEluZm8SKS51bmlicmlkZ2UuZHJpdmVyLnYxLkdldFN3aXRjaEluZm9SZXF1ZXN0GioudW5pYnJpZGdlLmRyaXZlci52MS5HZXRTd2l0Y2hJbmZvUmVzcG9uc2USYwoMQ29sbGVjdFBvcnRzEigudW5pYnJpZGdlLmRyaXZlci52MS5Db2xsZWN0UG9ydHNSZXF1ZXN0GikudW5pYnJpZGdlLmRyaXZlci52MS5Db2xsZWN0UG9ydHNSZXNwb25zZRJaCglQbGFuUG9ydHMSJS51bmlicmlkZ2UuZHJpdmVyLnYxLlBsYW5Qb3J0c1JlcXVlc3QaJi51bmlicmlkZ2UuZHJpdmVyLnYxLlBsYW5Qb3J0c1Jlc3BvbnNlEl0KCkFwcGx5UG9ydHMSJi51bmlicmlkZ2UuZHJpdmVyLnYxLkFwcGx5UG9ydHNSZXF1ZXN0GicudW5pYnJpZGdlLmRyaXZlci52MS5BcHBseVBvcnRzUmVzcG9uc2UyuAIKDVN5c3RlbVNlcnZpY2USZgoNQ3VycmVudFN5c3RlbRIpLnVuaWJyaWRnZS5kcml2ZXIudjEuQ3VycmVudFN5c3RlbVJlcXVlc3QaKi51bmlicmlkZ2UuZHJpdmVyLnYxLkN1cnJlbnRTeXN0ZW1SZXNwb25zZRJdCgpQbGFuU3lzdGVtEiYudW5pYnJpZGdlLmRyaXZlci52MS5QbGFuU3lzdGVtUmVxdWVzdBonLnVuaWJyaWRnZS5kcml2ZXIudjEuUGxhblN5c3RlbVJlc3BvbnNlEmAKC0FwcGx5U3lzdGVtEicudW5pYnJpZGdlLmRyaXZlci52MS5BcHBseVN5c3RlbVJlcXVlc3QaKC51bmlicmlkZ2UuZHJpdmVyLnYxLkFwcGx5U3lzdGVtUmVzcG9uc2VCS1pJZ2l0aHViLmNvbS9kdXNhbnNpbWljL3VuaWJyaWRnZS9pbnRlcm5hbC9nZW4vdW5pYnJpZGdlL2RyaXZlci92MTtkcml2ZXJ2MWIGcHJvdG8z", [file_unibridge_model_v1_model]);
+  fileDesc("CiB1bmlicmlkZ2UvZHJpdmVyL3YxL2RyaXZlci5wcm90bxITdW5pYnJpZGdlLmRyaXZlci52MSIRCg9EZXNjcmliZVJlcXVlc3QiQAoQRGVzY3JpYmVSZXNwb25zZRIsCgRpbmZvGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlRhcmdldEluZm8iDwoNSGVhbHRoUmVxdWVzdCIQCg5IZWFsdGhSZXNwb25zZSIkChRHZXRTd2l0Y2hJbmZvUmVxdWVzdBIMCgR1bml0GAEgASgFIkUKFUdldFN3aXRjaEluZm9SZXNwb25zZRIsCgRpbmZvGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaEluZm8iIwoTQ29sbGVjdFBvcnRzUmVxdWVzdBIMCgR1bml0GAEgASgFIkwKFENvbGxlY3RQb3J0c1Jlc3BvbnNlEjQKCHNuYXBzaG90GAEgASgLMiIudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFNuYXBzaG90IlMKEFBsYW5Qb3J0c1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIxCgdkZXNpcmVkGAIgASgLMiAudW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaENvbmZpZyJBChFQbGFuUG9ydHNSZXNwb25zZRIsCgRwbGFuGAEgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFBsYW4iTwoRQXBwbHlQb3J0c1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIsCgRwbGFuGAIgASgLMh4udW5pYnJpZGdlLm1vZGVsLnYxLlN3aXRjaFBsYW4iRQoSQXBwbHlQb3J0c1Jlc3BvbnNlEi8KBnJlc3VsdBgBIAEoCzIfLnVuaWJyaWRnZS5tb2RlbC52MS5BcHBseVJlc3VsdCIxCg5TZXR0aW5nUmVmdXNlZBIPCgdzZXR0aW5nGAEgASgJEg4KBnJlYXNvbhgCIAEoCSImChZHZXRXaXJlbGVzc0luZm9SZXF1ZXN0EgwKBHVuaXQYASABKAUiSQoXR2V0V2lyZWxlc3NJbmZvUmVzcG9uc2USLgoEaW5mbxgBIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5XaXJlbGVzc0luZm8iJgoWQ29sbGVjdFdpcmVsZXNzUmVxdWVzdBIMCgR1bml0GAEgASgFIlEKF0NvbGxlY3RXaXJlbGVzc1Jlc3BvbnNlEjYKCHNuYXBzaG90GAEgASgLMiQudW5pYnJpZGdlLm1vZGVsLnYxLldpcmVsZXNzU25hcHNob3QiWAoTUGxhbldpcmVsZXNzUmVxdWVzdBIMCgR1bml0GAEgASgFEjMKB2Rlc2lyZWQYAiABKAsyIi51bmlicmlkZ2UubW9kZWwudjEuV2lyZWxlc3NDb25maWciRgoUUGxhbldpcmVsZXNzUmVzcG9uc2USLgoEcGxhbhgBIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5XaXJlbGVzc1BsYW4iVAoUQXBwbHlXaXJlbGVzc1JlcXVlc3QSDAoEdW5pdBgBIAEoBRIuCgRwbGFuGAIgASgLMiAudW5pYnJpZGdlLm1vZGVsLnYxLldpcmVsZXNzUGxhbiJIChVBcHBseVdpcmVsZXNzUmVzcG9uc2USLwoGcmVzdWx0GAEgASgLMh8udW5pYnJpZGdlLm1vZGVsLnYxLkFwcGx5UmVzdWx0IiQKFEN1cnJlbnRTeXN0ZW1SZXF1ZXN0EgwKBHVuaXQYASABKAUiSQoVQ3VycmVudFN5c3RlbVJlc3BvbnNlEjAKBmNvbmZpZxgBIAEoCzIgLnVuaWJyaWRnZS5tb2RlbC52MS5TeXN0ZW1Db25maWciVAoRUGxhblN5c3RlbVJlcXVlc3QSDAoEdW5pdBgBIAEoBRIxCgdkZXNpcmVkGAIgASgLMiAudW5pYnJpZGdlLm1vZGVsLnYxLlN5c3RlbUNvbmZpZyJCChJQbGFuU3lzdGVtUmVzcG9uc2USLAoEcGxhbhgBIAEoCzIeLnVuaWJyaWRnZS5tb2RlbC52MS5TeXN0ZW1QbGFuIlAKEkFwcGx5U3lzdGVtUmVxdWVzdBIMCgR1bml0GAEgASgFEiwKBHBsYW4YAiABKAsyHi51bmlicmlkZ2UubW9kZWwudjEuU3lzdGVtUGxhbiJGChNBcHBseVN5c3RlbVJlc3BvbnNlEi8KBnJlc3VsdBgBIAEoCzIfLnVuaWJyaWRnZS5tb2RlbC52MS5BcHBseVJlc3VsdDK7AQoNVGFyZ2V0U2VydmljZRJXCghEZXNjcmliZRIkLnVuaWJyaWRnZS5kcml2ZXIudjEuRGVzY3JpYmVSZXF1ZXN0GiUudW5pYnJpZGdlLmRyaXZlci52MS5EZXNjcmliZVJlc3BvbnNlElEKBkhlYWx0aBIiLnVuaWJyaWRnZS5kcml2ZXIudjEuSGVhbHRoUmVxdWVzdBojLnVuaWJyaWRnZS5kcml2ZXIudjEuSGVhbHRoUmVzcG9uc2UylwMKDVN3aXRjaFNlcnZpY2USZgoNR2V0U3dpdGNoSW5mbxIpLnVuaWJyaWRnZS5kcml2ZXIudjEuR2V0U3dpdGNoSW5mb1JlcXVlc3QaKi51bmlicmlkZ2UuZHJpdmVyLnYxLkdldFN3aXRjaEluZm9SZXNwb25zZRJjCgxDb2xsZWN0UG9ydHMSKC51bmlicmlkZ2UuZHJpdmVyLnYxLkNvbGxlY3RQb3J0c1JlcXVlc3QaKS51bmlicmlkZ2UuZHJpdmVyLnYxLkNvbGxlY3RQb3J0c1Jlc3BvbnNlEloKCVBsYW5Qb3J0cxIlLnVuaWJyaWRnZS5kcml2ZXIudjEuUGxhblBvcnRzUmVxdWVzdBomLnVuaWJyaWRnZS5kcml2ZXIudjEuUGxhblBvcnRzUmVzcG9uc2USXQoKQXBwbHlQb3J0cxImLnVuaWJyaWRnZS5kcml2ZXIudjEuQXBwbHlQb3J0c1JlcXVlc3QaJy51bmlicmlkZ2UuZHJpdmVyLnYxLkFwcGx5UG9ydHNSZXNwb25zZTK6AwoPV2lyZWxlc3NTZXJ2aWNlEmwKD0dldFdpcmVsZXNzSW5mbxIrLnVuaWJyaWRnZS5kcml2ZXIudjEuR2V0V2lyZWxlc3NJbmZvUmVxdWVzdBosLnVuaWJyaWRnZS5kcml2ZXIudjEuR2V0V2lyZWxlc3NJbmZvUmVzcG9uc2USbAoPQ29sbGVjdFdpcmVsZXNzEisudW5pYnJpZGdlLmRyaXZlci52MS5Db2xsZWN0V2lyZWxlc3NSZXF1ZXN0GiwudW5pYnJpZGdlLmRyaXZlci52MS5Db2xsZWN0V2lyZWxlc3NSZXNwb25zZRJjCgxQbGFuV2lyZWxlc3MSKC51bmlicmlkZ2UuZHJpdmVyLnYxLlBsYW5XaXJlbGVzc1JlcXVlc3QaKS51bmlicmlkZ2UuZHJpdmVyLnYxLlBsYW5XaXJlbGVzc1Jlc3BvbnNlEmYKDUFwcGx5V2lyZWxlc3MSKS51bmlicmlkZ2UuZHJpdmVyLnYxLkFwcGx5V2lyZWxlc3NSZXF1ZXN0GioudW5pYnJpZGdlLmRyaXZlci52MS5BcHBseVdpcmVsZXNzUmVzcG9uc2UyuAIKDVN5c3RlbVNlcnZpY2USZgoNQ3VycmVudFN5c3RlbRIpLnVuaWJyaWRnZS5kcml2ZXIudjEuQ3VycmVudFN5c3RlbVJlcXVlc3QaKi51bmlicmlkZ2UuZHJpdmVyLnYxLkN1cnJlbnRTeXN0ZW1SZXNwb25zZRJdCgpQbGFuU3lzdGVtEiYudW5pYnJpZGdlLmRyaXZlci52MS5QbGFuU3lzdGVtUmVxdWVzdBonLnVuaWJyaWRnZS5kcml2ZXIudjEuUGxhblN5c3RlbVJlc3BvbnNlEmAKC0FwcGx5U3lzdGVtEicudW5pYnJpZGdlLmRyaXZlci52MS5BcHBseVN5c3RlbVJlcXVlc3QaKC51bmlicmlkZ2UuZHJpdmVyLnYxLkFwcGx5U3lzdGVtUmVzcG9uc2VCS1pJZ2l0aHViLmNvbS9kdXNhbnNpbWljL3VuaWJyaWRnZS9pbnRlcm5hbC9nZW4vdW5pYnJpZGdlL2RyaXZlci92MTtkcml2ZXJ2MWIGcHJvdG8z", [file_unibridge_model_v1_model]);
 
 /**
  * @generated from message unibridge.driver.v1.DescribeRequest
@@ -219,7 +219,7 @@ export const ApplyPortsResponseSchema: GenMessage<ApplyPortsResponse> = /*@__PUR
   messageDesc(file_unibridge_driver_v1_driver, 11);
 
 /**
- * SettingRefused is an error detail of PlanPorts and PlanSystem. It says that the device or the driver can never take
+ * SettingRefused is an error detail of PlanPorts, PlanSystem and PlanWireless. It says that the device or the driver can never take
  * the setting. The client then reports it and does not try again. Each error without this detail is temporary, also
  * CodeUnimplemented, because a proxy can cause that code too. Use CodeFailedPrecondition for the error.
  *
@@ -227,7 +227,8 @@ export const ApplyPortsResponseSchema: GenMessage<ApplyPortsResponse> = /*@__PUR
  */
 export type SettingRefused = Message<"unibridge.driver.v1.SettingRefused"> & {
   /**
-   * PlanSystem: the field of SystemConfig, for example "ntp_servers". Empty: all settings of the request.
+   * PlanSystem: the field of SystemConfig, for example "ntp_servers". Empty: all settings of the request, always for
+   * PlanPorts and PlanWireless.
    *
    * @generated from field: string setting = 1;
    */
@@ -249,6 +250,154 @@ export const SettingRefusedSchema: GenMessage<SettingRefused> = /*@__PURE__*/
   messageDesc(file_unibridge_driver_v1_driver, 12);
 
 /**
+ * @generated from message unibridge.driver.v1.GetWirelessInfoRequest
+ */
+export type GetWirelessInfoRequest = Message<"unibridge.driver.v1.GetWirelessInfoRequest"> & {
+  /**
+   * @generated from field: int32 unit = 1;
+   */
+  unit: number;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.GetWirelessInfoRequest.
+ * Use `create(GetWirelessInfoRequestSchema)` to create a new message.
+ */
+export const GetWirelessInfoRequestSchema: GenMessage<GetWirelessInfoRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 13);
+
+/**
+ * @generated from message unibridge.driver.v1.GetWirelessInfoResponse
+ */
+export type GetWirelessInfoResponse = Message<"unibridge.driver.v1.GetWirelessInfoResponse"> & {
+  /**
+   * @generated from field: unibridge.model.v1.WirelessInfo info = 1;
+   */
+  info?: WirelessInfo | undefined;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.GetWirelessInfoResponse.
+ * Use `create(GetWirelessInfoResponseSchema)` to create a new message.
+ */
+export const GetWirelessInfoResponseSchema: GenMessage<GetWirelessInfoResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 14);
+
+/**
+ * @generated from message unibridge.driver.v1.CollectWirelessRequest
+ */
+export type CollectWirelessRequest = Message<"unibridge.driver.v1.CollectWirelessRequest"> & {
+  /**
+   * @generated from field: int32 unit = 1;
+   */
+  unit: number;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.CollectWirelessRequest.
+ * Use `create(CollectWirelessRequestSchema)` to create a new message.
+ */
+export const CollectWirelessRequestSchema: GenMessage<CollectWirelessRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 15);
+
+/**
+ * @generated from message unibridge.driver.v1.CollectWirelessResponse
+ */
+export type CollectWirelessResponse = Message<"unibridge.driver.v1.CollectWirelessResponse"> & {
+  /**
+   * @generated from field: unibridge.model.v1.WirelessSnapshot snapshot = 1;
+   */
+  snapshot?: WirelessSnapshot | undefined;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.CollectWirelessResponse.
+ * Use `create(CollectWirelessResponseSchema)` to create a new message.
+ */
+export const CollectWirelessResponseSchema: GenMessage<CollectWirelessResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 16);
+
+/**
+ * @generated from message unibridge.driver.v1.PlanWirelessRequest
+ */
+export type PlanWirelessRequest = Message<"unibridge.driver.v1.PlanWirelessRequest"> & {
+  /**
+   * @generated from field: int32 unit = 1;
+   */
+  unit: number;
+
+  /**
+   * Has passphrases. Not set means no changes; an empty config removes the managed WLANs.
+   *
+   * @generated from field: unibridge.model.v1.WirelessConfig desired = 2;
+   */
+  desired?: WirelessConfig | undefined;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.PlanWirelessRequest.
+ * Use `create(PlanWirelessRequestSchema)` to create a new message.
+ */
+export const PlanWirelessRequestSchema: GenMessage<PlanWirelessRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 17);
+
+/**
+ * @generated from message unibridge.driver.v1.PlanWirelessResponse
+ */
+export type PlanWirelessResponse = Message<"unibridge.driver.v1.PlanWirelessResponse"> & {
+  /**
+   * @generated from field: unibridge.model.v1.WirelessPlan plan = 1;
+   */
+  plan?: WirelessPlan | undefined;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.PlanWirelessResponse.
+ * Use `create(PlanWirelessResponseSchema)` to create a new message.
+ */
+export const PlanWirelessResponseSchema: GenMessage<PlanWirelessResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 18);
+
+/**
+ * @generated from message unibridge.driver.v1.ApplyWirelessRequest
+ */
+export type ApplyWirelessRequest = Message<"unibridge.driver.v1.ApplyWirelessRequest"> & {
+  /**
+   * @generated from field: int32 unit = 1;
+   */
+  unit: number;
+
+  /**
+   * @generated from field: unibridge.model.v1.WirelessPlan plan = 2;
+   */
+  plan?: WirelessPlan | undefined;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.ApplyWirelessRequest.
+ * Use `create(ApplyWirelessRequestSchema)` to create a new message.
+ */
+export const ApplyWirelessRequestSchema: GenMessage<ApplyWirelessRequest> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 19);
+
+/**
+ * @generated from message unibridge.driver.v1.ApplyWirelessResponse
+ */
+export type ApplyWirelessResponse = Message<"unibridge.driver.v1.ApplyWirelessResponse"> & {
+  /**
+   * @generated from field: unibridge.model.v1.ApplyResult result = 1;
+   */
+  result?: ApplyResult | undefined;
+};
+
+/**
+ * Describes the message unibridge.driver.v1.ApplyWirelessResponse.
+ * Use `create(ApplyWirelessResponseSchema)` to create a new message.
+ */
+export const ApplyWirelessResponseSchema: GenMessage<ApplyWirelessResponse> = /*@__PURE__*/
+  messageDesc(file_unibridge_driver_v1_driver, 20);
+
+/**
  * @generated from message unibridge.driver.v1.CurrentSystemRequest
  */
 export type CurrentSystemRequest = Message<"unibridge.driver.v1.CurrentSystemRequest"> & {
@@ -263,7 +412,7 @@ export type CurrentSystemRequest = Message<"unibridge.driver.v1.CurrentSystemReq
  * Use `create(CurrentSystemRequestSchema)` to create a new message.
  */
 export const CurrentSystemRequestSchema: GenMessage<CurrentSystemRequest> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 13);
+  messageDesc(file_unibridge_driver_v1_driver, 21);
 
 /**
  * @generated from message unibridge.driver.v1.CurrentSystemResponse
@@ -282,7 +431,7 @@ export type CurrentSystemResponse = Message<"unibridge.driver.v1.CurrentSystemRe
  * Use `create(CurrentSystemResponseSchema)` to create a new message.
  */
 export const CurrentSystemResponseSchema: GenMessage<CurrentSystemResponse> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 14);
+  messageDesc(file_unibridge_driver_v1_driver, 22);
 
 /**
  * @generated from message unibridge.driver.v1.PlanSystemRequest
@@ -304,7 +453,7 @@ export type PlanSystemRequest = Message<"unibridge.driver.v1.PlanSystemRequest">
  * Use `create(PlanSystemRequestSchema)` to create a new message.
  */
 export const PlanSystemRequestSchema: GenMessage<PlanSystemRequest> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 15);
+  messageDesc(file_unibridge_driver_v1_driver, 23);
 
 /**
  * @generated from message unibridge.driver.v1.PlanSystemResponse
@@ -321,7 +470,7 @@ export type PlanSystemResponse = Message<"unibridge.driver.v1.PlanSystemResponse
  * Use `create(PlanSystemResponseSchema)` to create a new message.
  */
 export const PlanSystemResponseSchema: GenMessage<PlanSystemResponse> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 16);
+  messageDesc(file_unibridge_driver_v1_driver, 24);
 
 /**
  * @generated from message unibridge.driver.v1.ApplySystemRequest
@@ -343,7 +492,7 @@ export type ApplySystemRequest = Message<"unibridge.driver.v1.ApplySystemRequest
  * Use `create(ApplySystemRequestSchema)` to create a new message.
  */
 export const ApplySystemRequestSchema: GenMessage<ApplySystemRequest> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 17);
+  messageDesc(file_unibridge_driver_v1_driver, 25);
 
 /**
  * @generated from message unibridge.driver.v1.ApplySystemResponse
@@ -360,7 +509,7 @@ export type ApplySystemResponse = Message<"unibridge.driver.v1.ApplySystemRespon
  * Use `create(ApplySystemResponseSchema)` to create a new message.
  */
 export const ApplySystemResponseSchema: GenMessage<ApplySystemResponse> = /*@__PURE__*/
-  messageDesc(file_unibridge_driver_v1_driver, 18);
+  messageDesc(file_unibridge_driver_v1_driver, 26);
 
 /**
  * @generated from service unibridge.driver.v1.TargetService
@@ -387,7 +536,7 @@ export const TargetService: GenService<{
 
 /**
  * The unit in each request is the index of a UnitInfo in TargetInfo. The first unit is 1. The server must answer
- * with an error for a unit that Describe does not list. The same rule applies to SystemService.
+ * with an error for a unit that Describe does not list. The same rule applies to SystemService and WirelessService.
  *
  * @generated from service unibridge.driver.v1.SwitchService
  */
@@ -428,6 +577,45 @@ export const SwitchService: GenService<{
   serviceDesc(file_unibridge_driver_v1_driver, 1);
 
 /**
+ * @generated from service unibridge.driver.v1.WirelessService
+ */
+export const WirelessService: GenService<{
+  /**
+   * @generated from rpc unibridge.driver.v1.WirelessService.GetWirelessInfo
+   */
+  getWirelessInfo: {
+    methodKind: "unary";
+    input: typeof GetWirelessInfoRequestSchema;
+    output: typeof GetWirelessInfoResponseSchema;
+  },
+  /**
+   * @generated from rpc unibridge.driver.v1.WirelessService.CollectWireless
+   */
+  collectWireless: {
+    methodKind: "unary";
+    input: typeof CollectWirelessRequestSchema;
+    output: typeof CollectWirelessResponseSchema;
+  },
+  /**
+   * @generated from rpc unibridge.driver.v1.WirelessService.PlanWireless
+   */
+  planWireless: {
+    methodKind: "unary";
+    input: typeof PlanWirelessRequestSchema;
+    output: typeof PlanWirelessResponseSchema;
+  },
+  /**
+   * @generated from rpc unibridge.driver.v1.WirelessService.ApplyWireless
+   */
+  applyWireless: {
+    methodKind: "unary";
+    input: typeof ApplyWirelessRequestSchema;
+    output: typeof ApplyWirelessResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_unibridge_driver_v1_driver, 2);
+
+/**
  * @generated from service unibridge.driver.v1.SystemService
  */
 export const SystemService: GenService<{
@@ -458,5 +646,5 @@ export const SystemService: GenService<{
     output: typeof ApplySystemResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_unibridge_driver_v1_driver, 2);
+  serviceDesc(file_unibridge_driver_v1_driver, 3);
 

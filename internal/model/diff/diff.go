@@ -21,6 +21,8 @@ import (
 // Tags and field names used in Change values.
 const (
 	TagVLANInUse = "vlan-in-use"
+	// TagMgmtPath marks a change that can cut the way that the device uses for management.
+	TagMgmtPath = "mgmt-path"
 	// DefaultVLAN is never deleted: every 802.1Q device keeps VLAN 1.
 	DefaultVLAN = 1
 )

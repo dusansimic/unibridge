@@ -23,7 +23,7 @@ message HealthRequest {}
 message HealthResponse {}
 
 // The unit in each request is the index of a UnitInfo in TargetInfo. The first unit is 1. The server must answer
-// with an error for a unit that Describe does not list. The same rule applies to SystemService.
+// with an error for a unit that Describe does not list. The same rule applies to SystemService and WirelessService.
 service SwitchService {
   rpc GetSwitchInfo(GetSwitchInfoRequest) returns (GetSwitchInfoResponse);
   rpc CollectPorts(CollectPortsRequest) returns (CollectPortsResponse);
@@ -65,14 +65,57 @@ message ApplyPortsResponse {
   unibridge.model.v1.ApplyResult result = 1;
 }
 
-// SettingRefused is an error detail of PlanPorts and PlanSystem. It says that the device or the driver can never take
+// SettingRefused is an error detail of PlanPorts, PlanSystem and PlanWireless. It says that the device or the driver can never take
 // the setting. The client then reports it and does not try again. Each error without this detail is temporary, also
 // CodeUnimplemented, because a proxy can cause that code too. Use CodeFailedPrecondition for the error.
 message SettingRefused {
-  // PlanSystem: the field of SystemConfig, for example "ntp_servers". Empty: all settings of the request.
+  // PlanSystem: the field of SystemConfig, for example "ntp_servers". Empty: all settings of the request, always for
+  // PlanPorts and PlanWireless.
   string setting = 1;
   // Text for the admin, without credentials.
   string reason = 2;
+}
+
+service WirelessService {
+  rpc GetWirelessInfo(GetWirelessInfoRequest) returns (GetWirelessInfoResponse);
+  rpc CollectWireless(CollectWirelessRequest) returns (CollectWirelessResponse);
+  rpc PlanWireless(PlanWirelessRequest) returns (PlanWirelessResponse);
+  rpc ApplyWireless(ApplyWirelessRequest) returns (ApplyWirelessResponse);
+}
+
+message GetWirelessInfoRequest {
+  int32 unit = 1;
+}
+
+message GetWirelessInfoResponse {
+  unibridge.model.v1.WirelessInfo info = 1;
+}
+
+message CollectWirelessRequest {
+  int32 unit = 1;
+}
+
+message CollectWirelessResponse {
+  unibridge.model.v1.WirelessSnapshot snapshot = 1;
+}
+
+message PlanWirelessRequest {
+  int32 unit = 1;
+  // Has passphrases. Not set means no changes; an empty config removes the managed WLANs.
+  unibridge.model.v1.WirelessConfig desired = 2;
+}
+
+message PlanWirelessResponse {
+  unibridge.model.v1.WirelessPlan plan = 1;
+}
+
+message ApplyWirelessRequest {
+  int32 unit = 1;
+  unibridge.model.v1.WirelessPlan plan = 2;
+}
+
+message ApplyWirelessResponse {
+  unibridge.model.v1.ApplyResult result = 1;
 }
 
 service SystemService {

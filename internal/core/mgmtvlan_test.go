@@ -25,6 +25,15 @@ type device struct {
 	readErr   atomic.Pointer[error] // what CurrentSystem returns instead of the settings
 	failed    atomic.Int32          // CurrentSystem calls that returned readErr
 	noMgmtCap atomic.Bool           // report no mgmt_vlan capability
+	noUnitSys atomic.Bool           // the unit does not list the system facet, the target does
+}
+
+func (d *device) Describe(ctx context.Context) (*modelv1.TargetInfo, error) {
+	info, err := d.Sim.Describe(ctx)
+	if err == nil && d.noUnitSys.Load() {
+		info.Units[0].Facets = []modelv1.Facet{modelv1.Facet_FACET_SWITCH}
+	}
+	return info, err
 }
 
 func (d *device) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInfo, error) {
@@ -164,6 +173,17 @@ func TestRestartKeepsMgmtVLAN(t *testing.T) {
 	if n := len(h.plans(store.PlanHeld)); n != 0 {
 		t.Fatalf("v3 must not be held: %d held plans", n)
 	}
+}
+
+// The target lists the system facet and the switch unit does not. The driver also says that it cannot set the management
+// VLAN: this does not mean that it is VLAN 1.
+func TestUnitWithoutSystemFacetHoldsVLANChanges(t *testing.T) {
+	h, d := startDevice(t, "20", nil)
+	d.noUnitSys.Store(true)
+	d.noMgmtCap.Store(true)
+	h = h.restart()
+	h.ctl.push("v2", mgmtCfg(t, "20", addVLAN20...))
+	h.wantHeld("v2", "mgmt-path")
 }
 
 // A target that has a management VLAN but no facet to read it: the gate must not assume VLAN 1.

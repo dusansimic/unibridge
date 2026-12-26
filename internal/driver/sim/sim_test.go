@@ -39,6 +39,9 @@ func TestRegistered(t *testing.T) {
 	if _, ok := tg.(driver.SystemFacet); !ok {
 		t.Fatal("no system facet")
 	}
+	if _, ok := tg.(driver.WirelessFacet); !ok {
+		t.Fatal("no wireless facet")
+	}
 }
 
 func TestConformance(t *testing.T) { drivertest.Run(t, newSim(t, nil)) }

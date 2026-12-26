@@ -244,6 +244,75 @@ func TestConformance(t *testing.T) {
 	}
 }
 
+func TestWireless(t *testing.T) {
+	const key = "correct-horse-battery"
+	for name, opts := range map[string]map[string]string{
+		"access point":            {"radios": "2g,5g"},
+		"switch and access point": {"radios": "2g,5g", "ports": "8"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			device, err := sim.New(driver.TargetConfig{Name: "lab", Options: opts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := "unix://" + filepath.Join(t.TempDir(), "d.sock")
+			tg := open(t, addr, nil)
+			startRun(t, serve.Options{Listen: addr, Target: device}, tg)
+			drivertest.Run(t, tg)
+
+			info, err := tg.Describe(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			unit := info.Units[len(info.Units)-1].Index
+			desired := &modelv1.WirelessConfig{Wlans: []*modelv1.WlanConfig{
+				{Radio: 1, Id: "w1", Ssid: "home", Security: modelv1.WlanSecurity_WLAN_SECURITY_WPA2_PSK, Passphrase: key},
+			}}
+			p, err := tg.PlanWireless(t.Context(), unit, desired)
+			if err != nil || len(p.Changes) != 1 {
+				t.Fatalf("plan: %v %v", p, err)
+			}
+			res, err := tg.ApplyWireless(t.Context(), unit, p)
+			if err != nil || len(res.Results) != 1 || !res.Results[0].Ok {
+				t.Fatalf("apply: %v %v", res, err)
+			}
+			// A request without a config must not become an empty config, which removes all WLANs.
+			if none, err := tg.PlanWireless(t.Context(), unit, nil); err != nil || len(none.GetChanges()) != 0 {
+				t.Errorf("plan without a config: %v %v", none, err)
+			}
+			snap, err := tg.CollectWireless(t.Context(), unit)
+			if err != nil || len(snap.Wlans) != 2 || len(snap.Clients) == 0 || strings.Contains(snap.String(), key) {
+				t.Errorf("collect: %v %v", snap, err)
+			}
+			if wi, err := tg.WirelessInfo(t.Context(), unit); err != nil || len(wi.Radios) != 2 {
+				t.Errorf("info: %v %v", wi, err)
+			}
+			desired.Wlans[0].Security = modelv1.WlanSecurity_WLAN_SECURITY_UNSPECIFIED
+			_, err = tg.PlanWireless(t.Context(), unit, desired)
+			if err == nil || !strings.Contains(err.Error(), `WLAN "w1" on radio 1: unknown security`) || strings.Contains(err.Error(), key) {
+				t.Errorf("the error text goes through: %v", err)
+			}
+			if _, ok := driver.Refused(err); !ok {
+				t.Errorf("a config that cannot work is a refusal, got %v", err)
+			}
+		})
+	}
+}
+
+func TestWirelessUnimplemented(t *testing.T) {
+	addr := "unix://" + filepath.Join(t.TempDir(), "d.sock")
+	tg := open(t, addr, nil)
+	startRun(t, serve.Options{Listen: addr, Target: &fakeTarget{}}, tg)
+	_, err := tg.CollectWireless(t.Context(), 1)
+	if !errors.Is(err, errors.ErrUnsupported) || connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("collect: want unimplemented, got %v", err)
+	}
+	_, err = tg.PlanWireless(t.Context(), 1, &modelv1.WirelessConfig{})
+	if _, refused := driver.Refused(err); refused || connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("plan: want a temporary unimplemented error, got %v", err) // a proxy can cause this code too
+	}
+}
+
 func TestStaleSocketIsReplaced(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "d.sock")
 	l, err := net.Listen("unix", sock)

@@ -31,6 +31,7 @@ const (
 	Facet_FACET_UNSPECIFIED Facet = 0
 	Facet_FACET_SYSTEM      Facet = 1
 	Facet_FACET_SWITCH      Facet = 2
+	Facet_FACET_WIRELESS    Facet = 3
 )
 
 // Enum value maps for Facet.
@@ -39,11 +40,13 @@ var (
 		0: "FACET_UNSPECIFIED",
 		1: "FACET_SYSTEM",
 		2: "FACET_SWITCH",
+		3: "FACET_WIRELESS",
 	}
 	Facet_value = map[string]int32{
 		"FACET_UNSPECIFIED": 0,
 		"FACET_SYSTEM":      1,
 		"FACET_SWITCH":      2,
+		"FACET_WIRELESS":    3,
 	}
 )
 
@@ -74,6 +77,114 @@ func (Facet) EnumDescriptor() ([]byte, []int) {
 	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{0}
 }
 
+type WifiBand int32
+
+const (
+	WifiBand_WIFI_BAND_UNSPECIFIED WifiBand = 0
+	WifiBand_WIFI_BAND_2G4         WifiBand = 1
+	WifiBand_WIFI_BAND_5G          WifiBand = 2
+	WifiBand_WIFI_BAND_6G          WifiBand = 3
+)
+
+// Enum value maps for WifiBand.
+var (
+	WifiBand_name = map[int32]string{
+		0: "WIFI_BAND_UNSPECIFIED",
+		1: "WIFI_BAND_2G4",
+		2: "WIFI_BAND_5G",
+		3: "WIFI_BAND_6G",
+	}
+	WifiBand_value = map[string]int32{
+		"WIFI_BAND_UNSPECIFIED": 0,
+		"WIFI_BAND_2G4":         1,
+		"WIFI_BAND_5G":          2,
+		"WIFI_BAND_6G":          3,
+	}
+)
+
+func (x WifiBand) Enum() *WifiBand {
+	p := new(WifiBand)
+	*p = x
+	return p
+}
+
+func (x WifiBand) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WifiBand) Descriptor() protoreflect.EnumDescriptor {
+	return file_unibridge_model_v1_model_proto_enumTypes[1].Descriptor()
+}
+
+func (WifiBand) Type() protoreflect.EnumType {
+	return &file_unibridge_model_v1_model_proto_enumTypes[1]
+}
+
+func (x WifiBand) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WifiBand.Descriptor instead.
+func (WifiBand) EnumDescriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{1}
+}
+
+type WlanSecurity int32
+
+const (
+	// Not known. A driver must refuse it and must never treat it as open.
+	WlanSecurity_WLAN_SECURITY_UNSPECIFIED   WlanSecurity = 0
+	WlanSecurity_WLAN_SECURITY_OPEN          WlanSecurity = 1
+	WlanSecurity_WLAN_SECURITY_WPA2_PSK      WlanSecurity = 2
+	WlanSecurity_WLAN_SECURITY_WPA2_WPA3_PSK WlanSecurity = 3
+	WlanSecurity_WLAN_SECURITY_WPA3_SAE      WlanSecurity = 4
+)
+
+// Enum value maps for WlanSecurity.
+var (
+	WlanSecurity_name = map[int32]string{
+		0: "WLAN_SECURITY_UNSPECIFIED",
+		1: "WLAN_SECURITY_OPEN",
+		2: "WLAN_SECURITY_WPA2_PSK",
+		3: "WLAN_SECURITY_WPA2_WPA3_PSK",
+		4: "WLAN_SECURITY_WPA3_SAE",
+	}
+	WlanSecurity_value = map[string]int32{
+		"WLAN_SECURITY_UNSPECIFIED":   0,
+		"WLAN_SECURITY_OPEN":          1,
+		"WLAN_SECURITY_WPA2_PSK":      2,
+		"WLAN_SECURITY_WPA2_WPA3_PSK": 3,
+		"WLAN_SECURITY_WPA3_SAE":      4,
+	}
+)
+
+func (x WlanSecurity) Enum() *WlanSecurity {
+	p := new(WlanSecurity)
+	*p = x
+	return p
+}
+
+func (x WlanSecurity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WlanSecurity) Descriptor() protoreflect.EnumDescriptor {
+	return file_unibridge_model_v1_model_proto_enumTypes[2].Descriptor()
+}
+
+func (WlanSecurity) Type() protoreflect.EnumType {
+	return &file_unibridge_model_v1_model_proto_enumTypes[2]
+}
+
+func (x WlanSecurity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WlanSecurity.Descriptor instead.
+func (WlanSecurity) EnumDescriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{2}
+}
+
 type ChangeKind int32
 
 const (
@@ -89,6 +200,19 @@ const (
 	ChangeKind_CHANGE_KIND_SYSTEM_MGMT_VLAN ChangeKind = 9
 	ChangeKind_CHANGE_KIND_SYSTEM_OTHER     ChangeKind = 10
 	ChangeKind_CHANGE_KIND_PORT_NAME        ChangeKind = 11
+	ChangeKind_CHANGE_KIND_WLAN_CREATE      ChangeKind = 12
+	ChangeKind_CHANGE_KIND_WLAN_DELETE      ChangeKind = 13
+	ChangeKind_CHANGE_KIND_WLAN_SSID        ChangeKind = 14
+	ChangeKind_CHANGE_KIND_WLAN_SECURITY    ChangeKind = 15
+	ChangeKind_CHANGE_KIND_WLAN_PASSPHRASE  ChangeKind = 16
+	ChangeKind_CHANGE_KIND_WLAN_VLAN        ChangeKind = 17
+	// Hidden or client isolation: field says which one.
+	ChangeKind_CHANGE_KIND_WLAN_OPTION    ChangeKind = 18
+	ChangeKind_CHANGE_KIND_RADIO_ENABLE   ChangeKind = 19
+	ChangeKind_CHANGE_KIND_RADIO_CHANNEL  ChangeKind = 20
+	ChangeKind_CHANGE_KIND_RADIO_WIDTH    ChangeKind = 21
+	ChangeKind_CHANGE_KIND_RADIO_TX_POWER ChangeKind = 22
+	ChangeKind_CHANGE_KIND_WIFI_COUNTRY   ChangeKind = 23
 )
 
 // Enum value maps for ChangeKind.
@@ -106,6 +230,18 @@ var (
 		9:  "CHANGE_KIND_SYSTEM_MGMT_VLAN",
 		10: "CHANGE_KIND_SYSTEM_OTHER",
 		11: "CHANGE_KIND_PORT_NAME",
+		12: "CHANGE_KIND_WLAN_CREATE",
+		13: "CHANGE_KIND_WLAN_DELETE",
+		14: "CHANGE_KIND_WLAN_SSID",
+		15: "CHANGE_KIND_WLAN_SECURITY",
+		16: "CHANGE_KIND_WLAN_PASSPHRASE",
+		17: "CHANGE_KIND_WLAN_VLAN",
+		18: "CHANGE_KIND_WLAN_OPTION",
+		19: "CHANGE_KIND_RADIO_ENABLE",
+		20: "CHANGE_KIND_RADIO_CHANNEL",
+		21: "CHANGE_KIND_RADIO_WIDTH",
+		22: "CHANGE_KIND_RADIO_TX_POWER",
+		23: "CHANGE_KIND_WIFI_COUNTRY",
 	}
 	ChangeKind_value = map[string]int32{
 		"CHANGE_KIND_UNSPECIFIED":      0,
@@ -120,6 +256,18 @@ var (
 		"CHANGE_KIND_SYSTEM_MGMT_VLAN": 9,
 		"CHANGE_KIND_SYSTEM_OTHER":     10,
 		"CHANGE_KIND_PORT_NAME":        11,
+		"CHANGE_KIND_WLAN_CREATE":      12,
+		"CHANGE_KIND_WLAN_DELETE":      13,
+		"CHANGE_KIND_WLAN_SSID":        14,
+		"CHANGE_KIND_WLAN_SECURITY":    15,
+		"CHANGE_KIND_WLAN_PASSPHRASE":  16,
+		"CHANGE_KIND_WLAN_VLAN":        17,
+		"CHANGE_KIND_WLAN_OPTION":      18,
+		"CHANGE_KIND_RADIO_ENABLE":     19,
+		"CHANGE_KIND_RADIO_CHANNEL":    20,
+		"CHANGE_KIND_RADIO_WIDTH":      21,
+		"CHANGE_KIND_RADIO_TX_POWER":   22,
+		"CHANGE_KIND_WIFI_COUNTRY":     23,
 	}
 )
 
@@ -134,11 +282,11 @@ func (x ChangeKind) String() string {
 }
 
 func (ChangeKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_unibridge_model_v1_model_proto_enumTypes[1].Descriptor()
+	return file_unibridge_model_v1_model_proto_enumTypes[3].Descriptor()
 }
 
 func (ChangeKind) Type() protoreflect.EnumType {
-	return &file_unibridge_model_v1_model_proto_enumTypes[1]
+	return &file_unibridge_model_v1_model_proto_enumTypes[3]
 }
 
 func (x ChangeKind) Number() protoreflect.EnumNumber {
@@ -147,7 +295,7 @@ func (x ChangeKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ChangeKind.Descriptor instead.
 func (ChangeKind) EnumDescriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{1}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{3}
 }
 
 type TargetInfo struct {
@@ -1010,6 +1158,959 @@ func (x *PortConfig) GetName() string {
 	return ""
 }
 
+type WirelessCapabilities struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 0 means that the driver does not know a limit.
+	MaxWlansPerRadio int32 `protobuf:"varint,1,opt,name=max_wlans_per_radio,json=maxWlansPerRadio,proto3" json:"max_wlans_per_radio,omitempty"`
+	Wpa3             bool  `protobuf:"varint,2,opt,name=wpa3,proto3" json:"wpa3,omitempty"`
+	Vlan             bool  `protobuf:"varint,3,opt,name=vlan,proto3" json:"vlan,omitempty"`
+	Hidden           bool  `protobuf:"varint,4,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	ClientIsolation  bool  `protobuf:"varint,5,opt,name=client_isolation,json=clientIsolation,proto3" json:"client_isolation,omitempty"`
+	Channel          bool  `protobuf:"varint,6,opt,name=channel,proto3" json:"channel,omitempty"`
+	Width            bool  `protobuf:"varint,7,opt,name=width,proto3" json:"width,omitempty"`
+	TxPower          bool  `protobuf:"varint,8,opt,name=tx_power,json=txPower,proto3" json:"tx_power,omitempty"`
+	RadioEnable      bool  `protobuf:"varint,9,opt,name=radio_enable,json=radioEnable,proto3" json:"radio_enable,omitempty"`
+	Country          bool  `protobuf:"varint,10,opt,name=country,proto3" json:"country,omitempty"`
+	ClientCounters   bool  `protobuf:"varint,11,opt,name=client_counters,json=clientCounters,proto3" json:"client_counters,omitempty"`
+	// The VLANs that the device has a network for, 0 is untagged. Empty means every VLAN.
+	VlanIds       []int32 `protobuf:"varint,12,rep,packed,name=vlan_ids,json=vlanIds,proto3" json:"vlan_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WirelessCapabilities) Reset() {
+	*x = WirelessCapabilities{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WirelessCapabilities) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WirelessCapabilities) ProtoMessage() {}
+
+func (x *WirelessCapabilities) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WirelessCapabilities.ProtoReflect.Descriptor instead.
+func (*WirelessCapabilities) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *WirelessCapabilities) GetMaxWlansPerRadio() int32 {
+	if x != nil {
+		return x.MaxWlansPerRadio
+	}
+	return 0
+}
+
+func (x *WirelessCapabilities) GetWpa3() bool {
+	if x != nil {
+		return x.Wpa3
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetVlan() bool {
+	if x != nil {
+		return x.Vlan
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetHidden() bool {
+	if x != nil {
+		return x.Hidden
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetClientIsolation() bool {
+	if x != nil {
+		return x.ClientIsolation
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetChannel() bool {
+	if x != nil {
+		return x.Channel
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetWidth() bool {
+	if x != nil {
+		return x.Width
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetTxPower() bool {
+	if x != nil {
+		return x.TxPower
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetRadioEnable() bool {
+	if x != nil {
+		return x.RadioEnable
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetCountry() bool {
+	if x != nil {
+		return x.Country
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetClientCounters() bool {
+	if x != nil {
+		return x.ClientCounters
+	}
+	return false
+}
+
+func (x *WirelessCapabilities) GetVlanIds() []int32 {
+	if x != nil {
+		return x.VlanIds
+	}
+	return nil
+}
+
+type RadioInfo struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Radio number of the device. The first radio is 1.
+	Index         int32    `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	Name          string   `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Band          WifiBand `protobuf:"varint,3,opt,name=band,proto3,enum=unibridge.model.v1.WifiBand" json:"band,omitempty"`
+	WidthsMhz     []int32  `protobuf:"varint,4,rep,packed,name=widths_mhz,json=widthsMhz,proto3" json:"widths_mhz,omitempty"`
+	MinTxPowerDbm int32    `protobuf:"varint,5,opt,name=min_tx_power_dbm,json=minTxPowerDbm,proto3" json:"min_tx_power_dbm,omitempty"`
+	MaxTxPowerDbm int32    `protobuf:"varint,6,opt,name=max_tx_power_dbm,json=maxTxPowerDbm,proto3" json:"max_tx_power_dbm,omitempty"`
+	Nss           int32    `protobuf:"varint,7,opt,name=nss,proto3" json:"nss,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RadioInfo) Reset() {
+	*x = RadioInfo{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RadioInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RadioInfo) ProtoMessage() {}
+
+func (x *RadioInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RadioInfo.ProtoReflect.Descriptor instead.
+func (*RadioInfo) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *RadioInfo) GetIndex() int32 {
+	if x != nil {
+		return x.Index
+	}
+	return 0
+}
+
+func (x *RadioInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RadioInfo) GetBand() WifiBand {
+	if x != nil {
+		return x.Band
+	}
+	return WifiBand_WIFI_BAND_UNSPECIFIED
+}
+
+func (x *RadioInfo) GetWidthsMhz() []int32 {
+	if x != nil {
+		return x.WidthsMhz
+	}
+	return nil
+}
+
+func (x *RadioInfo) GetMinTxPowerDbm() int32 {
+	if x != nil {
+		return x.MinTxPowerDbm
+	}
+	return 0
+}
+
+func (x *RadioInfo) GetMaxTxPowerDbm() int32 {
+	if x != nil {
+		return x.MaxTxPowerDbm
+	}
+	return 0
+}
+
+func (x *RadioInfo) GetNss() int32 {
+	if x != nil {
+		return x.Nss
+	}
+	return 0
+}
+
+type WirelessInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Radios        []*RadioInfo           `protobuf:"bytes,1,rep,name=radios,proto3" json:"radios,omitempty"`
+	Caps          *WirelessCapabilities  `protobuf:"bytes,2,opt,name=caps,proto3" json:"caps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WirelessInfo) Reset() {
+	*x = WirelessInfo{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WirelessInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WirelessInfo) ProtoMessage() {}
+
+func (x *WirelessInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WirelessInfo.ProtoReflect.Descriptor instead.
+func (*WirelessInfo) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *WirelessInfo) GetRadios() []*RadioInfo {
+	if x != nil {
+		return x.Radios
+	}
+	return nil
+}
+
+func (x *WirelessInfo) GetCaps() *WirelessCapabilities {
+	if x != nil {
+		return x.Caps
+	}
+	return nil
+}
+
+// A field that is not set is not managed.
+type RadioConfig struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Radio   int32                  `protobuf:"varint,1,opt,name=radio,proto3" json:"radio,omitempty"`
+	Enabled *bool                  `protobuf:"varint,2,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	// 0 means automatic.
+	Channel  *int32 `protobuf:"varint,3,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
+	WidthMhz *int32 `protobuf:"varint,4,opt,name=width_mhz,json=widthMhz,proto3,oneof" json:"width_mhz,omitempty"`
+	// 0 means automatic.
+	TxPowerDbm    *int32 `protobuf:"varint,5,opt,name=tx_power_dbm,json=txPowerDbm,proto3,oneof" json:"tx_power_dbm,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RadioConfig) Reset() {
+	*x = RadioConfig{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RadioConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RadioConfig) ProtoMessage() {}
+
+func (x *RadioConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RadioConfig.ProtoReflect.Descriptor instead.
+func (*RadioConfig) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *RadioConfig) GetRadio() int32 {
+	if x != nil {
+		return x.Radio
+	}
+	return 0
+}
+
+func (x *RadioConfig) GetEnabled() bool {
+	if x != nil && x.Enabled != nil {
+		return *x.Enabled
+	}
+	return false
+}
+
+func (x *RadioConfig) GetChannel() int32 {
+	if x != nil && x.Channel != nil {
+		return *x.Channel
+	}
+	return 0
+}
+
+func (x *RadioConfig) GetWidthMhz() int32 {
+	if x != nil && x.WidthMhz != nil {
+		return *x.WidthMhz
+	}
+	return 0
+}
+
+func (x *RadioConfig) GetTxPowerDbm() int32 {
+	if x != nil && x.TxPowerDbm != nil {
+		return *x.TxPowerDbm
+	}
+	return 0
+}
+
+// WlanConfig is one WLAN on one radio. The key is radio and id.
+type WlanConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Radio int32                  `protobuf:"varint,1,opt,name=radio,proto3" json:"radio,omitempty"`
+	// Id of the WLAN from UniFi: 1 to 32 letters, digits, "-" or "_". It is the same on each radio.
+	Id       string       `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	Ssid     string       `protobuf:"bytes,3,opt,name=ssid,proto3" json:"ssid,omitempty"`
+	Security WlanSecurity `protobuf:"varint,4,opt,name=security,proto3,enum=unibridge.model.v1.WlanSecurity" json:"security,omitempty"`
+	// SECRET. Only a desired config that goes to a driver and WirelessPlan.opaque have it. A snapshot never has it.
+	Passphrase string `protobuf:"bytes,5,opt,name=passphrase,proto3" json:"passphrase,omitempty"`
+	// 0 means untagged, the native network of the device.
+	Vlan            int32 `protobuf:"varint,6,opt,name=vlan,proto3" json:"vlan,omitempty"`
+	Hidden          bool  `protobuf:"varint,7,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	ClientIsolation bool  `protobuf:"varint,8,opt,name=client_isolation,json=clientIsolation,proto3" json:"client_isolation,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *WlanConfig) Reset() {
+	*x = WlanConfig{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WlanConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WlanConfig) ProtoMessage() {}
+
+func (x *WlanConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WlanConfig.ProtoReflect.Descriptor instead.
+func (*WlanConfig) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *WlanConfig) GetRadio() int32 {
+	if x != nil {
+		return x.Radio
+	}
+	return 0
+}
+
+func (x *WlanConfig) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *WlanConfig) GetSsid() string {
+	if x != nil {
+		return x.Ssid
+	}
+	return ""
+}
+
+func (x *WlanConfig) GetSecurity() WlanSecurity {
+	if x != nil {
+		return x.Security
+	}
+	return WlanSecurity_WLAN_SECURITY_UNSPECIFIED
+}
+
+func (x *WlanConfig) GetPassphrase() string {
+	if x != nil {
+		return x.Passphrase
+	}
+	return ""
+}
+
+func (x *WlanConfig) GetVlan() int32 {
+	if x != nil {
+		return x.Vlan
+	}
+	return 0
+}
+
+func (x *WlanConfig) GetHidden() bool {
+	if x != nil {
+		return x.Hidden
+	}
+	return false
+}
+
+func (x *WlanConfig) GetClientIsolation() bool {
+	if x != nil {
+		return x.ClientIsolation
+	}
+	return false
+}
+
+// WirelessConfig is used for both the current and the desired device config.
+type WirelessConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ISO 3166 alpha-2. Empty means not managed.
+	Country string `protobuf:"bytes,1,opt,name=country,proto3" json:"country,omitempty"`
+	// A radio that is not listed is not managed.
+	Radios []*RadioConfig `protobuf:"bytes,2,rep,name=radios,proto3" json:"radios,omitempty"`
+	// Always managed: an empty list removes all WLANs that unibridge made. It never has WLANs of somebody else.
+	Wlans         []*WlanConfig `protobuf:"bytes,3,rep,name=wlans,proto3" json:"wlans,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WirelessConfig) Reset() {
+	*x = WirelessConfig{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WirelessConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WirelessConfig) ProtoMessage() {}
+
+func (x *WirelessConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WirelessConfig.ProtoReflect.Descriptor instead.
+func (*WirelessConfig) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *WirelessConfig) GetCountry() string {
+	if x != nil {
+		return x.Country
+	}
+	return ""
+}
+
+func (x *WirelessConfig) GetRadios() []*RadioConfig {
+	if x != nil {
+		return x.Radios
+	}
+	return nil
+}
+
+func (x *WirelessConfig) GetWlans() []*WlanConfig {
+	if x != nil {
+		return x.Wlans
+	}
+	return nil
+}
+
+type RadioState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Index int32                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	Up    bool                   `protobuf:"varint,2,opt,name=up,proto3" json:"up,omitempty"`
+	// 0 means not known, for the channel, the width, the TX power and the noise.
+	Channel            int32  `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
+	WidthMhz           int32  `protobuf:"varint,4,opt,name=width_mhz,json=widthMhz,proto3" json:"width_mhz,omitempty"`
+	TxPowerDbm         int32  `protobuf:"varint,5,opt,name=tx_power_dbm,json=txPowerDbm,proto3" json:"tx_power_dbm,omitempty"`
+	NoiseDbm           int32  `protobuf:"varint,6,opt,name=noise_dbm,json=noiseDbm,proto3" json:"noise_dbm,omitempty"`
+	UtilizationPercent *int32 `protobuf:"varint,7,opt,name=utilization_percent,json=utilizationPercent,proto3,oneof" json:"utilization_percent,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *RadioState) Reset() {
+	*x = RadioState{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RadioState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RadioState) ProtoMessage() {}
+
+func (x *RadioState) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RadioState.ProtoReflect.Descriptor instead.
+func (*RadioState) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *RadioState) GetIndex() int32 {
+	if x != nil {
+		return x.Index
+	}
+	return 0
+}
+
+func (x *RadioState) GetUp() bool {
+	if x != nil {
+		return x.Up
+	}
+	return false
+}
+
+func (x *RadioState) GetChannel() int32 {
+	if x != nil {
+		return x.Channel
+	}
+	return 0
+}
+
+func (x *RadioState) GetWidthMhz() int32 {
+	if x != nil {
+		return x.WidthMhz
+	}
+	return 0
+}
+
+func (x *RadioState) GetTxPowerDbm() int32 {
+	if x != nil {
+		return x.TxPowerDbm
+	}
+	return 0
+}
+
+func (x *RadioState) GetNoiseDbm() int32 {
+	if x != nil {
+		return x.NoiseDbm
+	}
+	return 0
+}
+
+func (x *RadioState) GetUtilizationPercent() int32 {
+	if x != nil && x.UtilizationPercent != nil {
+		return *x.UtilizationPercent
+	}
+	return 0
+}
+
+type WlanState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Radio int32                  `protobuf:"varint,1,opt,name=radio,proto3" json:"radio,omitempty"`
+	// Empty: unibridge did not make this WLAN.
+	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	Ssid          string `protobuf:"bytes,3,opt,name=ssid,proto3" json:"ssid,omitempty"`
+	Bssid         string `protobuf:"bytes,4,opt,name=bssid,proto3" json:"bssid,omitempty"`
+	Up            bool   `protobuf:"varint,5,opt,name=up,proto3" json:"up,omitempty"`
+	RxBytes       uint64 `protobuf:"varint,6,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
+	TxBytes       uint64 `protobuf:"varint,7,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
+	RxPackets     uint64 `protobuf:"varint,8,opt,name=rx_packets,json=rxPackets,proto3" json:"rx_packets,omitempty"`
+	TxPackets     uint64 `protobuf:"varint,9,opt,name=tx_packets,json=txPackets,proto3" json:"tx_packets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WlanState) Reset() {
+	*x = WlanState{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WlanState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WlanState) ProtoMessage() {}
+
+func (x *WlanState) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WlanState.ProtoReflect.Descriptor instead.
+func (*WlanState) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *WlanState) GetRadio() int32 {
+	if x != nil {
+		return x.Radio
+	}
+	return 0
+}
+
+func (x *WlanState) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *WlanState) GetSsid() string {
+	if x != nil {
+		return x.Ssid
+	}
+	return ""
+}
+
+func (x *WlanState) GetBssid() string {
+	if x != nil {
+		return x.Bssid
+	}
+	return ""
+}
+
+func (x *WlanState) GetUp() bool {
+	if x != nil {
+		return x.Up
+	}
+	return false
+}
+
+func (x *WlanState) GetRxBytes() uint64 {
+	if x != nil {
+		return x.RxBytes
+	}
+	return 0
+}
+
+func (x *WlanState) GetTxBytes() uint64 {
+	if x != nil {
+		return x.TxBytes
+	}
+	return 0
+}
+
+func (x *WlanState) GetRxPackets() uint64 {
+	if x != nil {
+		return x.RxPackets
+	}
+	return 0
+}
+
+func (x *WlanState) GetTxPackets() uint64 {
+	if x != nil {
+		return x.TxPackets
+	}
+	return 0
+}
+
+type WirelessClient struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Mac              string                 `protobuf:"bytes,1,opt,name=mac,proto3" json:"mac,omitempty"`
+	Radio            int32                  `protobuf:"varint,2,opt,name=radio,proto3" json:"radio,omitempty"`
+	WlanId           string                 `protobuf:"bytes,3,opt,name=wlan_id,json=wlanId,proto3" json:"wlan_id,omitempty"`
+	Bssid            string                 `protobuf:"bytes,4,opt,name=bssid,proto3" json:"bssid,omitempty"`
+	SignalDbm        int32                  `protobuf:"varint,5,opt,name=signal_dbm,json=signalDbm,proto3" json:"signal_dbm,omitempty"`
+	NoiseDbm         int32                  `protobuf:"varint,6,opt,name=noise_dbm,json=noiseDbm,proto3" json:"noise_dbm,omitempty"`
+	RxBytes          uint64                 `protobuf:"varint,7,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
+	TxBytes          uint64                 `protobuf:"varint,8,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
+	RxPackets        uint64                 `protobuf:"varint,9,opt,name=rx_packets,json=rxPackets,proto3" json:"rx_packets,omitempty"`
+	TxPackets        uint64                 `protobuf:"varint,10,opt,name=tx_packets,json=txPackets,proto3" json:"tx_packets,omitempty"`
+	RxRateKbps       int32                  `protobuf:"varint,11,opt,name=rx_rate_kbps,json=rxRateKbps,proto3" json:"rx_rate_kbps,omitempty"`
+	TxRateKbps       int32                  `protobuf:"varint,12,opt,name=tx_rate_kbps,json=txRateKbps,proto3" json:"tx_rate_kbps,omitempty"`
+	ConnectedSeconds int64                  `protobuf:"varint,13,opt,name=connected_seconds,json=connectedSeconds,proto3" json:"connected_seconds,omitempty"`
+	Authorized       bool                   `protobuf:"varint,14,opt,name=authorized,proto3" json:"authorized,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *WirelessClient) Reset() {
+	*x = WirelessClient{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WirelessClient) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WirelessClient) ProtoMessage() {}
+
+func (x *WirelessClient) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WirelessClient.ProtoReflect.Descriptor instead.
+func (*WirelessClient) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *WirelessClient) GetMac() string {
+	if x != nil {
+		return x.Mac
+	}
+	return ""
+}
+
+func (x *WirelessClient) GetRadio() int32 {
+	if x != nil {
+		return x.Radio
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetWlanId() string {
+	if x != nil {
+		return x.WlanId
+	}
+	return ""
+}
+
+func (x *WirelessClient) GetBssid() string {
+	if x != nil {
+		return x.Bssid
+	}
+	return ""
+}
+
+func (x *WirelessClient) GetSignalDbm() int32 {
+	if x != nil {
+		return x.SignalDbm
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetNoiseDbm() int32 {
+	if x != nil {
+		return x.NoiseDbm
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetRxBytes() uint64 {
+	if x != nil {
+		return x.RxBytes
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetTxBytes() uint64 {
+	if x != nil {
+		return x.TxBytes
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetRxPackets() uint64 {
+	if x != nil {
+		return x.RxPackets
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetTxPackets() uint64 {
+	if x != nil {
+		return x.TxPackets
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetRxRateKbps() int32 {
+	if x != nil {
+		return x.RxRateKbps
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetTxRateKbps() int32 {
+	if x != nil {
+		return x.TxRateKbps
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetConnectedSeconds() int64 {
+	if x != nil {
+		return x.ConnectedSeconds
+	}
+	return 0
+}
+
+func (x *WirelessClient) GetAuthorized() bool {
+	if x != nil {
+		return x.Authorized
+	}
+	return false
+}
+
+type WirelessSnapshot struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	At      *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=at,proto3" json:"at,omitempty"`
+	Radios  []*RadioState          `protobuf:"bytes,2,rep,name=radios,proto3" json:"radios,omitempty"`
+	Wlans   []*WlanState           `protobuf:"bytes,3,rep,name=wlans,proto3" json:"wlans,omitempty"`
+	Clients []*WirelessClient      `protobuf:"bytes,4,rep,name=clients,proto3" json:"clients,omitempty"`
+	// The current config, with the WLANs that unibridge manages only and without passphrases.
+	Config        *WirelessConfig `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WirelessSnapshot) Reset() {
+	*x = WirelessSnapshot{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WirelessSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WirelessSnapshot) ProtoMessage() {}
+
+func (x *WirelessSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WirelessSnapshot.ProtoReflect.Descriptor instead.
+func (*WirelessSnapshot) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *WirelessSnapshot) GetAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.At
+	}
+	return nil
+}
+
+func (x *WirelessSnapshot) GetRadios() []*RadioState {
+	if x != nil {
+		return x.Radios
+	}
+	return nil
+}
+
+func (x *WirelessSnapshot) GetWlans() []*WlanState {
+	if x != nil {
+		return x.Wlans
+	}
+	return nil
+}
+
+func (x *WirelessSnapshot) GetClients() []*WirelessClient {
+	if x != nil {
+		return x.Clients
+	}
+	return nil
+}
+
+func (x *WirelessSnapshot) GetConfig() *WirelessConfig {
+	if x != nil {
+		return x.Config
+	}
+	return nil
+}
+
 type Mirror struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 0 means mirroring is off.
@@ -1021,7 +2122,7 @@ type Mirror struct {
 
 func (x *Mirror) Reset() {
 	*x = Mirror{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[10]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1033,7 +2134,7 @@ func (x *Mirror) String() string {
 func (*Mirror) ProtoMessage() {}
 
 func (x *Mirror) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[10]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1046,7 +2147,7 @@ func (x *Mirror) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Mirror.ProtoReflect.Descriptor instead.
 func (*Mirror) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{10}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Mirror) GetDestination() int32 {
@@ -1073,7 +2174,7 @@ type Lag struct {
 
 func (x *Lag) Reset() {
 	*x = Lag{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[11]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1085,7 +2186,7 @@ func (x *Lag) String() string {
 func (*Lag) ProtoMessage() {}
 
 func (x *Lag) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[11]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1098,7 +2199,7 @@ func (x *Lag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Lag.ProtoReflect.Descriptor instead.
 func (*Lag) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{11}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Lag) GetId() int32 {
@@ -1128,7 +2229,7 @@ type SwitchConfig struct {
 
 func (x *SwitchConfig) Reset() {
 	*x = SwitchConfig{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[12]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1140,7 +2241,7 @@ func (x *SwitchConfig) String() string {
 func (*SwitchConfig) ProtoMessage() {}
 
 func (x *SwitchConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[12]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1153,7 +2254,7 @@ func (x *SwitchConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchConfig.ProtoReflect.Descriptor instead.
 func (*SwitchConfig) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{12}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SwitchConfig) GetVlans() []*Vlan {
@@ -1196,7 +2297,7 @@ type SystemConfig struct {
 
 func (x *SystemConfig) Reset() {
 	*x = SystemConfig{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[13]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1208,7 +2309,7 @@ func (x *SystemConfig) String() string {
 func (*SystemConfig) ProtoMessage() {}
 
 func (x *SystemConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[13]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1221,7 +2322,7 @@ func (x *SystemConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SystemConfig.ProtoReflect.Descriptor instead.
 func (*SystemConfig) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{13}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SystemConfig) GetMgmtVlan() int32 {
@@ -1260,15 +2361,19 @@ type Change struct {
 	Field    string                 `protobuf:"bytes,4,opt,name=field,proto3" json:"field,omitempty"`
 	OldValue string                 `protobuf:"bytes,5,opt,name=old_value,json=oldValue,proto3" json:"old_value,omitempty"`
 	NewValue string                 `protobuf:"bytes,6,opt,name=new_value,json=newValue,proto3" json:"new_value,omitempty"`
-	// Known tags: "vlan-in-use", "protected-port".
-	Tags          []string `protobuf:"bytes,7,rep,name=tags,proto3" json:"tags,omitempty"`
+	// Known tags: "vlan-in-use", "protected-port", "mgmt-path" (the change can cut the way that the device uses for
+	// management).
+	Tags  []string `protobuf:"bytes,7,rep,name=tags,proto3" json:"tags,omitempty"`
+	Radio int32    `protobuf:"varint,8,opt,name=radio,proto3" json:"radio,omitempty"`
+	// WlanConfig.id.
+	Wlan          string `protobuf:"bytes,9,opt,name=wlan,proto3" json:"wlan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Change) Reset() {
 	*x = Change{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[14]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1280,7 +2385,7 @@ func (x *Change) String() string {
 func (*Change) ProtoMessage() {}
 
 func (x *Change) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[14]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1293,7 +2398,7 @@ func (x *Change) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Change.ProtoReflect.Descriptor instead.
 func (*Change) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{14}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Change) GetKind() ChangeKind {
@@ -1345,6 +2450,20 @@ func (x *Change) GetTags() []string {
 	return nil
 }
 
+func (x *Change) GetRadio() int32 {
+	if x != nil {
+		return x.Radio
+	}
+	return 0
+}
+
+func (x *Change) GetWlan() string {
+	if x != nil {
+		return x.Wlan
+	}
+	return ""
+}
+
 type SwitchPlan struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Changes []*Change              `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
@@ -1356,7 +2475,7 @@ type SwitchPlan struct {
 
 func (x *SwitchPlan) Reset() {
 	*x = SwitchPlan{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[15]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1368,7 +2487,7 @@ func (x *SwitchPlan) String() string {
 func (*SwitchPlan) ProtoMessage() {}
 
 func (x *SwitchPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[15]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1381,7 +2500,7 @@ func (x *SwitchPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchPlan.ProtoReflect.Descriptor instead.
 func (*SwitchPlan) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{15}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SwitchPlan) GetChanges() []*Change {
@@ -1408,7 +2527,7 @@ type SystemPlan struct {
 
 func (x *SystemPlan) Reset() {
 	*x = SystemPlan{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[16]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1420,7 +2539,7 @@ func (x *SystemPlan) String() string {
 func (*SystemPlan) ProtoMessage() {}
 
 func (x *SystemPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[16]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1433,7 +2552,7 @@ func (x *SystemPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SystemPlan.ProtoReflect.Descriptor instead.
 func (*SystemPlan) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{16}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SystemPlan) GetChanges() []*Change {
@@ -1444,6 +2563,59 @@ func (x *SystemPlan) GetChanges() []*Change {
 }
 
 func (x *SystemPlan) GetOpaque() []byte {
+	if x != nil {
+		return x.Opaque
+	}
+	return nil
+}
+
+type WirelessPlan struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Changes []*Change              `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
+	// Driver-private state. It can have passphrases: never store or log it.
+	Opaque        []byte `protobuf:"bytes,2,opt,name=opaque,proto3" json:"opaque,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WirelessPlan) Reset() {
+	*x = WirelessPlan{}
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WirelessPlan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WirelessPlan) ProtoMessage() {}
+
+func (x *WirelessPlan) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WirelessPlan.ProtoReflect.Descriptor instead.
+func (*WirelessPlan) Descriptor() ([]byte, []int) {
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *WirelessPlan) GetChanges() []*Change {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+func (x *WirelessPlan) GetOpaque() []byte {
 	if x != nil {
 		return x.Opaque
 	}
@@ -1461,7 +2633,7 @@ type ChangeResult struct {
 
 func (x *ChangeResult) Reset() {
 	*x = ChangeResult{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[17]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1473,7 +2645,7 @@ func (x *ChangeResult) String() string {
 func (*ChangeResult) ProtoMessage() {}
 
 func (x *ChangeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[17]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1486,7 +2658,7 @@ func (x *ChangeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeResult.ProtoReflect.Descriptor instead.
 func (*ChangeResult) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{17}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ChangeResult) GetChangeIndex() int32 {
@@ -1519,7 +2691,7 @@ type ApplyResult struct {
 
 func (x *ApplyResult) Reset() {
 	*x = ApplyResult{}
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[18]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1531,7 +2703,7 @@ func (x *ApplyResult) String() string {
 func (*ApplyResult) ProtoMessage() {}
 
 func (x *ApplyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_model_v1_model_proto_msgTypes[18]
+	mi := &file_unibridge_model_v1_model_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1544,7 +2716,7 @@ func (x *ApplyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyResult.ProtoReflect.Descriptor instead.
 func (*ApplyResult) Descriptor() ([]byte, []int) {
-	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{18}
+	return file_unibridge_model_v1_model_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ApplyResult) GetResults() []*ChangeResult {
@@ -1653,7 +2825,115 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\b_enabledB\a\n" +
 	"\x05_pvidB\r\n" +
 	"\v_speed_mbpsB\x0e\n" +
-	"\f_full_duplex\"D\n" +
+	"\f_full_duplex\"\xfc\x02\n" +
+	"\x14WirelessCapabilities\x12-\n" +
+	"\x13max_wlans_per_radio\x18\x01 \x01(\x05R\x10maxWlansPerRadio\x12\x12\n" +
+	"\x04wpa3\x18\x02 \x01(\bR\x04wpa3\x12\x12\n" +
+	"\x04vlan\x18\x03 \x01(\bR\x04vlan\x12\x16\n" +
+	"\x06hidden\x18\x04 \x01(\bR\x06hidden\x12)\n" +
+	"\x10client_isolation\x18\x05 \x01(\bR\x0fclientIsolation\x12\x18\n" +
+	"\achannel\x18\x06 \x01(\bR\achannel\x12\x14\n" +
+	"\x05width\x18\a \x01(\bR\x05width\x12\x19\n" +
+	"\btx_power\x18\b \x01(\bR\atxPower\x12!\n" +
+	"\fradio_enable\x18\t \x01(\bR\vradioEnable\x12\x18\n" +
+	"\acountry\x18\n" +
+	" \x01(\bR\acountry\x12'\n" +
+	"\x0fclient_counters\x18\v \x01(\bR\x0eclientCounters\x12\x19\n" +
+	"\bvlan_ids\x18\f \x03(\x05R\avlanIds\"\xea\x01\n" +
+	"\tRadioInfo\x12\x14\n" +
+	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x120\n" +
+	"\x04band\x18\x03 \x01(\x0e2\x1c.unibridge.model.v1.WifiBandR\x04band\x12\x1d\n" +
+	"\n" +
+	"widths_mhz\x18\x04 \x03(\x05R\twidthsMhz\x12'\n" +
+	"\x10min_tx_power_dbm\x18\x05 \x01(\x05R\rminTxPowerDbm\x12'\n" +
+	"\x10max_tx_power_dbm\x18\x06 \x01(\x05R\rmaxTxPowerDbm\x12\x10\n" +
+	"\x03nss\x18\a \x01(\x05R\x03nss\"\x83\x01\n" +
+	"\fWirelessInfo\x125\n" +
+	"\x06radios\x18\x01 \x03(\v2\x1d.unibridge.model.v1.RadioInfoR\x06radios\x12<\n" +
+	"\x04caps\x18\x02 \x01(\v2(.unibridge.model.v1.WirelessCapabilitiesR\x04caps\"\xe1\x01\n" +
+	"\vRadioConfig\x12\x14\n" +
+	"\x05radio\x18\x01 \x01(\x05R\x05radio\x12\x1d\n" +
+	"\aenabled\x18\x02 \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1d\n" +
+	"\achannel\x18\x03 \x01(\x05H\x01R\achannel\x88\x01\x01\x12 \n" +
+	"\twidth_mhz\x18\x04 \x01(\x05H\x02R\bwidthMhz\x88\x01\x01\x12%\n" +
+	"\ftx_power_dbm\x18\x05 \x01(\x05H\x03R\n" +
+	"txPowerDbm\x88\x01\x01B\n" +
+	"\n" +
+	"\b_enabledB\n" +
+	"\n" +
+	"\b_channelB\f\n" +
+	"\n" +
+	"_width_mhzB\x0f\n" +
+	"\r_tx_power_dbm\"\xfb\x01\n" +
+	"\n" +
+	"WlanConfig\x12\x14\n" +
+	"\x05radio\x18\x01 \x01(\x05R\x05radio\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
+	"\x04ssid\x18\x03 \x01(\tR\x04ssid\x12<\n" +
+	"\bsecurity\x18\x04 \x01(\x0e2 .unibridge.model.v1.WlanSecurityR\bsecurity\x12\x1e\n" +
+	"\n" +
+	"passphrase\x18\x05 \x01(\tR\n" +
+	"passphrase\x12\x12\n" +
+	"\x04vlan\x18\x06 \x01(\x05R\x04vlan\x12\x16\n" +
+	"\x06hidden\x18\a \x01(\bR\x06hidden\x12)\n" +
+	"\x10client_isolation\x18\b \x01(\bR\x0fclientIsolation\"\x99\x01\n" +
+	"\x0eWirelessConfig\x12\x18\n" +
+	"\acountry\x18\x01 \x01(\tR\acountry\x127\n" +
+	"\x06radios\x18\x02 \x03(\v2\x1f.unibridge.model.v1.RadioConfigR\x06radios\x124\n" +
+	"\x05wlans\x18\x03 \x03(\v2\x1e.unibridge.model.v1.WlanConfigR\x05wlans\"\xf6\x01\n" +
+	"\n" +
+	"RadioState\x12\x14\n" +
+	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x0e\n" +
+	"\x02up\x18\x02 \x01(\bR\x02up\x12\x18\n" +
+	"\achannel\x18\x03 \x01(\x05R\achannel\x12\x1b\n" +
+	"\twidth_mhz\x18\x04 \x01(\x05R\bwidthMhz\x12 \n" +
+	"\ftx_power_dbm\x18\x05 \x01(\x05R\n" +
+	"txPowerDbm\x12\x1b\n" +
+	"\tnoise_dbm\x18\x06 \x01(\x05R\bnoiseDbm\x124\n" +
+	"\x13utilization_percent\x18\a \x01(\x05H\x00R\x12utilizationPercent\x88\x01\x01B\x16\n" +
+	"\x14_utilization_percent\"\xdf\x01\n" +
+	"\tWlanState\x12\x14\n" +
+	"\x05radio\x18\x01 \x01(\x05R\x05radio\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
+	"\x04ssid\x18\x03 \x01(\tR\x04ssid\x12\x14\n" +
+	"\x05bssid\x18\x04 \x01(\tR\x05bssid\x12\x0e\n" +
+	"\x02up\x18\x05 \x01(\bR\x02up\x12\x19\n" +
+	"\brx_bytes\x18\x06 \x01(\x04R\arxBytes\x12\x19\n" +
+	"\btx_bytes\x18\a \x01(\x04R\atxBytes\x12\x1d\n" +
+	"\n" +
+	"rx_packets\x18\b \x01(\x04R\trxPackets\x12\x1d\n" +
+	"\n" +
+	"tx_packets\x18\t \x01(\x04R\ttxPackets\"\xa8\x03\n" +
+	"\x0eWirelessClient\x12\x10\n" +
+	"\x03mac\x18\x01 \x01(\tR\x03mac\x12\x14\n" +
+	"\x05radio\x18\x02 \x01(\x05R\x05radio\x12\x17\n" +
+	"\awlan_id\x18\x03 \x01(\tR\x06wlanId\x12\x14\n" +
+	"\x05bssid\x18\x04 \x01(\tR\x05bssid\x12\x1d\n" +
+	"\n" +
+	"signal_dbm\x18\x05 \x01(\x05R\tsignalDbm\x12\x1b\n" +
+	"\tnoise_dbm\x18\x06 \x01(\x05R\bnoiseDbm\x12\x19\n" +
+	"\brx_bytes\x18\a \x01(\x04R\arxBytes\x12\x19\n" +
+	"\btx_bytes\x18\b \x01(\x04R\atxBytes\x12\x1d\n" +
+	"\n" +
+	"rx_packets\x18\t \x01(\x04R\trxPackets\x12\x1d\n" +
+	"\n" +
+	"tx_packets\x18\n" +
+	" \x01(\x04R\ttxPackets\x12 \n" +
+	"\frx_rate_kbps\x18\v \x01(\x05R\n" +
+	"rxRateKbps\x12 \n" +
+	"\ftx_rate_kbps\x18\f \x01(\x05R\n" +
+	"txRateKbps\x12+\n" +
+	"\x11connected_seconds\x18\r \x01(\x03R\x10connectedSeconds\x12\x1e\n" +
+	"\n" +
+	"authorized\x18\x0e \x01(\bR\n" +
+	"authorized\"\xa5\x02\n" +
+	"\x10WirelessSnapshot\x12*\n" +
+	"\x02at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x126\n" +
+	"\x06radios\x18\x02 \x03(\v2\x1e.unibridge.model.v1.RadioStateR\x06radios\x123\n" +
+	"\x05wlans\x18\x03 \x03(\v2\x1d.unibridge.model.v1.WlanStateR\x05wlans\x12<\n" +
+	"\aclients\x18\x04 \x03(\v2\".unibridge.model.v1.WirelessClientR\aclients\x12:\n" +
+	"\x06config\x18\x05 \x01(\v2\".unibridge.model.v1.WirelessConfigR\x06config\"D\n" +
 	"\x06Mirror\x12 \n" +
 	"\vdestination\x18\x01 \x01(\x05R\vdestination\x12\x18\n" +
 	"\asources\x18\x02 \x03(\x05R\asources\"+\n" +
@@ -1670,7 +2950,7 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\vntp_servers\x18\x02 \x03(\tR\n" +
 	"ntpServers\x12\x1a\n" +
 	"\btimezone\x18\x03 \x01(\tR\btimezone\x12!\n" +
-	"\fsyslog_hosts\x18\x04 \x03(\tR\vsyslogHosts\"\xc8\x01\n" +
+	"\fsyslog_hosts\x18\x04 \x03(\tR\vsyslogHosts\"\xf2\x01\n" +
 	"\x06Change\x122\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1e.unibridge.model.v1.ChangeKindR\x04kind\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\x05R\x04port\x12\x12\n" +
@@ -1678,7 +2958,9 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\x05field\x18\x04 \x01(\tR\x05field\x12\x1b\n" +
 	"\told_value\x18\x05 \x01(\tR\boldValue\x12\x1b\n" +
 	"\tnew_value\x18\x06 \x01(\tR\bnewValue\x12\x12\n" +
-	"\x04tags\x18\a \x03(\tR\x04tags\"Z\n" +
+	"\x04tags\x18\a \x03(\tR\x04tags\x12\x14\n" +
+	"\x05radio\x18\b \x01(\x05R\x05radio\x12\x12\n" +
+	"\x04wlan\x18\t \x01(\tR\x04wlan\"Z\n" +
 	"\n" +
 	"SwitchPlan\x124\n" +
 	"\achanges\x18\x01 \x03(\v2\x1a.unibridge.model.v1.ChangeR\achanges\x12\x16\n" +
@@ -1686,17 +2968,32 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\n" +
 	"SystemPlan\x124\n" +
 	"\achanges\x18\x01 \x03(\v2\x1a.unibridge.model.v1.ChangeR\achanges\x12\x16\n" +
+	"\x06opaque\x18\x02 \x01(\fR\x06opaque\"\\\n" +
+	"\fWirelessPlan\x124\n" +
+	"\achanges\x18\x01 \x03(\v2\x1a.unibridge.model.v1.ChangeR\achanges\x12\x16\n" +
 	"\x06opaque\x18\x02 \x01(\fR\x06opaque\"W\n" +
 	"\fChangeResult\x12!\n" +
 	"\fchange_index\x18\x01 \x01(\x05R\vchangeIndex\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"I\n" +
 	"\vApplyResult\x12:\n" +
-	"\aresults\x18\x01 \x03(\v2 .unibridge.model.v1.ChangeResultR\aresults*B\n" +
+	"\aresults\x18\x01 \x03(\v2 .unibridge.model.v1.ChangeResultR\aresults*V\n" +
 	"\x05Facet\x12\x15\n" +
 	"\x11FACET_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fFACET_SYSTEM\x10\x01\x12\x10\n" +
-	"\fFACET_SWITCH\x10\x02*\xe0\x02\n" +
+	"\fFACET_SWITCH\x10\x02\x12\x12\n" +
+	"\x0eFACET_WIRELESS\x10\x03*\\\n" +
+	"\bWifiBand\x12\x19\n" +
+	"\x15WIFI_BAND_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rWIFI_BAND_2G4\x10\x01\x12\x10\n" +
+	"\fWIFI_BAND_5G\x10\x02\x12\x10\n" +
+	"\fWIFI_BAND_6G\x10\x03*\x9e\x01\n" +
+	"\fWlanSecurity\x12\x1d\n" +
+	"\x19WLAN_SECURITY_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12WLAN_SECURITY_OPEN\x10\x01\x12\x1a\n" +
+	"\x16WLAN_SECURITY_WPA2_PSK\x10\x02\x12\x1f\n" +
+	"\x1bWLAN_SECURITY_WPA2_WPA3_PSK\x10\x03\x12\x1a\n" +
+	"\x16WLAN_SECURITY_WPA3_SAE\x10\x04*\xc5\x05\n" +
 	"\n" +
 	"ChangeKind\x12\x1b\n" +
 	"\x17CHANGE_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
@@ -1711,7 +3008,19 @@ const file_unibridge_model_v1_model_proto_rawDesc = "" +
 	"\x1cCHANGE_KIND_SYSTEM_MGMT_VLAN\x10\t\x12\x1c\n" +
 	"\x18CHANGE_KIND_SYSTEM_OTHER\x10\n" +
 	"\x12\x19\n" +
-	"\x15CHANGE_KIND_PORT_NAME\x10\vBIZGgithub.com/dusansimic/unibridge/internal/gen/unibridge/model/v1;modelv1b\x06proto3"
+	"\x15CHANGE_KIND_PORT_NAME\x10\v\x12\x1b\n" +
+	"\x17CHANGE_KIND_WLAN_CREATE\x10\f\x12\x1b\n" +
+	"\x17CHANGE_KIND_WLAN_DELETE\x10\r\x12\x19\n" +
+	"\x15CHANGE_KIND_WLAN_SSID\x10\x0e\x12\x1d\n" +
+	"\x19CHANGE_KIND_WLAN_SECURITY\x10\x0f\x12\x1f\n" +
+	"\x1bCHANGE_KIND_WLAN_PASSPHRASE\x10\x10\x12\x19\n" +
+	"\x15CHANGE_KIND_WLAN_VLAN\x10\x11\x12\x1b\n" +
+	"\x17CHANGE_KIND_WLAN_OPTION\x10\x12\x12\x1c\n" +
+	"\x18CHANGE_KIND_RADIO_ENABLE\x10\x13\x12\x1d\n" +
+	"\x19CHANGE_KIND_RADIO_CHANNEL\x10\x14\x12\x1b\n" +
+	"\x17CHANGE_KIND_RADIO_WIDTH\x10\x15\x12\x1e\n" +
+	"\x1aCHANGE_KIND_RADIO_TX_POWER\x10\x16\x12\x1c\n" +
+	"\x18CHANGE_KIND_WIFI_COUNTRY\x10\x17BIZGgithub.com/dusansimic/unibridge/internal/gen/unibridge/model/v1;modelv1b\x06proto3"
 
 var (
 	file_unibridge_model_v1_model_proto_rawDescOnce sync.Once
@@ -1725,55 +3034,80 @@ func file_unibridge_model_v1_model_proto_rawDescGZIP() []byte {
 	return file_unibridge_model_v1_model_proto_rawDescData
 }
 
-var file_unibridge_model_v1_model_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_unibridge_model_v1_model_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_unibridge_model_v1_model_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_unibridge_model_v1_model_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_unibridge_model_v1_model_proto_goTypes = []any{
 	(Facet)(0),                    // 0: unibridge.model.v1.Facet
-	(ChangeKind)(0),               // 1: unibridge.model.v1.ChangeKind
-	(*TargetInfo)(nil),            // 2: unibridge.model.v1.TargetInfo
-	(*UnitInfo)(nil),              // 3: unibridge.model.v1.UnitInfo
-	(*Capabilities)(nil),          // 4: unibridge.model.v1.Capabilities
-	(*PortInfo)(nil),              // 5: unibridge.model.v1.PortInfo
-	(*SwitchInfo)(nil),            // 6: unibridge.model.v1.SwitchInfo
-	(*PortState)(nil),             // 7: unibridge.model.v1.PortState
-	(*FdbEntry)(nil),              // 8: unibridge.model.v1.FdbEntry
-	(*SwitchSnapshot)(nil),        // 9: unibridge.model.v1.SwitchSnapshot
-	(*Vlan)(nil),                  // 10: unibridge.model.v1.Vlan
-	(*PortConfig)(nil),            // 11: unibridge.model.v1.PortConfig
-	(*Mirror)(nil),                // 12: unibridge.model.v1.Mirror
-	(*Lag)(nil),                   // 13: unibridge.model.v1.Lag
-	(*SwitchConfig)(nil),          // 14: unibridge.model.v1.SwitchConfig
-	(*SystemConfig)(nil),          // 15: unibridge.model.v1.SystemConfig
-	(*Change)(nil),                // 16: unibridge.model.v1.Change
-	(*SwitchPlan)(nil),            // 17: unibridge.model.v1.SwitchPlan
-	(*SystemPlan)(nil),            // 18: unibridge.model.v1.SystemPlan
-	(*ChangeResult)(nil),          // 19: unibridge.model.v1.ChangeResult
-	(*ApplyResult)(nil),           // 20: unibridge.model.v1.ApplyResult
-	(*timestamppb.Timestamp)(nil), // 21: google.protobuf.Timestamp
+	(WifiBand)(0),                 // 1: unibridge.model.v1.WifiBand
+	(WlanSecurity)(0),             // 2: unibridge.model.v1.WlanSecurity
+	(ChangeKind)(0),               // 3: unibridge.model.v1.ChangeKind
+	(*TargetInfo)(nil),            // 4: unibridge.model.v1.TargetInfo
+	(*UnitInfo)(nil),              // 5: unibridge.model.v1.UnitInfo
+	(*Capabilities)(nil),          // 6: unibridge.model.v1.Capabilities
+	(*PortInfo)(nil),              // 7: unibridge.model.v1.PortInfo
+	(*SwitchInfo)(nil),            // 8: unibridge.model.v1.SwitchInfo
+	(*PortState)(nil),             // 9: unibridge.model.v1.PortState
+	(*FdbEntry)(nil),              // 10: unibridge.model.v1.FdbEntry
+	(*SwitchSnapshot)(nil),        // 11: unibridge.model.v1.SwitchSnapshot
+	(*Vlan)(nil),                  // 12: unibridge.model.v1.Vlan
+	(*PortConfig)(nil),            // 13: unibridge.model.v1.PortConfig
+	(*WirelessCapabilities)(nil),  // 14: unibridge.model.v1.WirelessCapabilities
+	(*RadioInfo)(nil),             // 15: unibridge.model.v1.RadioInfo
+	(*WirelessInfo)(nil),          // 16: unibridge.model.v1.WirelessInfo
+	(*RadioConfig)(nil),           // 17: unibridge.model.v1.RadioConfig
+	(*WlanConfig)(nil),            // 18: unibridge.model.v1.WlanConfig
+	(*WirelessConfig)(nil),        // 19: unibridge.model.v1.WirelessConfig
+	(*RadioState)(nil),            // 20: unibridge.model.v1.RadioState
+	(*WlanState)(nil),             // 21: unibridge.model.v1.WlanState
+	(*WirelessClient)(nil),        // 22: unibridge.model.v1.WirelessClient
+	(*WirelessSnapshot)(nil),      // 23: unibridge.model.v1.WirelessSnapshot
+	(*Mirror)(nil),                // 24: unibridge.model.v1.Mirror
+	(*Lag)(nil),                   // 25: unibridge.model.v1.Lag
+	(*SwitchConfig)(nil),          // 26: unibridge.model.v1.SwitchConfig
+	(*SystemConfig)(nil),          // 27: unibridge.model.v1.SystemConfig
+	(*Change)(nil),                // 28: unibridge.model.v1.Change
+	(*SwitchPlan)(nil),            // 29: unibridge.model.v1.SwitchPlan
+	(*SystemPlan)(nil),            // 30: unibridge.model.v1.SystemPlan
+	(*WirelessPlan)(nil),          // 31: unibridge.model.v1.WirelessPlan
+	(*ChangeResult)(nil),          // 32: unibridge.model.v1.ChangeResult
+	(*ApplyResult)(nil),           // 33: unibridge.model.v1.ApplyResult
+	(*timestamppb.Timestamp)(nil), // 34: google.protobuf.Timestamp
 }
 var file_unibridge_model_v1_model_proto_depIdxs = []int32{
 	0,  // 0: unibridge.model.v1.TargetInfo.facets:type_name -> unibridge.model.v1.Facet
-	3,  // 1: unibridge.model.v1.TargetInfo.units:type_name -> unibridge.model.v1.UnitInfo
+	5,  // 1: unibridge.model.v1.TargetInfo.units:type_name -> unibridge.model.v1.UnitInfo
 	0,  // 2: unibridge.model.v1.UnitInfo.facets:type_name -> unibridge.model.v1.Facet
-	5,  // 3: unibridge.model.v1.SwitchInfo.ports:type_name -> unibridge.model.v1.PortInfo
-	4,  // 4: unibridge.model.v1.SwitchInfo.caps:type_name -> unibridge.model.v1.Capabilities
-	21, // 5: unibridge.model.v1.SwitchSnapshot.at:type_name -> google.protobuf.Timestamp
-	7,  // 6: unibridge.model.v1.SwitchSnapshot.ports:type_name -> unibridge.model.v1.PortState
-	14, // 7: unibridge.model.v1.SwitchSnapshot.config:type_name -> unibridge.model.v1.SwitchConfig
-	8,  // 8: unibridge.model.v1.SwitchSnapshot.fdb:type_name -> unibridge.model.v1.FdbEntry
-	10, // 9: unibridge.model.v1.SwitchConfig.vlans:type_name -> unibridge.model.v1.Vlan
-	11, // 10: unibridge.model.v1.SwitchConfig.ports:type_name -> unibridge.model.v1.PortConfig
-	12, // 11: unibridge.model.v1.SwitchConfig.mirror:type_name -> unibridge.model.v1.Mirror
-	13, // 12: unibridge.model.v1.SwitchConfig.lags:type_name -> unibridge.model.v1.Lag
-	1,  // 13: unibridge.model.v1.Change.kind:type_name -> unibridge.model.v1.ChangeKind
-	16, // 14: unibridge.model.v1.SwitchPlan.changes:type_name -> unibridge.model.v1.Change
-	16, // 15: unibridge.model.v1.SystemPlan.changes:type_name -> unibridge.model.v1.Change
-	19, // 16: unibridge.model.v1.ApplyResult.results:type_name -> unibridge.model.v1.ChangeResult
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	7,  // 3: unibridge.model.v1.SwitchInfo.ports:type_name -> unibridge.model.v1.PortInfo
+	6,  // 4: unibridge.model.v1.SwitchInfo.caps:type_name -> unibridge.model.v1.Capabilities
+	34, // 5: unibridge.model.v1.SwitchSnapshot.at:type_name -> google.protobuf.Timestamp
+	9,  // 6: unibridge.model.v1.SwitchSnapshot.ports:type_name -> unibridge.model.v1.PortState
+	26, // 7: unibridge.model.v1.SwitchSnapshot.config:type_name -> unibridge.model.v1.SwitchConfig
+	10, // 8: unibridge.model.v1.SwitchSnapshot.fdb:type_name -> unibridge.model.v1.FdbEntry
+	1,  // 9: unibridge.model.v1.RadioInfo.band:type_name -> unibridge.model.v1.WifiBand
+	15, // 10: unibridge.model.v1.WirelessInfo.radios:type_name -> unibridge.model.v1.RadioInfo
+	14, // 11: unibridge.model.v1.WirelessInfo.caps:type_name -> unibridge.model.v1.WirelessCapabilities
+	2,  // 12: unibridge.model.v1.WlanConfig.security:type_name -> unibridge.model.v1.WlanSecurity
+	17, // 13: unibridge.model.v1.WirelessConfig.radios:type_name -> unibridge.model.v1.RadioConfig
+	18, // 14: unibridge.model.v1.WirelessConfig.wlans:type_name -> unibridge.model.v1.WlanConfig
+	34, // 15: unibridge.model.v1.WirelessSnapshot.at:type_name -> google.protobuf.Timestamp
+	20, // 16: unibridge.model.v1.WirelessSnapshot.radios:type_name -> unibridge.model.v1.RadioState
+	21, // 17: unibridge.model.v1.WirelessSnapshot.wlans:type_name -> unibridge.model.v1.WlanState
+	22, // 18: unibridge.model.v1.WirelessSnapshot.clients:type_name -> unibridge.model.v1.WirelessClient
+	19, // 19: unibridge.model.v1.WirelessSnapshot.config:type_name -> unibridge.model.v1.WirelessConfig
+	12, // 20: unibridge.model.v1.SwitchConfig.vlans:type_name -> unibridge.model.v1.Vlan
+	13, // 21: unibridge.model.v1.SwitchConfig.ports:type_name -> unibridge.model.v1.PortConfig
+	24, // 22: unibridge.model.v1.SwitchConfig.mirror:type_name -> unibridge.model.v1.Mirror
+	25, // 23: unibridge.model.v1.SwitchConfig.lags:type_name -> unibridge.model.v1.Lag
+	3,  // 24: unibridge.model.v1.Change.kind:type_name -> unibridge.model.v1.ChangeKind
+	28, // 25: unibridge.model.v1.SwitchPlan.changes:type_name -> unibridge.model.v1.Change
+	28, // 26: unibridge.model.v1.SystemPlan.changes:type_name -> unibridge.model.v1.Change
+	28, // 27: unibridge.model.v1.WirelessPlan.changes:type_name -> unibridge.model.v1.Change
+	32, // 28: unibridge.model.v1.ApplyResult.results:type_name -> unibridge.model.v1.ChangeResult
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_unibridge_model_v1_model_proto_init() }
@@ -1782,13 +3116,15 @@ func file_unibridge_model_v1_model_proto_init() {
 		return
 	}
 	file_unibridge_model_v1_model_proto_msgTypes[9].OneofWrappers = []any{}
+	file_unibridge_model_v1_model_proto_msgTypes[13].OneofWrappers = []any{}
+	file_unibridge_model_v1_model_proto_msgTypes[16].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_unibridge_model_v1_model_proto_rawDesc), len(file_unibridge_model_v1_model_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   19,
+			NumEnums:      4,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

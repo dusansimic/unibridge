@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,8 @@ import (
 	"github.com/dusansimic/unibridge/internal/record"
 	"github.com/dusansimic/unibridge/internal/store"
 )
+
+var errWirelessUnit = errors.New("this unit is a wireless access point, unibridge does not support wireless units yet: remove it from the units of the target")
 
 // healthSaveEvery limits how often the last inform time is written to the database.
 const healthSaveEvery = 30 * time.Second
@@ -66,6 +69,8 @@ type unitRT struct {
 	firstPush   bool
 	adopted     *bool
 	portMap     class.PortMap
+	// sysNotOnUnit: the target has the system facet, but this unit does not list it. Set by prepare, then read only.
+	sysNotOnUnit bool
 
 	// persistMu keeps the order of the writes of the runtime state: an older state never replaces a newer one.
 	persistMu sync.Mutex
@@ -176,22 +181,29 @@ func buildPortMap(cfg *config.Unit, prof catalog.ModelProfile, info *modelv1.Swi
 
 // prepare reads the device facts and builds the inform runner. It does not start any goroutine.
 func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.TargetInfo) error {
-	facets := facetSet(info)
+	facets := driver.UnitFacets(info, u.index)
+	// Core presents switches only. A unit that is only an access point stays off and says why. The other units run.
+	if !slices.Contains(facets, modelv1.Facet_FACET_SWITCH) && slices.Contains(facets, modelv1.Facet_FACET_WIRELESS) {
+		u.log.Error("unit cannot start", "error", errWirelessUnit)
+		u.setOpenError(errWirelessUnit)
+		return nil
+	}
 	var (
 		sw   driver.SwitchFacet
 		sys  driver.SystemFacet
 		sinf *modelv1.SwitchInfo
 		err  error
 	)
-	if f, ok := tg.(driver.SwitchFacet); ok && facets[modelv1.Facet_FACET_SWITCH] {
+	if f, ok := tg.(driver.SwitchFacet); ok && slices.Contains(facets, modelv1.Facet_FACET_SWITCH) {
 		sw = f
 		if sinf, err = sw.SwitchInfo(ctx, u.index); err != nil {
 			return fmt.Errorf("switch info: %w", err)
 		}
 	}
-	if f, ok := tg.(driver.SystemFacet); ok && facets[modelv1.Facet_FACET_SYSTEM] {
+	if f, ok := tg.(driver.SystemFacet); ok && slices.Contains(facets, modelv1.Facet_FACET_SYSTEM) {
 		sys = f
 	}
+	u.sysNotOnUnit = sys == nil && slices.Contains(info.GetFacets(), modelv1.Facet_FACET_SYSTEM)
 	deviceMAC := info.GetMac()
 	for _, ui := range info.GetUnits() {
 		if ui.GetIndex() == u.index && ui.GetMac() != "" {
@@ -339,6 +351,7 @@ func (u *unitRT) loadMgmtVLAN(ctx context.Context, sys driver.SystemFacet) error
 	uc.MgmtVLAN = 0
 	var err error
 	switch {
+	case u.sysNotOnUnit: // the device can have another management VLAN than the default, so it stays unknown
 	case sys == nil && !uc.Caps.GetMgmtVlan():
 		// The driver declares that the device has no management VLAN setting: it is always the default.
 		uc.MgmtVLAN = 1
@@ -457,6 +470,9 @@ func (u *unitRT) start(ctx context.Context) {
 	u.mu.RLock()
 	r := u.runner
 	u.mu.RUnlock()
+	if r == nil { // prepare refused the unit
+		return
+	}
 	for _, f := range []func(){
 		func() { r.Run(ctx) },
 		func() { u.collectLoop(ctx) },
