@@ -4,12 +4,12 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { AlertCircle, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useBlocker, useNavigate } from "react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useCreateTarget, useUpdateTarget } from "@/api/hooks";
 import { ConfirmChangesDialog } from "@/components/config/confirm-changes-dialog";
-import { Field, FieldMessage, SecretField } from "@/components/config/fields";
+import { Field, FieldMessage, Section, SecretField } from "@/components/config/fields";
 import { OptionsEditor } from "@/components/config/options-editor";
 import { SlowNote } from "@/components/config/slow-note";
 import { UnitBlock } from "@/components/config/unit-block";
@@ -17,7 +17,6 @@ import { LeaveDialog } from "@/components/leave-dialog";
 import { NativeSelect } from "@/components/native-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -25,6 +24,7 @@ import {
   type SafetyChange,
   type TargetSpec,
 } from "@/gen/unibridge/admin/v1/admin_pb";
+import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { serverErrors, validateForm, type FieldErrors } from "@/lib/config-errors";
 import {
   isChanged,
@@ -36,8 +36,6 @@ import {
 } from "@/lib/config-form";
 import { errorMessage } from "@/lib/errors";
 import type { ConfigOptionsView } from "@/lib/types";
-import { useAuthStore } from "@/stores/auth";
-import { useUnsavedStore } from "@/stores/unsaved";
 
 export interface TargetSource {
   initial: TargetForm;
@@ -91,28 +89,6 @@ interface ServerError {
 
 /** The codes of a request without an answer of unibridge, for example a timeout of a proxy. */
 const NO_ANSWER = new Set([Code.Unavailable, Code.Unknown]);
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>{title}</h2>
-        </CardTitle>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
-      </CardHeader>
-      <CardContent className="space-y-1">{children}</CardContent>
-    </Card>
-  );
-}
 
 export function TargetFormView({
   source,
@@ -179,32 +155,7 @@ export function TargetFormView({
   }
   const touch = (path: string) => setTouched((t) => new Set(t).add(path));
 
-  // Ask before leaving with unsaved changes. A session that ended must not be held here.
-  const blocker = useBlocker(
-    useCallback(
-      ({ currentLocation, nextLocation }) =>
-        (dirty || pending) &&
-        !saved.current &&
-        useAuthStore.getState().status === "authenticated" &&
-        currentLocation.pathname + currentLocation.search !==
-          nextLocation.pathname + nextLocation.search,
-      [dirty, pending],
-    ),
-  );
-  const unsaved = pending ? "saving" : dirty ? "edits" : null;
-  const setUnsaved = useUnsavedStore((s) => s.setUnsaved);
-  useEffect(() => {
-    setUnsaved(unsaved);
-    return () => setUnsaved(null);
-  }, [unsaved, setUnsaved]);
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      if (!saved.current) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+  const blocker = useLeaveGuard(dirty, pending, saved);
 
   useEffect(() => {
     if (focusRequest === 0) return;

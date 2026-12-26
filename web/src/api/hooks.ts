@@ -5,6 +5,7 @@ import { skipToken, useMutation, useQuery, useTransport } from "@connectrpc/conn
 import { useQuery as useRqQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ConfigService,
+  ControllerService,
   EventService,
   ListSessionsRequestSchema,
   PlanService,
@@ -13,6 +14,7 @@ import {
 } from "@/gen/unibridge/admin/v1/admin_pb";
 import {
   mapConfigOptions,
+  mapController,
   mapEvent,
   mapPlan,
   mapSession,
@@ -205,6 +207,61 @@ export function useUpdateTarget() {
 export function useDeleteTarget() {
   const qc = useQueryClient();
   return useMutation(ConfigService.method.deleteTarget, {
+    networkMode: "always",
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+/** The connection to the UniFi controller; null when there is none. */
+export function useController() {
+  return useQuery(
+    ControllerService.method.getController,
+    {},
+    {
+      refetchInterval: POLL_MS,
+      select: (r) => (r.controller ? mapController(r.controller) : null),
+    },
+  );
+}
+
+/** The connection that the form loads, like useTargetSource. */
+export function useControllerSource() {
+  return useQuery(
+    ControllerService.method.getController,
+    {},
+    {
+      refetchOnMount: "always",
+      select: (r) => (r.controller ? mapController(r.controller) : null),
+    },
+  );
+}
+
+// As for targets: a request with a typed key must not stay in the mutation cache.
+
+export function useSaveController() {
+  const qc = useQueryClient();
+  return useMutation(ControllerService.method.saveController, {
+    networkMode: "always",
+    gcTime: 0,
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+export function useTestController() {
+  return useMutation(ControllerService.method.testController, {
+    networkMode: "always",
+    gcTime: 0,
+  });
+}
+
+/** Reads the certificate of a console. A mutation: it runs only when the user asks. */
+export function useControllerCertificate() {
+  return useMutation(ControllerService.method.getControllerCertificate, { networkMode: "always" });
+}
+
+export function useDeleteController() {
+  const qc = useQueryClient();
+  return useMutation(ControllerService.method.deleteController, {
     networkMode: "always",
     onSuccess: () => qc.invalidateQueries(),
   });

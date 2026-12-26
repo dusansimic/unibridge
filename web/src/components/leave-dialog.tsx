@@ -34,8 +34,8 @@ export function LeaveDialog({
           </DialogTitle>
           <DialogDescription>
             {saving
-              ? "The save does not stop when you leave. Look at the target again to see the result."
-              : "Your changes to this target are not saved."}
+              ? "The save does not stop when you leave. Look at the configuration again to see the result."
+              : "Your changes are not saved."}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

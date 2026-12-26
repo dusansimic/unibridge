@@ -10,6 +10,11 @@ describe("eventTone", () => {
     expect(eventTone("plan.held")).toBe("warning");
     expect(eventTone("inform.state")).toBe("primary");
   });
+  it("knows the events of the controller connection", () => {
+    expect(KNOWN_KINDS).toEqual(expect.arrayContaining(["controller.saved", "controller.deleted"]));
+    expect(eventTone("controller.saved")).toBe("primary");
+    expect(eventTone("controller.deleted")).toBe("warning");
+  });
   it("mutes unknown kinds, including object property names", () => {
     expect(eventTone("brand.new")).toBe("muted");
     expect(eventTone("constructor")).toBe("muted");

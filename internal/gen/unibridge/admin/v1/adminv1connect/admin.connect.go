@@ -35,6 +35,8 @@ const (
 	EventServiceName = "unibridge.admin.v1.EventService"
 	// ConfigServiceName is the fully-qualified name of the ConfigService service.
 	ConfigServiceName = "unibridge.admin.v1.ConfigService"
+	// ControllerServiceName is the fully-qualified name of the ControllerService service.
+	ControllerServiceName = "unibridge.admin.v1.ControllerService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -99,6 +101,21 @@ const (
 	// ConfigServiceGetConfigOptionsProcedure is the fully-qualified name of the ConfigService's
 	// GetConfigOptions RPC.
 	ConfigServiceGetConfigOptionsProcedure = "/unibridge.admin.v1.ConfigService/GetConfigOptions"
+	// ControllerServiceGetControllerProcedure is the fully-qualified name of the ControllerService's
+	// GetController RPC.
+	ControllerServiceGetControllerProcedure = "/unibridge.admin.v1.ControllerService/GetController"
+	// ControllerServiceSaveControllerProcedure is the fully-qualified name of the ControllerService's
+	// SaveController RPC.
+	ControllerServiceSaveControllerProcedure = "/unibridge.admin.v1.ControllerService/SaveController"
+	// ControllerServiceDeleteControllerProcedure is the fully-qualified name of the ControllerService's
+	// DeleteController RPC.
+	ControllerServiceDeleteControllerProcedure = "/unibridge.admin.v1.ControllerService/DeleteController"
+	// ControllerServiceTestControllerProcedure is the fully-qualified name of the ControllerService's
+	// TestController RPC.
+	ControllerServiceTestControllerProcedure = "/unibridge.admin.v1.ControllerService/TestController"
+	// ControllerServiceGetControllerCertificateProcedure is the fully-qualified name of the
+	// ControllerService's GetControllerCertificate RPC.
+	ControllerServiceGetControllerCertificateProcedure = "/unibridge.admin.v1.ControllerService/GetControllerCertificate"
 )
 
 // AuthServiceClient is a client for the unibridge.admin.v1.AuthService service.
@@ -939,4 +956,185 @@ func (UnimplementedConfigServiceHandler) DeleteTarget(context.Context, *connect.
 
 func (UnimplementedConfigServiceHandler) GetConfigOptions(context.Context, *connect.Request[v1.GetConfigOptionsRequest]) (*connect.Response[v1.GetConfigOptionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ConfigService.GetConfigOptions is not implemented"))
+}
+
+// ControllerServiceClient is a client for the unibridge.admin.v1.ControllerService service.
+type ControllerServiceClient interface {
+	GetController(context.Context, *connect.Request[v1.GetControllerRequest]) (*connect.Response[v1.GetControllerResponse], error)
+	// Creates or replaces the connection. It does not connect to the console.
+	SaveController(context.Context, *connect.Request[v1.SaveControllerRequest]) (*connect.Response[v1.SaveControllerResponse], error)
+	DeleteController(context.Context, *connect.Request[v1.DeleteControllerRequest]) (*connect.Response[v1.DeleteControllerResponse], error)
+	// Connects with these values, also before they are saved. It only reads.
+	TestController(context.Context, *connect.Request[v1.TestControllerRequest]) (*connect.Response[v1.TestControllerResponse], error)
+	// Reads the certificate of a console. It does not send the API key.
+	GetControllerCertificate(context.Context, *connect.Request[v1.GetControllerCertificateRequest]) (*connect.Response[v1.GetControllerCertificateResponse], error)
+}
+
+// NewControllerServiceClient constructs a client for the unibridge.admin.v1.ControllerService
+// service. By default, it uses the Connect protocol with the binary Protobuf Codec, asks for
+// gzipped responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply
+// the connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewControllerServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ControllerServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	controllerServiceMethods := v1.File_unibridge_admin_v1_admin_proto.Services().ByName("ControllerService").Methods()
+	return &controllerServiceClient{
+		getController: connect.NewClient[v1.GetControllerRequest, v1.GetControllerResponse](
+			httpClient,
+			baseURL+ControllerServiceGetControllerProcedure,
+			connect.WithSchema(controllerServiceMethods.ByName("GetController")),
+			connect.WithClientOptions(opts...),
+		),
+		saveController: connect.NewClient[v1.SaveControllerRequest, v1.SaveControllerResponse](
+			httpClient,
+			baseURL+ControllerServiceSaveControllerProcedure,
+			connect.WithSchema(controllerServiceMethods.ByName("SaveController")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteController: connect.NewClient[v1.DeleteControllerRequest, v1.DeleteControllerResponse](
+			httpClient,
+			baseURL+ControllerServiceDeleteControllerProcedure,
+			connect.WithSchema(controllerServiceMethods.ByName("DeleteController")),
+			connect.WithClientOptions(opts...),
+		),
+		testController: connect.NewClient[v1.TestControllerRequest, v1.TestControllerResponse](
+			httpClient,
+			baseURL+ControllerServiceTestControllerProcedure,
+			connect.WithSchema(controllerServiceMethods.ByName("TestController")),
+			connect.WithClientOptions(opts...),
+		),
+		getControllerCertificate: connect.NewClient[v1.GetControllerCertificateRequest, v1.GetControllerCertificateResponse](
+			httpClient,
+			baseURL+ControllerServiceGetControllerCertificateProcedure,
+			connect.WithSchema(controllerServiceMethods.ByName("GetControllerCertificate")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// controllerServiceClient implements ControllerServiceClient.
+type controllerServiceClient struct {
+	getController            *connect.Client[v1.GetControllerRequest, v1.GetControllerResponse]
+	saveController           *connect.Client[v1.SaveControllerRequest, v1.SaveControllerResponse]
+	deleteController         *connect.Client[v1.DeleteControllerRequest, v1.DeleteControllerResponse]
+	testController           *connect.Client[v1.TestControllerRequest, v1.TestControllerResponse]
+	getControllerCertificate *connect.Client[v1.GetControllerCertificateRequest, v1.GetControllerCertificateResponse]
+}
+
+// GetController calls unibridge.admin.v1.ControllerService.GetController.
+func (c *controllerServiceClient) GetController(ctx context.Context, req *connect.Request[v1.GetControllerRequest]) (*connect.Response[v1.GetControllerResponse], error) {
+	return c.getController.CallUnary(ctx, req)
+}
+
+// SaveController calls unibridge.admin.v1.ControllerService.SaveController.
+func (c *controllerServiceClient) SaveController(ctx context.Context, req *connect.Request[v1.SaveControllerRequest]) (*connect.Response[v1.SaveControllerResponse], error) {
+	return c.saveController.CallUnary(ctx, req)
+}
+
+// DeleteController calls unibridge.admin.v1.ControllerService.DeleteController.
+func (c *controllerServiceClient) DeleteController(ctx context.Context, req *connect.Request[v1.DeleteControllerRequest]) (*connect.Response[v1.DeleteControllerResponse], error) {
+	return c.deleteController.CallUnary(ctx, req)
+}
+
+// TestController calls unibridge.admin.v1.ControllerService.TestController.
+func (c *controllerServiceClient) TestController(ctx context.Context, req *connect.Request[v1.TestControllerRequest]) (*connect.Response[v1.TestControllerResponse], error) {
+	return c.testController.CallUnary(ctx, req)
+}
+
+// GetControllerCertificate calls unibridge.admin.v1.ControllerService.GetControllerCertificate.
+func (c *controllerServiceClient) GetControllerCertificate(ctx context.Context, req *connect.Request[v1.GetControllerCertificateRequest]) (*connect.Response[v1.GetControllerCertificateResponse], error) {
+	return c.getControllerCertificate.CallUnary(ctx, req)
+}
+
+// ControllerServiceHandler is an implementation of the unibridge.admin.v1.ControllerService
+// service.
+type ControllerServiceHandler interface {
+	GetController(context.Context, *connect.Request[v1.GetControllerRequest]) (*connect.Response[v1.GetControllerResponse], error)
+	// Creates or replaces the connection. It does not connect to the console.
+	SaveController(context.Context, *connect.Request[v1.SaveControllerRequest]) (*connect.Response[v1.SaveControllerResponse], error)
+	DeleteController(context.Context, *connect.Request[v1.DeleteControllerRequest]) (*connect.Response[v1.DeleteControllerResponse], error)
+	// Connects with these values, also before they are saved. It only reads.
+	TestController(context.Context, *connect.Request[v1.TestControllerRequest]) (*connect.Response[v1.TestControllerResponse], error)
+	// Reads the certificate of a console. It does not send the API key.
+	GetControllerCertificate(context.Context, *connect.Request[v1.GetControllerCertificateRequest]) (*connect.Response[v1.GetControllerCertificateResponse], error)
+}
+
+// NewControllerServiceHandler builds an HTTP handler from the service implementation. It returns
+// the path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewControllerServiceHandler(svc ControllerServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	controllerServiceMethods := v1.File_unibridge_admin_v1_admin_proto.Services().ByName("ControllerService").Methods()
+	controllerServiceGetControllerHandler := connect.NewUnaryHandler(
+		ControllerServiceGetControllerProcedure,
+		svc.GetController,
+		connect.WithSchema(controllerServiceMethods.ByName("GetController")),
+		connect.WithHandlerOptions(opts...),
+	)
+	controllerServiceSaveControllerHandler := connect.NewUnaryHandler(
+		ControllerServiceSaveControllerProcedure,
+		svc.SaveController,
+		connect.WithSchema(controllerServiceMethods.ByName("SaveController")),
+		connect.WithHandlerOptions(opts...),
+	)
+	controllerServiceDeleteControllerHandler := connect.NewUnaryHandler(
+		ControllerServiceDeleteControllerProcedure,
+		svc.DeleteController,
+		connect.WithSchema(controllerServiceMethods.ByName("DeleteController")),
+		connect.WithHandlerOptions(opts...),
+	)
+	controllerServiceTestControllerHandler := connect.NewUnaryHandler(
+		ControllerServiceTestControllerProcedure,
+		svc.TestController,
+		connect.WithSchema(controllerServiceMethods.ByName("TestController")),
+		connect.WithHandlerOptions(opts...),
+	)
+	controllerServiceGetControllerCertificateHandler := connect.NewUnaryHandler(
+		ControllerServiceGetControllerCertificateProcedure,
+		svc.GetControllerCertificate,
+		connect.WithSchema(controllerServiceMethods.ByName("GetControllerCertificate")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/unibridge.admin.v1.ControllerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case ControllerServiceGetControllerProcedure:
+			controllerServiceGetControllerHandler.ServeHTTP(w, r)
+		case ControllerServiceSaveControllerProcedure:
+			controllerServiceSaveControllerHandler.ServeHTTP(w, r)
+		case ControllerServiceDeleteControllerProcedure:
+			controllerServiceDeleteControllerHandler.ServeHTTP(w, r)
+		case ControllerServiceTestControllerProcedure:
+			controllerServiceTestControllerHandler.ServeHTTP(w, r)
+		case ControllerServiceGetControllerCertificateProcedure:
+			controllerServiceGetControllerCertificateHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedControllerServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedControllerServiceHandler struct{}
+
+func (UnimplementedControllerServiceHandler) GetController(context.Context, *connect.Request[v1.GetControllerRequest]) (*connect.Response[v1.GetControllerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ControllerService.GetController is not implemented"))
+}
+
+func (UnimplementedControllerServiceHandler) SaveController(context.Context, *connect.Request[v1.SaveControllerRequest]) (*connect.Response[v1.SaveControllerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ControllerService.SaveController is not implemented"))
+}
+
+func (UnimplementedControllerServiceHandler) DeleteController(context.Context, *connect.Request[v1.DeleteControllerRequest]) (*connect.Response[v1.DeleteControllerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ControllerService.DeleteController is not implemented"))
+}
+
+func (UnimplementedControllerServiceHandler) TestController(context.Context, *connect.Request[v1.TestControllerRequest]) (*connect.Response[v1.TestControllerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ControllerService.TestController is not implemented"))
+}
+
+func (UnimplementedControllerServiceHandler) GetControllerCertificate(context.Context, *connect.Request[v1.GetControllerCertificateRequest]) (*connect.Response[v1.GetControllerCertificateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.admin.v1.ControllerService.GetControllerCertificate is not implemented"))
 }
