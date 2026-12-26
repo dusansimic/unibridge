@@ -22,7 +22,7 @@ import (
 	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
 
-// NewHandler mounts TargetService, SwitchService and SystemService for t.
+// NewHandler mounts TargetService, SwitchService, SystemService and WirelessService for t.
 // When token is not empty, every call needs the header "Authorization: Bearer <token>".
 // An empty token turns authentication off; use that only on a unix socket.
 func NewHandler(t driver.Target, token string) http.Handler {
@@ -35,15 +35,17 @@ func NewHandler(t driver.Target, token string) http.Handler {
 	mux.Handle(driverv1connect.NewTargetServiceHandler(s, opts...))
 	mux.Handle(driverv1connect.NewSwitchServiceHandler(s, opts...))
 	mux.Handle(driverv1connect.NewSystemServiceHandler(s, opts...))
+	mux.Handle(driverv1connect.NewWirelessServiceHandler(s, opts...))
 	return mux
 }
 
 type server struct{ t driver.Target }
 
 var (
-	_ driverv1connect.TargetServiceHandler = (*server)(nil)
-	_ driverv1connect.SwitchServiceHandler = (*server)(nil)
-	_ driverv1connect.SystemServiceHandler = (*server)(nil)
+	_ driverv1connect.TargetServiceHandler   = (*server)(nil)
+	_ driverv1connect.SwitchServiceHandler   = (*server)(nil)
+	_ driverv1connect.SystemServiceHandler   = (*server)(nil)
+	_ driverv1connect.WirelessServiceHandler = (*server)(nil)
 )
 
 func (s *server) Describe(ctx context.Context, _ *connect.Request[driverv1.DescribeRequest]) (*connect.Response[driverv1.DescribeResponse], error) {
@@ -73,6 +75,14 @@ func (s *server) sys(procedure string) (driver.SystemFacet, error) {
 	f, ok := s.t.(driver.SystemFacet)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New(procedure+": the target has no system facet"))
+	}
+	return f, nil
+}
+
+func (s *server) wifi(procedure string) (driver.WirelessFacet, error) {
+	f, ok := s.t.(driver.WirelessFacet)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New(procedure+": the target has no wireless facet"))
 	}
 	return f, nil
 }
@@ -191,6 +201,59 @@ func planErr(ctx context.Context, err error) error {
 	}
 	out.AddDetail(d)
 	return out
+}
+
+func (s *server) GetWirelessInfo(ctx context.Context, req *connect.Request[driverv1.GetWirelessInfoRequest]) (*connect.Response[driverv1.GetWirelessInfoResponse], error) {
+	f, err := s.wifi("GetWirelessInfo")
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.WirelessInfo(ctx, req.Msg.GetUnit())
+	if err != nil {
+		return nil, toConnectErr(ctx, err)
+	}
+	return connect.NewResponse(&driverv1.GetWirelessInfoResponse{Info: info}), nil
+}
+
+func (s *server) CollectWireless(ctx context.Context, req *connect.Request[driverv1.CollectWirelessRequest]) (*connect.Response[driverv1.CollectWirelessResponse], error) {
+	f, err := s.wifi("CollectWireless")
+	if err != nil {
+		return nil, err
+	}
+	snap, err := f.CollectWireless(ctx, req.Msg.GetUnit())
+	if err != nil {
+		return nil, toConnectErr(ctx, err)
+	}
+	return connect.NewResponse(&driverv1.CollectWirelessResponse{Snapshot: snap}), nil
+}
+
+func (s *server) PlanWireless(ctx context.Context, req *connect.Request[driverv1.PlanWirelessRequest]) (*connect.Response[driverv1.PlanWirelessResponse], error) {
+	f, err := s.wifi("PlanWireless")
+	if err != nil {
+		return nil, err
+	}
+	// Not as for a switch: an empty config removes WLANs, so a request without a config stays nil.
+	plan, err := f.PlanWireless(ctx, req.Msg.GetUnit(), req.Msg.GetDesired())
+	if err != nil {
+		return nil, planErr(ctx, err)
+	}
+	return connect.NewResponse(&driverv1.PlanWirelessResponse{Plan: plan}), nil
+}
+
+func (s *server) ApplyWireless(ctx context.Context, req *connect.Request[driverv1.ApplyWirelessRequest]) (*connect.Response[driverv1.ApplyWirelessResponse], error) {
+	f, err := s.wifi("ApplyWireless")
+	if err != nil {
+		return nil, err
+	}
+	plan := req.Msg.GetPlan()
+	if plan == nil {
+		plan = &modelv1.WirelessPlan{}
+	}
+	res, err := f.ApplyWireless(ctx, req.Msg.GetUnit(), plan)
+	if err != nil {
+		return nil, toConnectErr(ctx, err)
+	}
+	return connect.NewResponse(&driverv1.ApplyWirelessResponse{Result: res}), nil
 }
 
 // toConnectErr keeps connect errors and maps context errors and errors.ErrUnsupported to their codes.

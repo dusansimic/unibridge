@@ -12,7 +12,6 @@ import (
 
 	"github.com/dusansimic/unibridge/internal/config"
 	"github.com/dusansimic/unibridge/internal/driver"
-	modelv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/model/v1"
 )
 
 // targetRT is the runtime of one configured target.
@@ -174,12 +173,4 @@ func (t *targetRT) close() {
 	if err := tg.Close(); err != nil && !errors.Is(err, context.Canceled) {
 		t.log.Warn("target close failed", "error", t.maskErr(err))
 	}
-}
-
-func facetSet(info *modelv1.TargetInfo) map[modelv1.Facet]bool {
-	m := map[modelv1.Facet]bool{}
-	for _, f := range info.GetFacets() {
-		m[f] = true
-	}
-	return m
 }

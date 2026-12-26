@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-// Package sim is a simulated switch driver for development and tests.
+// Package sim is a simulated switch and access point driver for development and tests.
 //
 // Options (TargetConfig.Options):
 //
 //	ports      number of ports (default 8)
+//	radios     radios of a simulated access point, for example "2g,5g" (2g, 5g and 6g, each one time). Without
+//	           ports, the target is one unit, an access point. With ports, unit 1 is the switch and unit 2 the
+//	           access point
+//	wlan_vlans VLANs that the access point has a network for, for example "0,20" (0 is untagged; default: every VLAN)
+//	mgmt_wlan  SSID of the WLAN that the management uses: changes that can cut it get the tag "mgmt-path"
 //	vlan_max   maximum number of VLANs (default 32)
 //	mac        device MAC (default: derived from the target name)
 //	link_flap  probability per collect that one port changes link state (default 0.05)
@@ -46,9 +51,6 @@ const (
 	vlanIDMax       = 4094
 )
 
-// unitIndex is the index of the only unit.
-const unitIndex = 1
-
 // ErrFailed is returned by Health and Collect while a failure is simulated.
 var ErrFailed = errors.New("sim: simulated failure")
 
@@ -64,7 +66,8 @@ type portSim struct {
 	counter modelv1.PortState // counters only
 }
 
-// Sim is the simulated target. It implements driver.Target, driver.SwitchFacet and driver.SystemFacet.
+// Sim is the simulated target. It implements driver.Target, driver.SwitchFacet, driver.SystemFacet and
+// driver.WirelessFacet. A method refuses a unit that does not have its facet.
 type Sim struct {
 	name      string
 	mac       string
@@ -76,6 +79,8 @@ type Sim struct {
 	protected map[int32]bool
 	log       *slog.Logger
 
+	units []*modelv1.UnitInfo // set by New, then read only
+
 	failNow bool
 
 	mu      sync.Mutex
@@ -84,6 +89,7 @@ type Sim struct {
 	current *modelv1.SwitchConfig
 	system  *modelv1.SystemConfig
 	applies int
+	ap      // the access point, empty without the option radios
 }
 
 // New builds a simulated target from cfg.
@@ -143,6 +149,10 @@ func New(cfg driver.TargetConfig) (*Sim, error) {
 		return nil, fmt.Errorf("sim: option fail %q must be collect or all", v)
 	}
 	s.failFile = o["fail_file"]
+	if err := s.initAP(o["radios"], o["wlan_vlans"], o["mgmt_wlan"]); err != nil {
+		return nil, err
+	}
+	s.initUnits(o["ports"] != "")
 	s.rnd = rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)) //nolint:gosec // simulation only
 
 	s.reset()
@@ -226,26 +236,62 @@ func (s *Sim) failing(forHealth bool) bool {
 	return false
 }
 
-func checkUnit(unit int32) error {
-	if unit != unitIndex {
-		return fmt.Errorf("sim: no unit %d (this target has one unit, index %d)", unit, unitIndex)
+// initUnits sets the units: a switch, an access point, or a switch (unit 1) and an access point (unit 2).
+func (s *Sim) initUnits(hasPorts bool) {
+	const sw, wl, sys = modelv1.Facet_FACET_SWITCH, modelv1.Facet_FACET_WIRELESS, modelv1.Facet_FACET_SYSTEM
+	switch {
+	case len(s.radios) == 0:
+		s.units = []*modelv1.UnitInfo{{Index: 1, Mac: s.mac, Facets: []modelv1.Facet{sw, sys}}}
+	case !hasPorts:
+		s.units = []*modelv1.UnitInfo{{Index: 1, Mac: s.mac, Facets: []modelv1.Facet{wl, sys}}}
+	default:
+		// Its own MAC: it must also differ after the locally-administered bit is set.
+		h := sha256.Sum256([]byte("sim/unit2/" + s.mac))
+		mac := net.HardwareAddr(h[:6])
+		mac[0] &^= 0x03
+		s.units = []*modelv1.UnitInfo{
+			{Index: 1, Mac: s.mac, Facets: []modelv1.Facet{sw, sys}},
+			{Index: 2, Mac: mac.String(), Facets: []modelv1.Facet{wl, sys}},
+		}
 	}
-	return nil
+}
+
+// check refuses a unit that does not exist or does not have the facet.
+func (s *Sim) check(unit int32, facet modelv1.Facet) error {
+	for _, u := range s.units {
+		if u.GetIndex() != unit {
+			continue
+		}
+		if !slices.Contains(u.GetFacets(), facet) {
+			return fmt.Errorf("sim: unit %d has no %s", unit, facet)
+		}
+		return nil
+	}
+	return fmt.Errorf("sim: no unit %d (this target has %d, the first is 1)", unit, len(s.units))
 }
 
 // Describe implements driver.Target.
 func (s *Sim) Describe(context.Context) (*modelv1.TargetInfo, error) {
-	facets := []modelv1.Facet{modelv1.Facet_FACET_SWITCH, modelv1.Facet_FACET_SYSTEM}
-	return &modelv1.TargetInfo{
+	info := &modelv1.TargetInfo{
 		Name:     s.name,
 		Driver:   Name,
 		Vendor:   "unibridge",
 		Model:    fmt.Sprintf("SIM-%d", s.ports),
 		Firmware: "1.0.0-sim",
 		Mac:      s.mac,
-		Facets:   facets,
-		Units:    []*modelv1.UnitInfo{{Index: unitIndex, Mac: s.mac, Facets: facets}},
-	}, nil
+	}
+	for _, u := range s.units {
+		info.Units = append(info.Units, proto.CloneOf(u))
+	}
+	// The target lists the facets of all units.
+	info.Facets = info.Units[0].Facets
+	if len(s.units) > 1 {
+		info.Facets = append(slices.Clone(info.Facets), modelv1.Facet_FACET_WIRELESS)
+	}
+	if s.units[0].GetFacets()[0] == modelv1.Facet_FACET_WIRELESS {
+		info.Model = "SIM-AP"
+	}
+	return info, nil
 }
 
 // Health implements driver.Target.
@@ -261,7 +307,7 @@ func (s *Sim) Close() error { return nil }
 
 // SwitchInfo implements driver.SwitchFacet.
 func (s *Sim) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, error) {
-	if err := checkUnit(unit); err != nil {
+	if err := s.check(unit, modelv1.Facet_FACET_SWITCH); err != nil {
 		return nil, err
 	}
 	info := &modelv1.SwitchInfo{
@@ -283,7 +329,7 @@ func (s *Sim) SwitchInfo(_ context.Context, unit int32) (*modelv1.SwitchInfo, er
 
 // CollectPorts implements driver.SwitchFacet.
 func (s *Sim) CollectPorts(_ context.Context, unit int32) (*modelv1.SwitchSnapshot, error) {
-	if err := checkUnit(unit); err != nil {
+	if err := s.check(unit, modelv1.Facet_FACET_SWITCH); err != nil {
 		return nil, err
 	}
 	if s.failing(false) {
@@ -327,7 +373,7 @@ func (s *Sim) CollectPorts(_ context.Context, unit int32) (*modelv1.SwitchSnapsh
 
 // PlanPorts implements driver.SwitchFacet. It does not write.
 func (s *Sim) PlanPorts(_ context.Context, unit int32, desired *modelv1.SwitchConfig) (*modelv1.SwitchPlan, error) {
-	if err := checkUnit(unit); err != nil {
+	if err := s.check(unit, modelv1.Facet_FACET_SWITCH); err != nil {
 		return nil, err
 	}
 	if desired == nil {
@@ -350,7 +396,7 @@ func (s *Sim) PlanPorts(_ context.Context, unit int32, desired *modelv1.SwitchCo
 
 // ApplyPorts implements driver.SwitchFacet. It is idempotent.
 func (s *Sim) ApplyPorts(_ context.Context, unit int32, plan *modelv1.SwitchPlan) (*modelv1.ApplyResult, error) {
-	if err := checkUnit(unit); err != nil {
+	if err := s.check(unit, modelv1.Facet_FACET_SWITCH); err != nil {
 		return nil, err
 	}
 	var desired modelv1.SwitchConfig
@@ -472,7 +518,7 @@ func (s *Sim) applyChange(c *modelv1.Change, desired *modelv1.SwitchConfig) erro
 
 // CurrentSystem implements driver.SystemFacet.
 func (s *Sim) CurrentSystem(_ context.Context, unit int32) (*modelv1.SystemConfig, error) {
-	if err := checkUnit(unit); err != nil {
+	if err := s.check(unit, modelv1.Facet_FACET_SYSTEM); err != nil {
 		return nil, err
 	}
 	if s.failing(false) {
@@ -483,7 +529,7 @@ func (s *Sim) CurrentSystem(_ context.Context, unit int32) (*modelv1.SystemConfi
 
 // PlanSystem implements driver.SystemFacet. It does not write.
 func (s *Sim) PlanSystem(_ context.Context, unit int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error) {
-	if err := checkUnit(unit); err != nil {
+	if err := s.check(unit, modelv1.Facet_FACET_SYSTEM); err != nil {
 		return nil, err
 	}
 	if desired == nil {
@@ -501,7 +547,7 @@ func (s *Sim) PlanSystem(_ context.Context, unit int32, desired *modelv1.SystemC
 
 // ApplySystem implements driver.SystemFacet. It is idempotent.
 func (s *Sim) ApplySystem(_ context.Context, unit int32, plan *modelv1.SystemPlan) (*modelv1.ApplyResult, error) {
-	if err := checkUnit(unit); err != nil {
+	if err := s.check(unit, modelv1.Facet_FACET_SYSTEM); err != nil {
 		return nil, err
 	}
 	var desired modelv1.SystemConfig
@@ -536,7 +582,8 @@ func (s *Sim) ApplySystem(_ context.Context, unit int32, plan *modelv1.SystemPla
 }
 
 var (
-	_ driver.Target      = (*Sim)(nil)
-	_ driver.SwitchFacet = (*Sim)(nil)
-	_ driver.SystemFacet = (*Sim)(nil)
+	_ driver.Target        = (*Sim)(nil)
+	_ driver.SwitchFacet   = (*Sim)(nil)
+	_ driver.SystemFacet   = (*Sim)(nil)
+	_ driver.WirelessFacet = (*Sim)(nil)
 )

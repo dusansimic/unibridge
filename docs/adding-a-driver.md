@@ -52,14 +52,23 @@ A `Target` has `Describe`, `Health` and `Close`. Facets are extra interfaces tha
 | --- | --- | --- |
 | `driver.SwitchFacet` | `SwitchInfo`, `CollectPorts`, `PlanPorts`, `ApplyPorts` | `FACET_SWITCH` |
 | `driver.SystemFacet` | `CurrentSystem`, `PlanSystem`, `ApplySystem` | `FACET_SYSTEM` |
+| `driver.WirelessFacet` | `WirelessInfo`, `CollectWireless`, `PlanWireless`, `ApplyWireless` | `FACET_WIRELESS` |
+
+unibridge does not present wireless units yet: it accepts switch models only. The wireless facet is ready for drivers
+(see [Wireless rules](#wireless-rules)). A later version adds the core support.
 
 Rules:
 
-- Implement a facet only if the device supports it. Core uses only the facets that `Describe` lists for the
-  target. It does not read the facets of a unit, so each unit must support each facet of the target.
+- Implement a facet only if the device supports it. Core uses only the facets that `Describe` lists.
+- Facets are per unit (`driver.UnitFacets`): a unit has the facets of its `units[].facets`. A unit without a list has
+  the facets of the target. The target must list the facets of all its units. When the target lists `FACET_SYSTEM` and a
+  switch unit does not, core treats the management VLAN of that unit as unknown and holds each PVID and VLAN membership
+  change. A method must refuse a unit that does not have
+  its facet. For example, a target can have a switch unit and an access point unit.
 - `Describe` returns `TargetInfo`: vendor, model, firmware, MAC (lower-case, colons) and the units. Unit
   numbers start at 1, as `units[].index` in the config does: core passes that number to the driver. Most devices have
-  one unit with index 1. Every method that takes a `unit` must refuse a unit that does not exist, before all other work.
+  one unit with index 1. Every method that takes a `unit` must refuse a unit that does not exist or does not have the
+  facet, before all other work.
 - `SwitchInfo` returns the port list and `Capabilities`. Set a capability to true only if you can read **and** write it.
   Core refuses UniFi settings that the capabilities do not cover. Hardware facts (port count, table size) do not
   change: read them once.
@@ -114,6 +123,33 @@ Rules:
 8. If the device replaces whole tables (as ESCP does), compute the full new table from the current one and change only the
    entries in the plan.
 
+### Wireless rules
+
+`WirelessConfig` has the country, the radio settings and the WLANs. One `WlanConfig` is one WLAN on one radio. Its key
+is `radio` and `id`. A country, a radio or a radio field that is not set is not managed. The WLAN list is always managed:
+an empty list removes all WLANs that unibridge made. A nil config means no changes. Never change or report in `config`
+a WLAN of somebody else. `CollectWireless` reports it in `wlans` with an empty `id`.
+
+- **Secrets.** A passphrase is only in the desired config and in `WirelessPlan.opaque`. Snapshots, changes, results,
+  errors and logs never have it. Never store or log `opaque`.
+- **Never open by mistake.** `WLAN_SECURITY_UNSPECIFIED` and an unknown value are errors. A WLAN with a key must never
+  be open, also not for a moment. Write all settings of one WLAN together or not at all. All changes of one WLAN succeed
+  or fail together.
+- **VLANs.** A device can have a network for some VLANs only. List them in `WirelessCapabilities.vlan_ids` (0 is
+  untagged); an empty list means every VLAN. `diff.ValidateWireless` refuses a WLAN in another VLAN. Without the `vlan`
+  capability a WLAN can only be untagged.
+- **Management path.** Add the tag `mgmt-path` to a change that can cut the way that the device uses for management, for
+  example a change of the WLAN or of the radio that carries the management traffic: deletes, all settings of that WLAN, and
+  all settings of that radio. If the driver does not know the path, it must tag each such change on every WLAN and radio.
+- **A WLAN that UniFi wants and the device cannot do** (for example an unsupported security): core reports a commit error and
+  leaves the WLAN out, so the driver removes it. This is on purpose. A WLAN that stays with its old security or old VLAN
+  would be different from what UniFi shows.
+- **Validation.** Call `diff.ValidateWireless(info, desired)` in `Plan`, and again in `Apply`. In `Plan`, return its
+  error as a `*driver.RefusedError`: a new try cannot help. It checks each value against
+  the radios and the capabilities, and the width against a fixed channel, but not which channels the country allows. Use
+  `diff.Wireless(current, desired)` for the changes: put the passphrases of the device into `current`, but only inside the
+  driver.
+
 ### Protected ports
 
 `TargetConfig.ProtectedPorts` are ports that must not change (uplink, management path). The driver **must refuse
@@ -128,7 +164,8 @@ Core removes protected ports from the desired state before it calls the driver. 
 ### Tests
 
 - Call the shared conformance test, package `internal/driver/drivertest`, with an open target and a fake device that
-  answers. It checks the unit rule and the facet list. It does not check that a refused `Apply*` writes nothing (see
+  answers. It checks the unit rule, the facet list, that `CollectWireless` returns no passphrase and that `PlanWireless`
+  without a config changes nothing. It does not check that a refused `Apply*` writes nothing (see
   `TestUnknownUnit` in `internal/driver/sim`) or that `PlanSystem` accepts NTP, timezone and syslog settings. Test both
   in your driver.
 
@@ -244,21 +281,23 @@ unibridge (driver: remote)  --ConnectRPC-->  driver server (any language)  -->  
 ### Protocol
 
 The contract is `proto/unibridge/driver/v1/driver.proto` (messages in `proto/unibridge/model/v1/model.proto`).
-There are three services. Each RPC mirrors a Go facet method. Requests carry a `unit` index.
-The server must answer with an error for a unit that `Describe` does not list.
+There are four services. Each RPC mirrors a Go facet method. Requests carry a `unit` index.
+The server must answer with an error for a unit that `Describe` does not list, and for a unit without the facet of the
+service.
 
 | Service | RPCs |
 | --- | --- |
 | `TargetService` | `Describe`, `Health` |
 | `SwitchService` | `GetSwitchInfo`, `CollectPorts`, `PlanPorts`, `ApplyPorts` |
 | `SystemService` | `CurrentSystem`, `PlanSystem`, `ApplySystem` |
+| `WirelessService` | `GetWirelessInfo`, `CollectWireless`, `PlanWireless`, `ApplyWireless` |
 
 A facet that the server does not have must answer `CodeUnimplemented`, and `Describe` must not list it.
 A server that has the system facet but not the `CurrentSystem` RPC (for example, an older one) also answers
 `CodeUnimplemented` for it, and core treats the management VLAN as unknown.
 Map a deadline to `CodeDeadlineExceeded`. The plan and apply rules of section 1 are the same.
 
-To refuse a setting in `PlanPorts` or `PlanSystem`, answer `CodeFailedPrecondition` with the error detail
+To refuse a setting in `PlanPorts`, `PlanSystem` or `PlanWireless`, answer `CodeFailedPrecondition` with the error detail
 `unibridge.driver.v1.SettingRefused` (`setting`, `reason`). `serve` makes it from a `driver.RefusedError`, and `remote`
 makes the `RefusedError` again. Every error without this detail is temporary, also `CodeUnimplemented`:
 unibridge tries again, because a proxy that answers HTTP 404 causes the same code.

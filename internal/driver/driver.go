@@ -33,8 +33,9 @@ type Target interface {
 // SwitchFacet is implemented by targets that can report and configure switch ports.
 // Find it with a type assertion on Target.
 //
-// unit is the index of a unit from Describe. The first unit is 1, as in the config. Each method of SwitchFacet and
-// SystemFacet must return an error for a unit that Describe does not list. Package drivertest checks this.
+// unit is the index of a unit from Describe. The first unit is 1, as in the config. Each method of SwitchFacet,
+// SystemFacet and WirelessFacet must return an error for a unit that does not have the facet (see UnitFacets),
+// also for a unit that Describe does not list. Package drivertest checks this.
 type SwitchFacet interface {
 	SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInfo, error)
 	CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchSnapshot, error)
@@ -54,4 +55,29 @@ type SystemFacet interface {
 	// that setting. Core tries again after any other error.
 	PlanSystem(ctx context.Context, unit int32, desired *modelv1.SystemConfig) (*modelv1.SystemPlan, error)
 	ApplySystem(ctx context.Context, unit int32, plan *modelv1.SystemPlan) (*modelv1.ApplyResult, error)
+}
+
+// WirelessFacet is implemented by targets that can report and configure access point radios and WLANs.
+//
+//   - An unknown security is an error. A WLAN must never be open, also not for a moment, when the config asks for a
+//     key: write all settings of one WLAN together or not at all.
+//   - Snapshots, changes, results and errors never have a passphrase.
+//   - A nil desired config means no changes. An empty one removes all WLANs that unibridge made.
+type WirelessFacet interface {
+	WirelessInfo(ctx context.Context, unit int32) (*modelv1.WirelessInfo, error)
+	CollectWireless(ctx context.Context, unit int32) (*modelv1.WirelessSnapshot, error)
+	// PlanWireless returns a RefusedError for a config that the device can never take. Core tries again after any other error.
+	PlanWireless(ctx context.Context, unit int32, desired *modelv1.WirelessConfig) (*modelv1.WirelessPlan, error)
+	ApplyWireless(ctx context.Context, unit int32, plan *modelv1.WirelessPlan) (*modelv1.ApplyResult, error)
+}
+
+// UnitFacets returns the facets of the unit. When the unit lists none, or info does not have the unit, it returns the
+// facets of the target.
+func UnitFacets(info *modelv1.TargetInfo, unit int32) []modelv1.Facet {
+	for _, u := range info.GetUnits() {
+		if u.GetIndex() == unit && len(u.GetFacets()) > 0 {
+			return u.GetFacets()
+		}
+	}
+	return info.GetFacets()
 }

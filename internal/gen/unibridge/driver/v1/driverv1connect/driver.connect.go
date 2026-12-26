@@ -27,6 +27,8 @@ const (
 	TargetServiceName = "unibridge.driver.v1.TargetService"
 	// SwitchServiceName is the fully-qualified name of the SwitchService service.
 	SwitchServiceName = "unibridge.driver.v1.SwitchService"
+	// WirelessServiceName is the fully-qualified name of the WirelessService service.
+	WirelessServiceName = "unibridge.driver.v1.WirelessService"
 	// SystemServiceName is the fully-qualified name of the SystemService service.
 	SystemServiceName = "unibridge.driver.v1.SystemService"
 )
@@ -54,6 +56,18 @@ const (
 	// SwitchServiceApplyPortsProcedure is the fully-qualified name of the SwitchService's ApplyPorts
 	// RPC.
 	SwitchServiceApplyPortsProcedure = "/unibridge.driver.v1.SwitchService/ApplyPorts"
+	// WirelessServiceGetWirelessInfoProcedure is the fully-qualified name of the WirelessService's
+	// GetWirelessInfo RPC.
+	WirelessServiceGetWirelessInfoProcedure = "/unibridge.driver.v1.WirelessService/GetWirelessInfo"
+	// WirelessServiceCollectWirelessProcedure is the fully-qualified name of the WirelessService's
+	// CollectWireless RPC.
+	WirelessServiceCollectWirelessProcedure = "/unibridge.driver.v1.WirelessService/CollectWireless"
+	// WirelessServicePlanWirelessProcedure is the fully-qualified name of the WirelessService's
+	// PlanWireless RPC.
+	WirelessServicePlanWirelessProcedure = "/unibridge.driver.v1.WirelessService/PlanWireless"
+	// WirelessServiceApplyWirelessProcedure is the fully-qualified name of the WirelessService's
+	// ApplyWireless RPC.
+	WirelessServiceApplyWirelessProcedure = "/unibridge.driver.v1.WirelessService/ApplyWireless"
 	// SystemServiceCurrentSystemProcedure is the fully-qualified name of the SystemService's
 	// CurrentSystem RPC.
 	SystemServiceCurrentSystemProcedure = "/unibridge.driver.v1.SystemService/CurrentSystem"
@@ -307,6 +321,154 @@ func (UnimplementedSwitchServiceHandler) PlanPorts(context.Context, *connect.Req
 
 func (UnimplementedSwitchServiceHandler) ApplyPorts(context.Context, *connect.Request[v1.ApplyPortsRequest]) (*connect.Response[v1.ApplyPortsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.driver.v1.SwitchService.ApplyPorts is not implemented"))
+}
+
+// WirelessServiceClient is a client for the unibridge.driver.v1.WirelessService service.
+type WirelessServiceClient interface {
+	GetWirelessInfo(context.Context, *connect.Request[v1.GetWirelessInfoRequest]) (*connect.Response[v1.GetWirelessInfoResponse], error)
+	CollectWireless(context.Context, *connect.Request[v1.CollectWirelessRequest]) (*connect.Response[v1.CollectWirelessResponse], error)
+	PlanWireless(context.Context, *connect.Request[v1.PlanWirelessRequest]) (*connect.Response[v1.PlanWirelessResponse], error)
+	ApplyWireless(context.Context, *connect.Request[v1.ApplyWirelessRequest]) (*connect.Response[v1.ApplyWirelessResponse], error)
+}
+
+// NewWirelessServiceClient constructs a client for the unibridge.driver.v1.WirelessService service.
+// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
+// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewWirelessServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) WirelessServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	wirelessServiceMethods := v1.File_unibridge_driver_v1_driver_proto.Services().ByName("WirelessService").Methods()
+	return &wirelessServiceClient{
+		getWirelessInfo: connect.NewClient[v1.GetWirelessInfoRequest, v1.GetWirelessInfoResponse](
+			httpClient,
+			baseURL+WirelessServiceGetWirelessInfoProcedure,
+			connect.WithSchema(wirelessServiceMethods.ByName("GetWirelessInfo")),
+			connect.WithClientOptions(opts...),
+		),
+		collectWireless: connect.NewClient[v1.CollectWirelessRequest, v1.CollectWirelessResponse](
+			httpClient,
+			baseURL+WirelessServiceCollectWirelessProcedure,
+			connect.WithSchema(wirelessServiceMethods.ByName("CollectWireless")),
+			connect.WithClientOptions(opts...),
+		),
+		planWireless: connect.NewClient[v1.PlanWirelessRequest, v1.PlanWirelessResponse](
+			httpClient,
+			baseURL+WirelessServicePlanWirelessProcedure,
+			connect.WithSchema(wirelessServiceMethods.ByName("PlanWireless")),
+			connect.WithClientOptions(opts...),
+		),
+		applyWireless: connect.NewClient[v1.ApplyWirelessRequest, v1.ApplyWirelessResponse](
+			httpClient,
+			baseURL+WirelessServiceApplyWirelessProcedure,
+			connect.WithSchema(wirelessServiceMethods.ByName("ApplyWireless")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// wirelessServiceClient implements WirelessServiceClient.
+type wirelessServiceClient struct {
+	getWirelessInfo *connect.Client[v1.GetWirelessInfoRequest, v1.GetWirelessInfoResponse]
+	collectWireless *connect.Client[v1.CollectWirelessRequest, v1.CollectWirelessResponse]
+	planWireless    *connect.Client[v1.PlanWirelessRequest, v1.PlanWirelessResponse]
+	applyWireless   *connect.Client[v1.ApplyWirelessRequest, v1.ApplyWirelessResponse]
+}
+
+// GetWirelessInfo calls unibridge.driver.v1.WirelessService.GetWirelessInfo.
+func (c *wirelessServiceClient) GetWirelessInfo(ctx context.Context, req *connect.Request[v1.GetWirelessInfoRequest]) (*connect.Response[v1.GetWirelessInfoResponse], error) {
+	return c.getWirelessInfo.CallUnary(ctx, req)
+}
+
+// CollectWireless calls unibridge.driver.v1.WirelessService.CollectWireless.
+func (c *wirelessServiceClient) CollectWireless(ctx context.Context, req *connect.Request[v1.CollectWirelessRequest]) (*connect.Response[v1.CollectWirelessResponse], error) {
+	return c.collectWireless.CallUnary(ctx, req)
+}
+
+// PlanWireless calls unibridge.driver.v1.WirelessService.PlanWireless.
+func (c *wirelessServiceClient) PlanWireless(ctx context.Context, req *connect.Request[v1.PlanWirelessRequest]) (*connect.Response[v1.PlanWirelessResponse], error) {
+	return c.planWireless.CallUnary(ctx, req)
+}
+
+// ApplyWireless calls unibridge.driver.v1.WirelessService.ApplyWireless.
+func (c *wirelessServiceClient) ApplyWireless(ctx context.Context, req *connect.Request[v1.ApplyWirelessRequest]) (*connect.Response[v1.ApplyWirelessResponse], error) {
+	return c.applyWireless.CallUnary(ctx, req)
+}
+
+// WirelessServiceHandler is an implementation of the unibridge.driver.v1.WirelessService service.
+type WirelessServiceHandler interface {
+	GetWirelessInfo(context.Context, *connect.Request[v1.GetWirelessInfoRequest]) (*connect.Response[v1.GetWirelessInfoResponse], error)
+	CollectWireless(context.Context, *connect.Request[v1.CollectWirelessRequest]) (*connect.Response[v1.CollectWirelessResponse], error)
+	PlanWireless(context.Context, *connect.Request[v1.PlanWirelessRequest]) (*connect.Response[v1.PlanWirelessResponse], error)
+	ApplyWireless(context.Context, *connect.Request[v1.ApplyWirelessRequest]) (*connect.Response[v1.ApplyWirelessResponse], error)
+}
+
+// NewWirelessServiceHandler builds an HTTP handler from the service implementation. It returns the
+// path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewWirelessServiceHandler(svc WirelessServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	wirelessServiceMethods := v1.File_unibridge_driver_v1_driver_proto.Services().ByName("WirelessService").Methods()
+	wirelessServiceGetWirelessInfoHandler := connect.NewUnaryHandler(
+		WirelessServiceGetWirelessInfoProcedure,
+		svc.GetWirelessInfo,
+		connect.WithSchema(wirelessServiceMethods.ByName("GetWirelessInfo")),
+		connect.WithHandlerOptions(opts...),
+	)
+	wirelessServiceCollectWirelessHandler := connect.NewUnaryHandler(
+		WirelessServiceCollectWirelessProcedure,
+		svc.CollectWireless,
+		connect.WithSchema(wirelessServiceMethods.ByName("CollectWireless")),
+		connect.WithHandlerOptions(opts...),
+	)
+	wirelessServicePlanWirelessHandler := connect.NewUnaryHandler(
+		WirelessServicePlanWirelessProcedure,
+		svc.PlanWireless,
+		connect.WithSchema(wirelessServiceMethods.ByName("PlanWireless")),
+		connect.WithHandlerOptions(opts...),
+	)
+	wirelessServiceApplyWirelessHandler := connect.NewUnaryHandler(
+		WirelessServiceApplyWirelessProcedure,
+		svc.ApplyWireless,
+		connect.WithSchema(wirelessServiceMethods.ByName("ApplyWireless")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/unibridge.driver.v1.WirelessService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case WirelessServiceGetWirelessInfoProcedure:
+			wirelessServiceGetWirelessInfoHandler.ServeHTTP(w, r)
+		case WirelessServiceCollectWirelessProcedure:
+			wirelessServiceCollectWirelessHandler.ServeHTTP(w, r)
+		case WirelessServicePlanWirelessProcedure:
+			wirelessServicePlanWirelessHandler.ServeHTTP(w, r)
+		case WirelessServiceApplyWirelessProcedure:
+			wirelessServiceApplyWirelessHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedWirelessServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedWirelessServiceHandler struct{}
+
+func (UnimplementedWirelessServiceHandler) GetWirelessInfo(context.Context, *connect.Request[v1.GetWirelessInfoRequest]) (*connect.Response[v1.GetWirelessInfoResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.driver.v1.WirelessService.GetWirelessInfo is not implemented"))
+}
+
+func (UnimplementedWirelessServiceHandler) CollectWireless(context.Context, *connect.Request[v1.CollectWirelessRequest]) (*connect.Response[v1.CollectWirelessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.driver.v1.WirelessService.CollectWireless is not implemented"))
+}
+
+func (UnimplementedWirelessServiceHandler) PlanWireless(context.Context, *connect.Request[v1.PlanWirelessRequest]) (*connect.Response[v1.PlanWirelessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.driver.v1.WirelessService.PlanWireless is not implemented"))
+}
+
+func (UnimplementedWirelessServiceHandler) ApplyWireless(context.Context, *connect.Request[v1.ApplyWirelessRequest]) (*connect.Response[v1.ApplyWirelessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unibridge.driver.v1.WirelessService.ApplyWireless is not implemented"))
 }
 
 // SystemServiceClient is a client for the unibridge.driver.v1.SystemService service.

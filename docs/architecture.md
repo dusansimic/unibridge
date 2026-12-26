@@ -19,7 +19,7 @@ Admin UI (React) <--ConnectRPC--> admin API --> store (SQLite)
 | `internal/config` | YAML config, `${VAR}` expansion, defaults, validation |
 | `internal/targets` | The target config in the database: import from the YAML file, checks, safety changes, edits |
 | `internal/secretbox` | Encryption of the stored secrets with a key file |
-| `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet` interfaces |
+| `internal/driver` | Registry, `Target`, `SwitchFacet`, `SystemFacet`, `WirelessFacet` interfaces (core does not present wireless units yet) |
 | `internal/driver/{sim,tplinkess,linuxbridge,remote,serve}` | Drivers and the remote driver adapter and server |
 | `internal/class` | `system_cfg` router and parsers, inform payload builders, commit errors |
 | `internal/gate` | Safety gate rules |

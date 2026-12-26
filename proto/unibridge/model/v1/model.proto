@@ -12,6 +12,7 @@ enum Facet {
   FACET_UNSPECIFIED = 0;
   FACET_SYSTEM = 1;
   FACET_SWITCH = 2;
+  FACET_WIRELESS = 3;
 }
 
 message TargetInfo {
@@ -110,6 +111,141 @@ message PortConfig {
   string name = 9;
 }
 
+enum WifiBand {
+  WIFI_BAND_UNSPECIFIED = 0;
+  WIFI_BAND_2G4 = 1;
+  WIFI_BAND_5G = 2;
+  WIFI_BAND_6G = 3;
+}
+
+enum WlanSecurity {
+  // Not known. A driver must refuse it and must never treat it as open.
+  WLAN_SECURITY_UNSPECIFIED = 0;
+  WLAN_SECURITY_OPEN = 1;
+  WLAN_SECURITY_WPA2_PSK = 2;
+  WLAN_SECURITY_WPA2_WPA3_PSK = 3;
+  WLAN_SECURITY_WPA3_SAE = 4;
+}
+
+message WirelessCapabilities {
+  // 0 means that the driver does not know a limit.
+  int32 max_wlans_per_radio = 1;
+  bool wpa3 = 2;
+  bool vlan = 3;
+  bool hidden = 4;
+  bool client_isolation = 5;
+  bool channel = 6;
+  bool width = 7;
+  bool tx_power = 8;
+  bool radio_enable = 9;
+  bool country = 10;
+  bool client_counters = 11;
+  // The VLANs that the device has a network for, 0 is untagged. Empty means every VLAN.
+  repeated int32 vlan_ids = 12;
+}
+
+message RadioInfo {
+  // Radio number of the device. The first radio is 1.
+  int32 index = 1;
+  string name = 2;
+  WifiBand band = 3;
+  repeated int32 widths_mhz = 4;
+  int32 min_tx_power_dbm = 5;
+  int32 max_tx_power_dbm = 6;
+  int32 nss = 7;
+}
+
+message WirelessInfo {
+  repeated RadioInfo radios = 1;
+  WirelessCapabilities caps = 2;
+}
+
+// A field that is not set is not managed.
+message RadioConfig {
+  int32 radio = 1;
+  optional bool enabled = 2;
+  // 0 means automatic.
+  optional int32 channel = 3;
+  optional int32 width_mhz = 4;
+  // 0 means automatic.
+  optional int32 tx_power_dbm = 5;
+}
+
+// WlanConfig is one WLAN on one radio. The key is radio and id.
+message WlanConfig {
+  int32 radio = 1;
+  // Id of the WLAN from UniFi: 1 to 32 letters, digits, "-" or "_". It is the same on each radio.
+  string id = 2;
+  string ssid = 3;
+  WlanSecurity security = 4;
+  // SECRET. Only a desired config that goes to a driver and WirelessPlan.opaque have it. A snapshot never has it.
+  string passphrase = 5;
+  // 0 means untagged, the native network of the device.
+  int32 vlan = 6;
+  bool hidden = 7;
+  bool client_isolation = 8;
+}
+
+// WirelessConfig is used for both the current and the desired device config.
+message WirelessConfig {
+  // ISO 3166 alpha-2. Empty means not managed.
+  string country = 1;
+  // A radio that is not listed is not managed.
+  repeated RadioConfig radios = 2;
+  // Always managed: an empty list removes all WLANs that unibridge made. It never has WLANs of somebody else.
+  repeated WlanConfig wlans = 3;
+}
+
+message RadioState {
+  int32 index = 1;
+  bool up = 2;
+  // 0 means not known, for the channel, the width, the TX power and the noise.
+  int32 channel = 3;
+  int32 width_mhz = 4;
+  int32 tx_power_dbm = 5;
+  int32 noise_dbm = 6;
+  optional int32 utilization_percent = 7;
+}
+
+message WlanState {
+  int32 radio = 1;
+  // Empty: unibridge did not make this WLAN.
+  string id = 2;
+  string ssid = 3;
+  string bssid = 4;
+  bool up = 5;
+  uint64 rx_bytes = 6;
+  uint64 tx_bytes = 7;
+  uint64 rx_packets = 8;
+  uint64 tx_packets = 9;
+}
+
+message WirelessClient {
+  string mac = 1;
+  int32 radio = 2;
+  string wlan_id = 3;
+  string bssid = 4;
+  int32 signal_dbm = 5;
+  int32 noise_dbm = 6;
+  uint64 rx_bytes = 7;
+  uint64 tx_bytes = 8;
+  uint64 rx_packets = 9;
+  uint64 tx_packets = 10;
+  int32 rx_rate_kbps = 11;
+  int32 tx_rate_kbps = 12;
+  int64 connected_seconds = 13;
+  bool authorized = 14;
+}
+
+message WirelessSnapshot {
+  google.protobuf.Timestamp at = 1;
+  repeated RadioState radios = 2;
+  repeated WlanState wlans = 3;
+  repeated WirelessClient clients = 4;
+  // The current config, with the WLANs that unibridge manages only and without passphrases.
+  WirelessConfig config = 5;
+}
+
 message Mirror {
   // 0 means mirroring is off.
   int32 destination = 1;
@@ -149,6 +285,19 @@ enum ChangeKind {
   CHANGE_KIND_SYSTEM_MGMT_VLAN = 9;
   CHANGE_KIND_SYSTEM_OTHER = 10;
   CHANGE_KIND_PORT_NAME = 11;
+  CHANGE_KIND_WLAN_CREATE = 12;
+  CHANGE_KIND_WLAN_DELETE = 13;
+  CHANGE_KIND_WLAN_SSID = 14;
+  CHANGE_KIND_WLAN_SECURITY = 15;
+  CHANGE_KIND_WLAN_PASSPHRASE = 16;
+  CHANGE_KIND_WLAN_VLAN = 17;
+  // Hidden or client isolation: field says which one.
+  CHANGE_KIND_WLAN_OPTION = 18;
+  CHANGE_KIND_RADIO_ENABLE = 19;
+  CHANGE_KIND_RADIO_CHANNEL = 20;
+  CHANGE_KIND_RADIO_WIDTH = 21;
+  CHANGE_KIND_RADIO_TX_POWER = 22;
+  CHANGE_KIND_WIFI_COUNTRY = 23;
 }
 
 message Change {
@@ -158,8 +307,12 @@ message Change {
   string field = 4;
   string old_value = 5;
   string new_value = 6;
-  // Known tags: "vlan-in-use", "protected-port".
+  // Known tags: "vlan-in-use", "protected-port", "mgmt-path" (the change can cut the way that the device uses for
+  // management).
   repeated string tags = 7;
+  int32 radio = 8;
+  // WlanConfig.id.
+  string wlan = 9;
 }
 
 message SwitchPlan {
@@ -170,6 +323,12 @@ message SwitchPlan {
 
 message SystemPlan {
   repeated Change changes = 1;
+  bytes opaque = 2;
+}
+
+message WirelessPlan {
+  repeated Change changes = 1;
+  // Driver-private state. It can have passphrases: never store or log it.
   bytes opaque = 2;
 }
 

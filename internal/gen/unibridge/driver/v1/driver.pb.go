@@ -544,12 +544,13 @@ func (x *ApplyPortsResponse) GetResult() *v1.ApplyResult {
 	return nil
 }
 
-// SettingRefused is an error detail of PlanPorts and PlanSystem. It says that the device or the driver can never take
+// SettingRefused is an error detail of PlanPorts, PlanSystem and PlanWireless. It says that the device or the driver can never take
 // the setting. The client then reports it and does not try again. Each error without this detail is temporary, also
 // CodeUnimplemented, because a proxy can cause that code too. Use CodeFailedPrecondition for the error.
 type SettingRefused struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// PlanSystem: the field of SystemConfig, for example "ntp_servers". Empty: all settings of the request.
+	// PlanSystem: the field of SystemConfig, for example "ntp_servers". Empty: all settings of the request, always for
+	// PlanPorts and PlanWireless.
 	Setting string `protobuf:"bytes,1,opt,name=setting,proto3" json:"setting,omitempty"`
 	// Text for the admin, without credentials.
 	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
@@ -601,6 +602,375 @@ func (x *SettingRefused) GetReason() string {
 	return ""
 }
 
+type GetWirelessInfoRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Unit          int32                  `protobuf:"varint,1,opt,name=unit,proto3" json:"unit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetWirelessInfoRequest) Reset() {
+	*x = GetWirelessInfoRequest{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetWirelessInfoRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetWirelessInfoRequest) ProtoMessage() {}
+
+func (x *GetWirelessInfoRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetWirelessInfoRequest.ProtoReflect.Descriptor instead.
+func (*GetWirelessInfoRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *GetWirelessInfoRequest) GetUnit() int32 {
+	if x != nil {
+		return x.Unit
+	}
+	return 0
+}
+
+type GetWirelessInfoResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Info          *v1.WirelessInfo       `protobuf:"bytes,1,opt,name=info,proto3" json:"info,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetWirelessInfoResponse) Reset() {
+	*x = GetWirelessInfoResponse{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetWirelessInfoResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetWirelessInfoResponse) ProtoMessage() {}
+
+func (x *GetWirelessInfoResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetWirelessInfoResponse.ProtoReflect.Descriptor instead.
+func (*GetWirelessInfoResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *GetWirelessInfoResponse) GetInfo() *v1.WirelessInfo {
+	if x != nil {
+		return x.Info
+	}
+	return nil
+}
+
+type CollectWirelessRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Unit          int32                  `protobuf:"varint,1,opt,name=unit,proto3" json:"unit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CollectWirelessRequest) Reset() {
+	*x = CollectWirelessRequest{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollectWirelessRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollectWirelessRequest) ProtoMessage() {}
+
+func (x *CollectWirelessRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollectWirelessRequest.ProtoReflect.Descriptor instead.
+func (*CollectWirelessRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CollectWirelessRequest) GetUnit() int32 {
+	if x != nil {
+		return x.Unit
+	}
+	return 0
+}
+
+type CollectWirelessResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Snapshot      *v1.WirelessSnapshot   `protobuf:"bytes,1,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CollectWirelessResponse) Reset() {
+	*x = CollectWirelessResponse{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollectWirelessResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollectWirelessResponse) ProtoMessage() {}
+
+func (x *CollectWirelessResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollectWirelessResponse.ProtoReflect.Descriptor instead.
+func (*CollectWirelessResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *CollectWirelessResponse) GetSnapshot() *v1.WirelessSnapshot {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
+type PlanWirelessRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Unit  int32                  `protobuf:"varint,1,opt,name=unit,proto3" json:"unit,omitempty"`
+	// Has passphrases. Not set means no changes; an empty config removes the managed WLANs.
+	Desired       *v1.WirelessConfig `protobuf:"bytes,2,opt,name=desired,proto3" json:"desired,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanWirelessRequest) Reset() {
+	*x = PlanWirelessRequest{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanWirelessRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanWirelessRequest) ProtoMessage() {}
+
+func (x *PlanWirelessRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanWirelessRequest.ProtoReflect.Descriptor instead.
+func (*PlanWirelessRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *PlanWirelessRequest) GetUnit() int32 {
+	if x != nil {
+		return x.Unit
+	}
+	return 0
+}
+
+func (x *PlanWirelessRequest) GetDesired() *v1.WirelessConfig {
+	if x != nil {
+		return x.Desired
+	}
+	return nil
+}
+
+type PlanWirelessResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plan          *v1.WirelessPlan       `protobuf:"bytes,1,opt,name=plan,proto3" json:"plan,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanWirelessResponse) Reset() {
+	*x = PlanWirelessResponse{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanWirelessResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanWirelessResponse) ProtoMessage() {}
+
+func (x *PlanWirelessResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanWirelessResponse.ProtoReflect.Descriptor instead.
+func (*PlanWirelessResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *PlanWirelessResponse) GetPlan() *v1.WirelessPlan {
+	if x != nil {
+		return x.Plan
+	}
+	return nil
+}
+
+type ApplyWirelessRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Unit          int32                  `protobuf:"varint,1,opt,name=unit,proto3" json:"unit,omitempty"`
+	Plan          *v1.WirelessPlan       `protobuf:"bytes,2,opt,name=plan,proto3" json:"plan,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyWirelessRequest) Reset() {
+	*x = ApplyWirelessRequest{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyWirelessRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyWirelessRequest) ProtoMessage() {}
+
+func (x *ApplyWirelessRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyWirelessRequest.ProtoReflect.Descriptor instead.
+func (*ApplyWirelessRequest) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ApplyWirelessRequest) GetUnit() int32 {
+	if x != nil {
+		return x.Unit
+	}
+	return 0
+}
+
+func (x *ApplyWirelessRequest) GetPlan() *v1.WirelessPlan {
+	if x != nil {
+		return x.Plan
+	}
+	return nil
+}
+
+type ApplyWirelessResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Result        *v1.ApplyResult        `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyWirelessResponse) Reset() {
+	*x = ApplyWirelessResponse{}
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyWirelessResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyWirelessResponse) ProtoMessage() {}
+
+func (x *ApplyWirelessResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyWirelessResponse.ProtoReflect.Descriptor instead.
+func (*ApplyWirelessResponse) Descriptor() ([]byte, []int) {
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ApplyWirelessResponse) GetResult() *v1.ApplyResult {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
 type CurrentSystemRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Unit          int32                  `protobuf:"varint,1,opt,name=unit,proto3" json:"unit,omitempty"`
@@ -610,7 +980,7 @@ type CurrentSystemRequest struct {
 
 func (x *CurrentSystemRequest) Reset() {
 	*x = CurrentSystemRequest{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[13]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +992,7 @@ func (x *CurrentSystemRequest) String() string {
 func (*CurrentSystemRequest) ProtoMessage() {}
 
 func (x *CurrentSystemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[13]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +1005,7 @@ func (x *CurrentSystemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentSystemRequest.ProtoReflect.Descriptor instead.
 func (*CurrentSystemRequest) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{13}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CurrentSystemRequest) GetUnit() int32 {
@@ -655,7 +1025,7 @@ type CurrentSystemResponse struct {
 
 func (x *CurrentSystemResponse) Reset() {
 	*x = CurrentSystemResponse{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[14]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -667,7 +1037,7 @@ func (x *CurrentSystemResponse) String() string {
 func (*CurrentSystemResponse) ProtoMessage() {}
 
 func (x *CurrentSystemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[14]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -680,7 +1050,7 @@ func (x *CurrentSystemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentSystemResponse.ProtoReflect.Descriptor instead.
 func (*CurrentSystemResponse) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{14}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CurrentSystemResponse) GetConfig() *v1.SystemConfig {
@@ -700,7 +1070,7 @@ type PlanSystemRequest struct {
 
 func (x *PlanSystemRequest) Reset() {
 	*x = PlanSystemRequest{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[15]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -712,7 +1082,7 @@ func (x *PlanSystemRequest) String() string {
 func (*PlanSystemRequest) ProtoMessage() {}
 
 func (x *PlanSystemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[15]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -725,7 +1095,7 @@ func (x *PlanSystemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanSystemRequest.ProtoReflect.Descriptor instead.
 func (*PlanSystemRequest) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{15}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PlanSystemRequest) GetUnit() int32 {
@@ -751,7 +1121,7 @@ type PlanSystemResponse struct {
 
 func (x *PlanSystemResponse) Reset() {
 	*x = PlanSystemResponse{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[16]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -763,7 +1133,7 @@ func (x *PlanSystemResponse) String() string {
 func (*PlanSystemResponse) ProtoMessage() {}
 
 func (x *PlanSystemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[16]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -776,7 +1146,7 @@ func (x *PlanSystemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanSystemResponse.ProtoReflect.Descriptor instead.
 func (*PlanSystemResponse) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{16}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PlanSystemResponse) GetPlan() *v1.SystemPlan {
@@ -796,7 +1166,7 @@ type ApplySystemRequest struct {
 
 func (x *ApplySystemRequest) Reset() {
 	*x = ApplySystemRequest{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[17]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -808,7 +1178,7 @@ func (x *ApplySystemRequest) String() string {
 func (*ApplySystemRequest) ProtoMessage() {}
 
 func (x *ApplySystemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[17]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -821,7 +1191,7 @@ func (x *ApplySystemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplySystemRequest.ProtoReflect.Descriptor instead.
 func (*ApplySystemRequest) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{17}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ApplySystemRequest) GetUnit() int32 {
@@ -847,7 +1217,7 @@ type ApplySystemResponse struct {
 
 func (x *ApplySystemResponse) Reset() {
 	*x = ApplySystemResponse{}
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[18]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +1229,7 @@ func (x *ApplySystemResponse) String() string {
 func (*ApplySystemResponse) ProtoMessage() {}
 
 func (x *ApplySystemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[18]
+	mi := &file_unibridge_driver_v1_driver_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +1242,7 @@ func (x *ApplySystemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplySystemResponse.ProtoReflect.Descriptor instead.
 func (*ApplySystemResponse) Descriptor() ([]byte, []int) {
-	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{18}
+	return file_unibridge_driver_v1_driver_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ApplySystemResponse) GetResult() *v1.ApplyResult {
@@ -912,7 +1282,25 @@ const file_unibridge_driver_v1_driver_proto_rawDesc = "" +
 	"\x06result\x18\x01 \x01(\v2\x1f.unibridge.model.v1.ApplyResultR\x06result\"B\n" +
 	"\x0eSettingRefused\x12\x18\n" +
 	"\asetting\x18\x01 \x01(\tR\asetting\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"*\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\",\n" +
+	"\x16GetWirelessInfoRequest\x12\x12\n" +
+	"\x04unit\x18\x01 \x01(\x05R\x04unit\"O\n" +
+	"\x17GetWirelessInfoResponse\x124\n" +
+	"\x04info\x18\x01 \x01(\v2 .unibridge.model.v1.WirelessInfoR\x04info\",\n" +
+	"\x16CollectWirelessRequest\x12\x12\n" +
+	"\x04unit\x18\x01 \x01(\x05R\x04unit\"[\n" +
+	"\x17CollectWirelessResponse\x12@\n" +
+	"\bsnapshot\x18\x01 \x01(\v2$.unibridge.model.v1.WirelessSnapshotR\bsnapshot\"g\n" +
+	"\x13PlanWirelessRequest\x12\x12\n" +
+	"\x04unit\x18\x01 \x01(\x05R\x04unit\x12<\n" +
+	"\adesired\x18\x02 \x01(\v2\".unibridge.model.v1.WirelessConfigR\adesired\"L\n" +
+	"\x14PlanWirelessResponse\x124\n" +
+	"\x04plan\x18\x01 \x01(\v2 .unibridge.model.v1.WirelessPlanR\x04plan\"`\n" +
+	"\x14ApplyWirelessRequest\x12\x12\n" +
+	"\x04unit\x18\x01 \x01(\x05R\x04unit\x124\n" +
+	"\x04plan\x18\x02 \x01(\v2 .unibridge.model.v1.WirelessPlanR\x04plan\"P\n" +
+	"\x15ApplyWirelessResponse\x127\n" +
+	"\x06result\x18\x01 \x01(\v2\x1f.unibridge.model.v1.ApplyResultR\x06result\"*\n" +
 	"\x14CurrentSystemRequest\x12\x12\n" +
 	"\x04unit\x18\x01 \x01(\x05R\x04unit\"Q\n" +
 	"\x15CurrentSystemResponse\x128\n" +
@@ -935,7 +1323,12 @@ const file_unibridge_driver_v1_driver_proto_rawDesc = "" +
 	"\fCollectPorts\x12(.unibridge.driver.v1.CollectPortsRequest\x1a).unibridge.driver.v1.CollectPortsResponse\x12Z\n" +
 	"\tPlanPorts\x12%.unibridge.driver.v1.PlanPortsRequest\x1a&.unibridge.driver.v1.PlanPortsResponse\x12]\n" +
 	"\n" +
-	"ApplyPorts\x12&.unibridge.driver.v1.ApplyPortsRequest\x1a'.unibridge.driver.v1.ApplyPortsResponse2\xb8\x02\n" +
+	"ApplyPorts\x12&.unibridge.driver.v1.ApplyPortsRequest\x1a'.unibridge.driver.v1.ApplyPortsResponse2\xba\x03\n" +
+	"\x0fWirelessService\x12l\n" +
+	"\x0fGetWirelessInfo\x12+.unibridge.driver.v1.GetWirelessInfoRequest\x1a,.unibridge.driver.v1.GetWirelessInfoResponse\x12l\n" +
+	"\x0fCollectWireless\x12+.unibridge.driver.v1.CollectWirelessRequest\x1a,.unibridge.driver.v1.CollectWirelessResponse\x12c\n" +
+	"\fPlanWireless\x12(.unibridge.driver.v1.PlanWirelessRequest\x1a).unibridge.driver.v1.PlanWirelessResponse\x12f\n" +
+	"\rApplyWireless\x12).unibridge.driver.v1.ApplyWirelessRequest\x1a*.unibridge.driver.v1.ApplyWirelessResponse2\xb8\x02\n" +
 	"\rSystemService\x12f\n" +
 	"\rCurrentSystem\x12).unibridge.driver.v1.CurrentSystemRequest\x1a*.unibridge.driver.v1.CurrentSystemResponse\x12]\n" +
 	"\n" +
@@ -954,72 +1347,98 @@ func file_unibridge_driver_v1_driver_proto_rawDescGZIP() []byte {
 	return file_unibridge_driver_v1_driver_proto_rawDescData
 }
 
-var file_unibridge_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_unibridge_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_unibridge_driver_v1_driver_proto_goTypes = []any{
-	(*DescribeRequest)(nil),       // 0: unibridge.driver.v1.DescribeRequest
-	(*DescribeResponse)(nil),      // 1: unibridge.driver.v1.DescribeResponse
-	(*HealthRequest)(nil),         // 2: unibridge.driver.v1.HealthRequest
-	(*HealthResponse)(nil),        // 3: unibridge.driver.v1.HealthResponse
-	(*GetSwitchInfoRequest)(nil),  // 4: unibridge.driver.v1.GetSwitchInfoRequest
-	(*GetSwitchInfoResponse)(nil), // 5: unibridge.driver.v1.GetSwitchInfoResponse
-	(*CollectPortsRequest)(nil),   // 6: unibridge.driver.v1.CollectPortsRequest
-	(*CollectPortsResponse)(nil),  // 7: unibridge.driver.v1.CollectPortsResponse
-	(*PlanPortsRequest)(nil),      // 8: unibridge.driver.v1.PlanPortsRequest
-	(*PlanPortsResponse)(nil),     // 9: unibridge.driver.v1.PlanPortsResponse
-	(*ApplyPortsRequest)(nil),     // 10: unibridge.driver.v1.ApplyPortsRequest
-	(*ApplyPortsResponse)(nil),    // 11: unibridge.driver.v1.ApplyPortsResponse
-	(*SettingRefused)(nil),        // 12: unibridge.driver.v1.SettingRefused
-	(*CurrentSystemRequest)(nil),  // 13: unibridge.driver.v1.CurrentSystemRequest
-	(*CurrentSystemResponse)(nil), // 14: unibridge.driver.v1.CurrentSystemResponse
-	(*PlanSystemRequest)(nil),     // 15: unibridge.driver.v1.PlanSystemRequest
-	(*PlanSystemResponse)(nil),    // 16: unibridge.driver.v1.PlanSystemResponse
-	(*ApplySystemRequest)(nil),    // 17: unibridge.driver.v1.ApplySystemRequest
-	(*ApplySystemResponse)(nil),   // 18: unibridge.driver.v1.ApplySystemResponse
-	(*v1.TargetInfo)(nil),         // 19: unibridge.model.v1.TargetInfo
-	(*v1.SwitchInfo)(nil),         // 20: unibridge.model.v1.SwitchInfo
-	(*v1.SwitchSnapshot)(nil),     // 21: unibridge.model.v1.SwitchSnapshot
-	(*v1.SwitchConfig)(nil),       // 22: unibridge.model.v1.SwitchConfig
-	(*v1.SwitchPlan)(nil),         // 23: unibridge.model.v1.SwitchPlan
-	(*v1.ApplyResult)(nil),        // 24: unibridge.model.v1.ApplyResult
-	(*v1.SystemConfig)(nil),       // 25: unibridge.model.v1.SystemConfig
-	(*v1.SystemPlan)(nil),         // 26: unibridge.model.v1.SystemPlan
+	(*DescribeRequest)(nil),         // 0: unibridge.driver.v1.DescribeRequest
+	(*DescribeResponse)(nil),        // 1: unibridge.driver.v1.DescribeResponse
+	(*HealthRequest)(nil),           // 2: unibridge.driver.v1.HealthRequest
+	(*HealthResponse)(nil),          // 3: unibridge.driver.v1.HealthResponse
+	(*GetSwitchInfoRequest)(nil),    // 4: unibridge.driver.v1.GetSwitchInfoRequest
+	(*GetSwitchInfoResponse)(nil),   // 5: unibridge.driver.v1.GetSwitchInfoResponse
+	(*CollectPortsRequest)(nil),     // 6: unibridge.driver.v1.CollectPortsRequest
+	(*CollectPortsResponse)(nil),    // 7: unibridge.driver.v1.CollectPortsResponse
+	(*PlanPortsRequest)(nil),        // 8: unibridge.driver.v1.PlanPortsRequest
+	(*PlanPortsResponse)(nil),       // 9: unibridge.driver.v1.PlanPortsResponse
+	(*ApplyPortsRequest)(nil),       // 10: unibridge.driver.v1.ApplyPortsRequest
+	(*ApplyPortsResponse)(nil),      // 11: unibridge.driver.v1.ApplyPortsResponse
+	(*SettingRefused)(nil),          // 12: unibridge.driver.v1.SettingRefused
+	(*GetWirelessInfoRequest)(nil),  // 13: unibridge.driver.v1.GetWirelessInfoRequest
+	(*GetWirelessInfoResponse)(nil), // 14: unibridge.driver.v1.GetWirelessInfoResponse
+	(*CollectWirelessRequest)(nil),  // 15: unibridge.driver.v1.CollectWirelessRequest
+	(*CollectWirelessResponse)(nil), // 16: unibridge.driver.v1.CollectWirelessResponse
+	(*PlanWirelessRequest)(nil),     // 17: unibridge.driver.v1.PlanWirelessRequest
+	(*PlanWirelessResponse)(nil),    // 18: unibridge.driver.v1.PlanWirelessResponse
+	(*ApplyWirelessRequest)(nil),    // 19: unibridge.driver.v1.ApplyWirelessRequest
+	(*ApplyWirelessResponse)(nil),   // 20: unibridge.driver.v1.ApplyWirelessResponse
+	(*CurrentSystemRequest)(nil),    // 21: unibridge.driver.v1.CurrentSystemRequest
+	(*CurrentSystemResponse)(nil),   // 22: unibridge.driver.v1.CurrentSystemResponse
+	(*PlanSystemRequest)(nil),       // 23: unibridge.driver.v1.PlanSystemRequest
+	(*PlanSystemResponse)(nil),      // 24: unibridge.driver.v1.PlanSystemResponse
+	(*ApplySystemRequest)(nil),      // 25: unibridge.driver.v1.ApplySystemRequest
+	(*ApplySystemResponse)(nil),     // 26: unibridge.driver.v1.ApplySystemResponse
+	(*v1.TargetInfo)(nil),           // 27: unibridge.model.v1.TargetInfo
+	(*v1.SwitchInfo)(nil),           // 28: unibridge.model.v1.SwitchInfo
+	(*v1.SwitchSnapshot)(nil),       // 29: unibridge.model.v1.SwitchSnapshot
+	(*v1.SwitchConfig)(nil),         // 30: unibridge.model.v1.SwitchConfig
+	(*v1.SwitchPlan)(nil),           // 31: unibridge.model.v1.SwitchPlan
+	(*v1.ApplyResult)(nil),          // 32: unibridge.model.v1.ApplyResult
+	(*v1.WirelessInfo)(nil),         // 33: unibridge.model.v1.WirelessInfo
+	(*v1.WirelessSnapshot)(nil),     // 34: unibridge.model.v1.WirelessSnapshot
+	(*v1.WirelessConfig)(nil),       // 35: unibridge.model.v1.WirelessConfig
+	(*v1.WirelessPlan)(nil),         // 36: unibridge.model.v1.WirelessPlan
+	(*v1.SystemConfig)(nil),         // 37: unibridge.model.v1.SystemConfig
+	(*v1.SystemPlan)(nil),           // 38: unibridge.model.v1.SystemPlan
 }
 var file_unibridge_driver_v1_driver_proto_depIdxs = []int32{
-	19, // 0: unibridge.driver.v1.DescribeResponse.info:type_name -> unibridge.model.v1.TargetInfo
-	20, // 1: unibridge.driver.v1.GetSwitchInfoResponse.info:type_name -> unibridge.model.v1.SwitchInfo
-	21, // 2: unibridge.driver.v1.CollectPortsResponse.snapshot:type_name -> unibridge.model.v1.SwitchSnapshot
-	22, // 3: unibridge.driver.v1.PlanPortsRequest.desired:type_name -> unibridge.model.v1.SwitchConfig
-	23, // 4: unibridge.driver.v1.PlanPortsResponse.plan:type_name -> unibridge.model.v1.SwitchPlan
-	23, // 5: unibridge.driver.v1.ApplyPortsRequest.plan:type_name -> unibridge.model.v1.SwitchPlan
-	24, // 6: unibridge.driver.v1.ApplyPortsResponse.result:type_name -> unibridge.model.v1.ApplyResult
-	25, // 7: unibridge.driver.v1.CurrentSystemResponse.config:type_name -> unibridge.model.v1.SystemConfig
-	25, // 8: unibridge.driver.v1.PlanSystemRequest.desired:type_name -> unibridge.model.v1.SystemConfig
-	26, // 9: unibridge.driver.v1.PlanSystemResponse.plan:type_name -> unibridge.model.v1.SystemPlan
-	26, // 10: unibridge.driver.v1.ApplySystemRequest.plan:type_name -> unibridge.model.v1.SystemPlan
-	24, // 11: unibridge.driver.v1.ApplySystemResponse.result:type_name -> unibridge.model.v1.ApplyResult
-	0,  // 12: unibridge.driver.v1.TargetService.Describe:input_type -> unibridge.driver.v1.DescribeRequest
-	2,  // 13: unibridge.driver.v1.TargetService.Health:input_type -> unibridge.driver.v1.HealthRequest
-	4,  // 14: unibridge.driver.v1.SwitchService.GetSwitchInfo:input_type -> unibridge.driver.v1.GetSwitchInfoRequest
-	6,  // 15: unibridge.driver.v1.SwitchService.CollectPorts:input_type -> unibridge.driver.v1.CollectPortsRequest
-	8,  // 16: unibridge.driver.v1.SwitchService.PlanPorts:input_type -> unibridge.driver.v1.PlanPortsRequest
-	10, // 17: unibridge.driver.v1.SwitchService.ApplyPorts:input_type -> unibridge.driver.v1.ApplyPortsRequest
-	13, // 18: unibridge.driver.v1.SystemService.CurrentSystem:input_type -> unibridge.driver.v1.CurrentSystemRequest
-	15, // 19: unibridge.driver.v1.SystemService.PlanSystem:input_type -> unibridge.driver.v1.PlanSystemRequest
-	17, // 20: unibridge.driver.v1.SystemService.ApplySystem:input_type -> unibridge.driver.v1.ApplySystemRequest
-	1,  // 21: unibridge.driver.v1.TargetService.Describe:output_type -> unibridge.driver.v1.DescribeResponse
-	3,  // 22: unibridge.driver.v1.TargetService.Health:output_type -> unibridge.driver.v1.HealthResponse
-	5,  // 23: unibridge.driver.v1.SwitchService.GetSwitchInfo:output_type -> unibridge.driver.v1.GetSwitchInfoResponse
-	7,  // 24: unibridge.driver.v1.SwitchService.CollectPorts:output_type -> unibridge.driver.v1.CollectPortsResponse
-	9,  // 25: unibridge.driver.v1.SwitchService.PlanPorts:output_type -> unibridge.driver.v1.PlanPortsResponse
-	11, // 26: unibridge.driver.v1.SwitchService.ApplyPorts:output_type -> unibridge.driver.v1.ApplyPortsResponse
-	14, // 27: unibridge.driver.v1.SystemService.CurrentSystem:output_type -> unibridge.driver.v1.CurrentSystemResponse
-	16, // 28: unibridge.driver.v1.SystemService.PlanSystem:output_type -> unibridge.driver.v1.PlanSystemResponse
-	18, // 29: unibridge.driver.v1.SystemService.ApplySystem:output_type -> unibridge.driver.v1.ApplySystemResponse
-	21, // [21:30] is the sub-list for method output_type
-	12, // [12:21] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	27, // 0: unibridge.driver.v1.DescribeResponse.info:type_name -> unibridge.model.v1.TargetInfo
+	28, // 1: unibridge.driver.v1.GetSwitchInfoResponse.info:type_name -> unibridge.model.v1.SwitchInfo
+	29, // 2: unibridge.driver.v1.CollectPortsResponse.snapshot:type_name -> unibridge.model.v1.SwitchSnapshot
+	30, // 3: unibridge.driver.v1.PlanPortsRequest.desired:type_name -> unibridge.model.v1.SwitchConfig
+	31, // 4: unibridge.driver.v1.PlanPortsResponse.plan:type_name -> unibridge.model.v1.SwitchPlan
+	31, // 5: unibridge.driver.v1.ApplyPortsRequest.plan:type_name -> unibridge.model.v1.SwitchPlan
+	32, // 6: unibridge.driver.v1.ApplyPortsResponse.result:type_name -> unibridge.model.v1.ApplyResult
+	33, // 7: unibridge.driver.v1.GetWirelessInfoResponse.info:type_name -> unibridge.model.v1.WirelessInfo
+	34, // 8: unibridge.driver.v1.CollectWirelessResponse.snapshot:type_name -> unibridge.model.v1.WirelessSnapshot
+	35, // 9: unibridge.driver.v1.PlanWirelessRequest.desired:type_name -> unibridge.model.v1.WirelessConfig
+	36, // 10: unibridge.driver.v1.PlanWirelessResponse.plan:type_name -> unibridge.model.v1.WirelessPlan
+	36, // 11: unibridge.driver.v1.ApplyWirelessRequest.plan:type_name -> unibridge.model.v1.WirelessPlan
+	32, // 12: unibridge.driver.v1.ApplyWirelessResponse.result:type_name -> unibridge.model.v1.ApplyResult
+	37, // 13: unibridge.driver.v1.CurrentSystemResponse.config:type_name -> unibridge.model.v1.SystemConfig
+	37, // 14: unibridge.driver.v1.PlanSystemRequest.desired:type_name -> unibridge.model.v1.SystemConfig
+	38, // 15: unibridge.driver.v1.PlanSystemResponse.plan:type_name -> unibridge.model.v1.SystemPlan
+	38, // 16: unibridge.driver.v1.ApplySystemRequest.plan:type_name -> unibridge.model.v1.SystemPlan
+	32, // 17: unibridge.driver.v1.ApplySystemResponse.result:type_name -> unibridge.model.v1.ApplyResult
+	0,  // 18: unibridge.driver.v1.TargetService.Describe:input_type -> unibridge.driver.v1.DescribeRequest
+	2,  // 19: unibridge.driver.v1.TargetService.Health:input_type -> unibridge.driver.v1.HealthRequest
+	4,  // 20: unibridge.driver.v1.SwitchService.GetSwitchInfo:input_type -> unibridge.driver.v1.GetSwitchInfoRequest
+	6,  // 21: unibridge.driver.v1.SwitchService.CollectPorts:input_type -> unibridge.driver.v1.CollectPortsRequest
+	8,  // 22: unibridge.driver.v1.SwitchService.PlanPorts:input_type -> unibridge.driver.v1.PlanPortsRequest
+	10, // 23: unibridge.driver.v1.SwitchService.ApplyPorts:input_type -> unibridge.driver.v1.ApplyPortsRequest
+	13, // 24: unibridge.driver.v1.WirelessService.GetWirelessInfo:input_type -> unibridge.driver.v1.GetWirelessInfoRequest
+	15, // 25: unibridge.driver.v1.WirelessService.CollectWireless:input_type -> unibridge.driver.v1.CollectWirelessRequest
+	17, // 26: unibridge.driver.v1.WirelessService.PlanWireless:input_type -> unibridge.driver.v1.PlanWirelessRequest
+	19, // 27: unibridge.driver.v1.WirelessService.ApplyWireless:input_type -> unibridge.driver.v1.ApplyWirelessRequest
+	21, // 28: unibridge.driver.v1.SystemService.CurrentSystem:input_type -> unibridge.driver.v1.CurrentSystemRequest
+	23, // 29: unibridge.driver.v1.SystemService.PlanSystem:input_type -> unibridge.driver.v1.PlanSystemRequest
+	25, // 30: unibridge.driver.v1.SystemService.ApplySystem:input_type -> unibridge.driver.v1.ApplySystemRequest
+	1,  // 31: unibridge.driver.v1.TargetService.Describe:output_type -> unibridge.driver.v1.DescribeResponse
+	3,  // 32: unibridge.driver.v1.TargetService.Health:output_type -> unibridge.driver.v1.HealthResponse
+	5,  // 33: unibridge.driver.v1.SwitchService.GetSwitchInfo:output_type -> unibridge.driver.v1.GetSwitchInfoResponse
+	7,  // 34: unibridge.driver.v1.SwitchService.CollectPorts:output_type -> unibridge.driver.v1.CollectPortsResponse
+	9,  // 35: unibridge.driver.v1.SwitchService.PlanPorts:output_type -> unibridge.driver.v1.PlanPortsResponse
+	11, // 36: unibridge.driver.v1.SwitchService.ApplyPorts:output_type -> unibridge.driver.v1.ApplyPortsResponse
+	14, // 37: unibridge.driver.v1.WirelessService.GetWirelessInfo:output_type -> unibridge.driver.v1.GetWirelessInfoResponse
+	16, // 38: unibridge.driver.v1.WirelessService.CollectWireless:output_type -> unibridge.driver.v1.CollectWirelessResponse
+	18, // 39: unibridge.driver.v1.WirelessService.PlanWireless:output_type -> unibridge.driver.v1.PlanWirelessResponse
+	20, // 40: unibridge.driver.v1.WirelessService.ApplyWireless:output_type -> unibridge.driver.v1.ApplyWirelessResponse
+	22, // 41: unibridge.driver.v1.SystemService.CurrentSystem:output_type -> unibridge.driver.v1.CurrentSystemResponse
+	24, // 42: unibridge.driver.v1.SystemService.PlanSystem:output_type -> unibridge.driver.v1.PlanSystemResponse
+	26, // 43: unibridge.driver.v1.SystemService.ApplySystem:output_type -> unibridge.driver.v1.ApplySystemResponse
+	31, // [31:44] is the sub-list for method output_type
+	18, // [18:31] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_unibridge_driver_v1_driver_proto_init() }
@@ -1033,9 +1452,9 @@ func file_unibridge_driver_v1_driver_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_unibridge_driver_v1_driver_proto_rawDesc), len(file_unibridge_driver_v1_driver_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   19,
+			NumMessages:   27,
 			NumExtensions: 0,
-			NumServices:   3,
+			NumServices:   4,
 		},
 		GoTypes:           file_unibridge_driver_v1_driver_proto_goTypes,
 		DependencyIndexes: file_unibridge_driver_v1_driver_proto_depIdxs,
