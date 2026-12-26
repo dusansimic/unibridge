@@ -3,7 +3,9 @@
 package core_test
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dusansimic/unibridge/internal/config"
@@ -13,7 +15,7 @@ import (
 )
 
 // TestMikroTikPush runs the engine with the mikrotik driver and a fake device: a held first push is approved and
-// written, and the same push again makes no new plan.
+// written, and the same push again makes no new plan. Then UniFi blocks all VLANs of one port and disables another one.
 func TestMikroTikPush(t *testing.T) {
 	d := mikrotiktest.Start(t)
 	d.DefaultLayout()
@@ -75,5 +77,26 @@ func TestMikroTikPush(t *testing.T) {
 	waitFor(t, "v2 reported", func() bool { return h.ctl.reported() == "v2" })
 	if h.unit().HeldPlanID != 0 || len(h.plans("")) != plans || len(d.Writes()) != 0 {
 		t.Fatalf("the same push again: held %d, plans %d, writes %v", h.unit().HeldPlanID, len(h.plans("")), d.Writes())
+	}
+
+	h.pushAndApprove("v3", disableWithoutLines(blockAll(demoCfg(t), 3), 5))
+	for _, port := range []string{"ether3", "ether5"} {
+		if p, _ := d.Port(port); p.FrameTypes != "admit-only-vlan-tagged" || !p.IngressFiltering || p.Disabled != (port == "ether5") {
+			t.Fatalf("%s: %+v, want no VLAN", port, p)
+		}
+		for _, r := range d.Rows() {
+			if slices.Contains(r.Tagged, port) || slices.Contains(r.Untagged, port) {
+				t.Fatalf("%s is still in %+v", port, r)
+			}
+		}
+	}
+	if l, _ := h.ctl.LastInform(); strings.Contains(fmt.Sprint(l.Fields["commit_errors"]), "switch.port.3") {
+		t.Fatalf("commit errors: %v", l.Fields["commit_errors"])
+	}
+	h.pushAndApprove("v4", demoCfg(t))
+	for port, vlan := range map[string]int{"ether3": 10, "ether5": 20} {
+		if p, _ := d.Port(port); p.PVID != vlan || p.FrameTypes != "admit-all" || p.Disabled {
+			t.Fatalf("%s: %+v, want PVID %d", port, p, vlan)
+		}
 	}
 }

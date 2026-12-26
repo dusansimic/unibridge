@@ -108,6 +108,7 @@ func (t *Target) SwitchInfo(ctx context.Context, unit int32) (*modelv1.SwitchInf
 			Pvid:         true,
 			PortEnable:   true,
 			ByteCounters: true,
+			PortNoVlan:   true,
 		},
 	}
 	for i, p := range ports {

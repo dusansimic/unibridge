@@ -34,6 +34,7 @@ RouterOS. RouterOS 6 is refused.
 | `vlan_8021q` | true | Bridge VLAN filtering |
 | `vlan_max`, `vlan_id_max` | 4094 | |
 | `pvid`, `port_enable` | true | |
+| `port_no_vlan` | true | See [Port in no VLAN](#port-in-no-vlan) |
 | `byte_counters` | true | Bytes, packets and errors of each interface |
 | `port_speed` | false | The driver reads the speed, but does not write it |
 | `mirror`, `lag_static`, `lacp` | false | |
@@ -233,12 +234,26 @@ The list of ports is in the start log (see step 7) and in the port names that un
 | Port tagged in a VLAN | `tagged` of the VLAN entry | |
 | Port with no untagged VLAN | `frame-types=admit-only-vlan-tagged` | |
 | Port membership | also `ingress-filtering=yes` | Always |
-| "Allow All" (`tag_all`) | tagged in every VLAN of the table | |
+| All VLANs blocked (`no_vlan`) | In no VLAN entry, `frame-types=admit-only-vlan-tagged`, `ingress-filtering=yes` | See [Port in no VLAN](#port-in-no-vlan) |
+| "Allow All" (`tag_all`) | tagged in every VLAN of the table | A push without any VLAN changes nothing |
 | `status` (port enable) | `disabled` of `/interface/ethernet` | |
 | `speed`, `duplex` | not written | The change gets an error |
 | `mirror_port`, `lag` | not written | The change gets an error |
 | `name` | not written | Stored in unibridge only |
 | Management VLAN | read only | See [Management VLAN](#management-vlan) |
+
+### Port in no VLAN
+
+UniFi can block all VLANs of a port. It sends the same for a disabled port. The driver then takes the port out of each
+VLAN entry, lets it admit only tagged frames, and turns on ingress filtering. RouterOS drops all frames of such a
+port, in both directions. The VM tests check this with untagged, priority-tagged and tagged frames.
+
+- RouterOS always has a PVID for a port. The driver does not change it here, and does not report it: no frame gets it.
+- When you enable the port again in UniFi, UniFi sends its VLANs, and the driver sets them again.
+
+A port of a LAG is another case: the driver refuses the LAG, and the port keeps its VLANs. When UniFi then removes one of
+these VLANs, the VLAN stays on the device, and the change gets an error (`still has members`). Each later push gets this
+error again and waits for approval (`vlan-removal`). Remove the LAG in UniFi to end this.
 
 ### Apply order
 
@@ -329,13 +344,14 @@ Two more cases:
 - unibridge reaches the device through a router (the host is not in the subnet of this address). Then the VLAN is known
   only if every other address of the device is outside the bridge or on the same VLAN.
 
-When the VLAN is unknown, unibridge holds **each** PVID and membership change for approval. To avoid that, connect
-unibridge to the management subnet of the device.
+When the VLAN is unknown, unibridge holds **each** PVID and membership change, and each disable of a port, for
+approval. To avoid that, connect unibridge to the management subnet of the device.
 
 ## Errors while planning
 
-- **Permanent:** port settings that can never work (a VLAN ID out of the range 1 to 4094, or a port that is tagged and
-  untagged in one VLAN). unibridge reports them to UniFi as a commit error and does not try again.
+- **Permanent:** port settings that can never work (a VLAN ID out of the range 1 to 4094, a port that is tagged and
+  untagged in one VLAN, or a port that has VLANs and no VLAN at the same time). unibridge reports them to
+  UniFi as a commit error and does not try again.
 - **Temporary:** the device does not answer, the layout is refused, or a port number does not exist. unibridge tries the
   push again until you solve the problem.
 

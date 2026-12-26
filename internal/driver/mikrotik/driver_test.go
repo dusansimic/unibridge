@@ -165,7 +165,7 @@ func TestDescribeAndCollect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sw.GetPortCount() != 11 || sw.GetCaps().GetMgmtVlan() || !sw.GetCaps().GetByteCounters() || sw.GetCaps().GetVlanMax() != 4094 {
+	if sw.GetPortCount() != 11 || sw.GetCaps().GetMgmtVlan() || !sw.GetCaps().GetByteCounters() || !sw.GetCaps().GetPortNoVlan() || sw.GetCaps().GetVlanMax() != 4094 {
 		t.Fatalf("switch info %v", sw)
 	}
 	p2, p11 := sw.GetPorts()[1], sw.GetPorts()[10]
@@ -359,6 +359,38 @@ func TestPVIDOfTaggedOnlyPort(t *testing.T) {
 	wantPort(t, d, "ether2", 10, admitTagged)
 }
 
+// A push without VLANs says nothing about the native VLAN, so "Allow All" must not remove it.
+func TestAllowAllWithoutTable(t *testing.T) {
+	d := layout(t)
+	tg := open(t, config(d))
+	if p := plan(t, tg, desired(nil, &modelv1.PortConfig{Index: 2, TagAll: true})); len(p.GetChanges()) != 0 {
+		t.Fatalf("changes %v", p.GetChanges())
+	}
+	all := port(2, 1, ids(1), nil)
+	all.TagAll = true
+	p := plan(t, tg, desired(nil, all))
+	if len(p.GetChanges()) != 1 || p.GetChanges()[0].GetNewValue() != "U:1 T:99" {
+		t.Fatalf("changes %v", p.GetChanges())
+	}
+}
+
+// Without ingress filtering, a port in no VLAN still lets tagged frames in. So its VLANs are not known.
+func TestCollectNoVLAN(t *testing.T) {
+	d := layout(t)
+	d.Patch(menuPort, "interface", "ether2", map[string]string{"frame-types": admitTagged})
+	d.Patch(menuPort, "interface", "ether3", map[string]string{"frame-types": admitTagged, "ingress-filtering": "false"})
+	snap, err := open(t, config(d)).CollectPorts(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, noVLAN := range map[int]bool{0: false, 1: true, 2: false} {
+		pc := snap.GetConfig().GetPorts()[i]
+		if pc.GetNoVlan() != noVLAN || (pc.Pvid != nil) != (i == 0) {
+			t.Errorf("port %d: %v", i+1, pc)
+		}
+	}
+}
+
 // A change of the frame-types can let a blocked VLAN work. The texts of each membership change must show that to the
 // safety gate, also when other VLANs change in the same push.
 func TestMembershipTexts(t *testing.T) {
@@ -390,6 +422,15 @@ func TestMembershipTexts(t *testing.T) {
 		"ingress filtering and a new VLAN": {
 			ingress: "false", want: port(2, 1, ids(1), ids(20)),
 			old: "U:1 ingress-filtering=no", new: "U:1 T:20 ingress-filtering=yes",
+		},
+		"no VLAN": {
+			rows: map[string]map[string]string{"10": {"tagged": "ether2"}},
+			want: &modelv1.PortConfig{Index: 2, NoVlan: true},
+			old:  "U:1 T:10 frame-types=admit-all", new: "none frame-types=" + admitTagged,
+		},
+		"no VLAN, only the ingress filtering differs": {
+			frameTypes: admitTagged, ingress: "false", want: &modelv1.PortConfig{Index: 2, NoVlan: true},
+			old: "none ingress-filtering=no", new: "none ingress-filtering=yes",
 		},
 		"settings fit": {want: port(2, 1, ids(1), ids(20)), old: "U:1", new: "U:1 T:20"},
 	} {
@@ -695,9 +736,12 @@ func TestRefusals(t *testing.T) {
 	wantRow(t, d, 30, "ether2", "")
 
 	for name, des := range map[string]*modelv1.SwitchConfig{
-		"range":    desired(ids(1, 4095)),
-		"both":     desired(ids(1), port(2, 1, ids(1), ids(1))),
-		"tag vlan": desired(ids(1), port(2, 1, ids(1), ids(0))),
+		"range":                 desired(ids(1, 4095)),
+		"both":                  desired(ids(1), port(2, 1, ids(1), ids(1))),
+		"tag vlan":              desired(ids(1), port(2, 1, ids(1), ids(0))),
+		"no VLAN and a VLAN":    desired(ids(1), &modelv1.PortConfig{Index: 2, NoVlan: true, Tagged: ids(1)}),
+		"no VLAN and a PVID":    desired(ids(1), &modelv1.PortConfig{Index: 2, NoVlan: true, Pvid: proto.Int32(1)}),
+		"no VLAN and all VLANs": desired(ids(1), &modelv1.PortConfig{Index: 2, NoVlan: true, TagAll: true}),
 	} {
 		if _, err := tg.PlanPorts(t.Context(), 1, des); !refused(err) {
 			t.Errorf("%s: want a refusal, got %v", name, err)

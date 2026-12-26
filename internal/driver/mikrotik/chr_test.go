@@ -324,8 +324,8 @@ func (vm *chrVM) read(ether int, c *net.UDPConn) {
 	}
 }
 
-// send puts one broadcast frame into the interface ether<from>, with a VLAN tag when vlan is not 0. It returns the
-// payload that identifies the frame.
+// send puts one broadcast frame into the interface ether<from>, with a VLAN tag when vlan is not 0. A
+// negative vlan makes a priority tag (VLAN ID 0). It returns the payload that identifies the frame.
 func (vm *chrVM) send(t *testing.T, from, vlan int) []byte {
 	t.Helper()
 	vm.mu.Lock()
@@ -336,7 +336,7 @@ func (vm *chrVM) send(t *testing.T, from, vlan int) []byte {
 	f := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x00, byte(from)}
 	if vlan != 0 {
 		f = binary.BigEndian.AppendUint16(f, 0x8100)
-		f = binary.BigEndian.AppendUint16(f, uint16(vlan))
+		f = binary.BigEndian.AppendUint16(f, uint16(max(vlan, 0)))
 	}
 	f = binary.BigEndian.AppendUint16(f, frameType)
 	f = append(f, payload...)
@@ -417,6 +417,19 @@ func testFrames(t *testing.T, e *env, vm *chrVM) {
 	vm.wantFrames(t, "untagged frame into a tagged-only trunk", 4, 0, map[int]int{})
 	vm.wantFrames(t, "tagged 10 into the tagged-only trunk", 4, 10, map[int]int{2: 10, 3: 0})
 
+	// A port in no VLAN drops each frame, in both directions, also of the VLAN that is still its PVID.
+	s.applyOK(t, desired(vlanIDs(1, 10, 20, 99), noVLAN(4), trunk(3, 1, 10, 20)))
+	if p := e.api.find(t, "interface/bridge/port", "interface", "ether5"); p["pvid"] != "1" {
+		t.Errorf("ether5 pvid=%s", p["pvid"])
+	}
+	for _, tag := range []int{0, -1, 1, 10, 20, 99} {
+		vm.wantFrames(t, fmt.Sprintf("frame with tag %d into a port in no VLAN", tag), 5, tag, map[int]int{})
+	}
+	vm.wantFrames(t, "VLAN 1 towards a port in no VLAN", 4, 0, map[int]int{2: 0})
+	vm.wantFrames(t, "VLAN 10 towards a port in no VLAN", 4, 10, map[int]int{2: 10, 3: 0})
+	s.applyOK(t, desired(vlanIDs(1, 10, 20, 99), access(4, 1)))
+	vm.wantFrames(t, "VLAN 1 after the way back", 5, 0, map[int]int{2: 0, 4: 0})
+
 	// A disabled port gets and sends nothing.
 	s.applyOK(t, desired(vlanIDs(1, 10, 20, 99), disabled(2)))
 	vm.wantFrames(t, "frame into a disabled port", 3, 0, map[int]int{})
@@ -484,6 +497,18 @@ func testSeveralPorts(t *testing.T, e *env, vm *chrVM) {
 	push(s, func(n int32) *modelv1.PortConfig { return trunk(n, 1, vlan) })
 	carries("access to trunk", vlan, vlan, -1)
 	carries("access to trunk", 1, 0, 0)
+
+	// All ports into no VLAN and back. The PVID stays 1.
+	push(s, noVLAN)
+	for _, from := range ports {
+		for _, tag := range []int{0, 1, vlan} {
+			vm.wantFrames(t, fmt.Sprintf("no VLAN, tag %d", tag), int(from)+1, tag, map[int]int{})
+		}
+	}
+	vm.wantFrames(t, "VLAN 1 of the uplink towards ports in no VLAN", 2, 0, map[int]int{})
+	push(s, func(n int32) *modelv1.PortConfig { return trunk(n, 1, vlan) })
+	carries("no VLAN to trunk", vlan, vlan, -1)
+	carries("no VLAN to trunk", 1, 0, 0)
 }
 
 func testLinkState(t *testing.T, e *env, vm *chrVM) {

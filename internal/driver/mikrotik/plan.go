@@ -68,6 +68,9 @@ func checkDesired(des *modelv1.SwitchConfig) error {
 		if pc.Pvid != nil {
 			ids = append(ids, pc.GetPvid())
 		}
+		if pc.GetNoVlan() && (pc.GetTagAll() || len(ids) > 0) {
+			return fmt.Errorf("port %d has both no_vlan and VLANs", n)
+		}
 		if err := checkVLAN(ids...); err != nil {
 			return fmt.Errorf("port %d: %w", n, err)
 		}
@@ -91,13 +94,16 @@ func normalize(desired, current *modelv1.SwitchConfig) *modelv1.SwitchConfig {
 		if !pc.GetTagAll() {
 			continue
 		}
+		pc.TagAll = false
+		if len(dn.GetVlans())+len(pc.GetUntagged())+len(pc.GetTagged()) == 0 {
+			continue // a push without VLANs says nothing about the native VLAN, so it must not remove it
+		}
 		for _, v := range vlans {
 			if !slices.Contains(pc.GetUntagged(), v.GetId()) && !slices.Contains(pc.GetTagged(), v.GetId()) {
 				pc.Tagged = append(pc.Tagged, v.GetId())
 			}
 		}
 		slices.Sort(pc.Tagged)
-		pc.TagAll = false
 	}
 	return dn
 }

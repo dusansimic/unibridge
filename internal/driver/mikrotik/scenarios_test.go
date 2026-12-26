@@ -60,6 +60,7 @@ var scenarios = []struct {
 	{"describe and info", scenarioDescribe},
 	{"collect", scenarioCollect},
 	{"apply", scenarioApply},
+	{"no VLAN", scenarioNoVLAN},
 	{"layout made by hand", scenarioHandMade},
 	{"protected port and bridge", scenarioProtected},
 	{"VLAN of the device", scenarioOwnVLAN},
@@ -629,6 +630,10 @@ func tagged(index int32, ids ...int32) *modelv1.PortConfig {
 	return &modelv1.PortConfig{Index: index, Enabled: proto.Bool(true), Tagged: ids}
 }
 
+func noVLAN(index int32) *modelv1.PortConfig {
+	return &modelv1.PortConfig{Index: index, Enabled: proto.Bool(true), NoVlan: true}
+}
+
 func disabled(index int32) *modelv1.PortConfig {
 	return &modelv1.PortConfig{Index: index, Enabled: proto.Bool(false)}
 }
@@ -799,7 +804,7 @@ func scenarioDescribe(t *testing.T, e *env) {
 	if sw.GetPortCount() != int32(len(e.ports)) || !slices.Equal(names, e.ports) {
 		t.Errorf("ports %d %v, want %v", sw.GetPortCount(), names, e.ports)
 	}
-	caps := &modelv1.Capabilities{Vlan_8021Q: true, VlanMax: 4094, VlanIdMax: 4094, Pvid: true, PortEnable: true, ByteCounters: true}
+	caps := &modelv1.Capabilities{Vlan_8021Q: true, VlanMax: 4094, VlanIdMax: 4094, Pvid: true, PortEnable: true, ByteCounters: true, PortNoVlan: true}
 	if !proto.Equal(sw.GetCaps(), caps) {
 		t.Errorf("capabilities %v, want %v", sw.GetCaps(), caps)
 	}
@@ -971,6 +976,77 @@ func scenarioApply(t *testing.T, e *env) {
 			t.Errorf("after the restore:\n%v\nwant:\n%v", got, original)
 		}
 	})
+}
+
+// scenarioNoVLAN takes ports out of every VLAN and puts them back.
+func scenarioNoVLAN(t *testing.T, e *env) {
+	e.reset(t)
+	s := e.session(t)
+	// Port 4 is not managed in the next pushes. It had all VLANs before.
+	all := trunk(4, 1)
+	all.TagAll = true
+	s.applyOK(t, desired(vlanIDs(1, 10, 20, 99), access(2, 20), trunk(3, 1, 10, 20), all))
+	unmanaged := &modelv1.PortConfig{Index: 4, Enabled: proto.Bool(true)}
+
+	wantNone := func(name string) {
+		t.Helper()
+		pc := portConfig(t, s.collect(t).GetConfig(), e.number(name))
+		if !pc.GetNoVlan() || pc.Pvid != nil || len(pc.GetUntagged())+len(pc.GetTagged()) != 0 {
+			t.Errorf("%s: %v, want no VLAN", name, pc)
+		}
+		for _, r := range e.api.list(t, "interface/bridge/vlan") {
+			if slices.Contains(strings.Split(r["tagged"]+","+r["untagged"], ","), name) {
+				t.Errorf("%s is in the entry %v", name, r)
+			}
+		}
+		if p := e.api.find(t, "interface/bridge/port", "interface", name); p["frame-types"] != "admit-only-vlan-tagged" || p["ingress-filtering"] != "true" {
+			t.Errorf("%s: %s", name, props(p, "frame-types", "ingress-filtering"))
+		}
+	}
+
+	// UniFi sends "disabled" and "no VLAN" together. VLAN 40 is new.
+	off := noVLAN(3)
+	off.Enabled = proto.Bool(false)
+	plan := s.applyOK(t, desired(vlanIDs(1, 10, 20, 40, 99), noVLAN(2), off, unmanaged))
+	for _, port := range []int32{2, 3} {
+		c := findChanges(plan, modelv1.ChangeKind_CHANGE_KIND_PORT_MEMBERSHIP, port, 0)
+		if len(c) != 1 || strings.Fields(plan.GetChanges()[c[0]].GetNewValue())[0] != "none" {
+			t.Errorf("port %d: changes %v", port, plan.GetChanges())
+		}
+	}
+	wantNone("ether3")
+	wantNone("ether4")
+	if v := e.api.find(t, "interface/ethernet", "name", "ether4")["disabled"]; v != "true" {
+		t.Errorf("ether4 disabled=%s", v)
+	}
+	wantPort(t, s.collect(t).GetConfig(), 4, 1, []int32{1}, []int32{10, 20, 99})
+
+	// A port that is not managed keeps VLAN 20, so the VLAN stays.
+	without20 := desired(vlanIDs(1, 10, 40, 99), noVLAN(2), off, unmanaged)
+	plan = s.plan(t, without20)
+	res := s.apply(t, plan)
+	if countErrors(res) != 1 || !strings.Contains(res.GetResults()[0].GetError(), "still has members: ether5") {
+		t.Errorf("delete of VLAN 20: %v", res.GetResults())
+	}
+	wantPort(t, s.collect(t).GetConfig(), 4, 1, []int32{1}, []int32{10, 20, 99})
+
+	// ether3 still has the PVID 20. That must not keep VLAN 20.
+	if p := e.api.find(t, "interface/bridge/port", "interface", "ether3"); p["pvid"] != "20" {
+		t.Errorf("ether3 pvid=%s", p["pvid"])
+	}
+	without20.Ports[2] = trunk(4, 1, 10)
+	s.applyOK(t, without20)
+	if vlans := vlanList(s.collect(t).GetConfig()); vlans != "1 10:office 40 99" {
+		t.Errorf("VLANs %q", vlans)
+	}
+	wantNone("ether3")
+
+	// And back. The first one needs no other PVID.
+	s.applyOK(t, desired(vlanIDs(1, 10, 20, 40, 99), access(2, 20), trunk(3, 1, 10), noVLAN(4)))
+	cfg := s.collect(t).GetConfig()
+	wantPort(t, cfg, 2, 20, []int32{20}, nil)
+	wantPort(t, cfg, 3, 1, []int32{1}, []int32{10})
+	wantNone("ether5")
 }
 
 // scenarioHandMade starts with a layout as the MikroTik manual shows it (untagged ports listed in the entries) and

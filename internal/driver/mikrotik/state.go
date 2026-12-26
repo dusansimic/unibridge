@@ -503,9 +503,15 @@ func (st *state) config() *modelv1.SwitchConfig {
 		en := p.Disabled != "true"
 		pc := &modelv1.PortConfig{Index: int32(i + 1), Enabled: &en}
 		if p.bridge != nil {
-			pvid := int32(p.bridge.pvid)
 			tagged, untagged := st.membership(p.Name)
-			pc.Pvid, pc.Tagged, pc.Untagged = &pvid, tagged.sorted(), untagged.sorted()
+			pc.Tagged, pc.Untagged = tagged.sorted(), untagged.sorted()
+			if len(tagged)+len(untagged) > 0 {
+				pvid := int32(p.bridge.pvid)
+				pc.Pvid = &pvid
+			} else {
+				// RouterOS still has a PVID, but no frame gets it. Without ingress filtering, tagged frames come in.
+				pc.NoVlan = p.bridge.ingress
+			}
 		}
 		cfg.Ports = append(cfg.Ports, pc)
 	}

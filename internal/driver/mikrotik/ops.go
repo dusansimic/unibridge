@@ -122,7 +122,11 @@ func frameTypesFor(tagged, untagged vlanSet, current string) string {
 	return current
 }
 
-func managed(pc *modelv1.PortConfig) bool { return len(pc.GetUntagged())+len(pc.GetTagged()) > 0 }
+// managed reports whether pc says which VLANs the port has. With no_vlan it has none: then the port is in no VLAN table
+// entry, admits only tagged frames and has ingress filtering, so RouterOS drops all its frames.
+func managed(pc *modelv1.PortConfig) bool {
+	return pc.GetNoVlan() || len(pc.GetUntagged())+len(pc.GetTagged()) > 0
+}
 
 func desiredPorts(des *modelv1.SwitchConfig) map[int32]*modelv1.PortConfig {
 	out := map[int32]*modelv1.PortConfig{}
