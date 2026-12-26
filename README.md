@@ -52,6 +52,7 @@ simulated switches. CI runs both.
 | Inform session, adoption, state report (UniFi Network 10.6 and 11.1) | works, tested with real controllers in containers (`mise run e2e`) |
 | `sim` driver | works |
 | `tplink-ess` driver (TL-SG108E V6): VLAN, PVID, port enable, speed, mirror, static LAG | works in unit tests and on the author's switch; read `docs/drivers/tplink-ess.md` first |
+| `linux-bridge` driver (Linux bridge or DSA switch): VLAN, PVID, port enable | works with a kernel bridge in tests; **not tested on real switch hardware**, read `docs/drivers/linux-bridge.md` first |
 | Safety gate: plans are held for approval (first push, wide change, management VLAN path, VLAN removal, VLAN mode change) | works |
 | Protected ports (the uplink is always protected) | works |
 | Admin API, sessions, users, event stream | works |
@@ -60,7 +61,7 @@ simulated switches. CI runs both.
 | SQLite storage with migrations, backup command | works |
 | Container image (amd64 and arm64) | works, see `docs/deploy.md` |
 | Debian package with systemd service (amd64 and arm64) | works in tests; not yet tested on a real Raspberry Pi, see `docs/deploy.md` |
-| Other drivers (any non-TP-Link device) | not yet; see `docs/adding-a-driver.md` |
+| Other drivers | not yet; see `docs/adding-a-driver.md` |
 | Routers, access points, PoE, port statistics beyond packet counters | not yet |
 | OAuth login, Postgres storage | not yet |
 | Re-adoption flow tested end to end against a real controller | not yet |
@@ -84,7 +85,8 @@ simulated switches. CI runs both.
 - Deploy with a container or a Debian package: [`docs/deploy.md`](docs/deploy.md)
 - Make a release: [`docs/releasing.md`](docs/releasing.md)
 - Dev controller and e2e test: [`docs/dev-controller.md`](docs/dev-controller.md)
-- Hardware notes: [`docs/hardware.md`](docs/hardware.md), driver: [`docs/drivers/tplink-ess.md`](docs/drivers/tplink-ess.md)
+- Hardware notes: [`docs/hardware.md`](docs/hardware.md), drivers: [`docs/drivers/tplink-ess.md`](docs/drivers/tplink-ess.md),
+  [`docs/drivers/linux-bridge.md`](docs/drivers/linux-bridge.md)
 - Write a driver: [`docs/adding-a-driver.md`](docs/adding-a-driver.md)
 - Upgrade the controller: [`docs/upgrade-unifi.md`](docs/upgrade-unifi.md)
 

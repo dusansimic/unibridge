@@ -297,8 +297,8 @@ func lastSim() *sim.Sim {
 	return simLast
 }
 
-// sim returns the simulated device, in this process or behind the sidecar.
-func (h *harness) sim() *sim.Sim {
+// sim returns the device, in this process or behind the sidecar.
+func (h *harness) sim() testDevice {
 	if h.side != nil {
 		return h.side.dev
 	}

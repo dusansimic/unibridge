@@ -75,7 +75,12 @@ jobs:
             ~/.cache/go-build
           key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
+      # The linux-bridge tests make user namespaces, which Ubuntu restricts with AppArmor.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: mise run test:go
+        env:
+          UB_REQUIRE_NETNS: "1" # fail, do not skip
       - run: mise run test:scripts
       - name: Coverage summary
         run: |

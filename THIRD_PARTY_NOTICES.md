@@ -22,6 +22,8 @@ dependencies are installed by pnpm (see `web/pnpm-lock.yaml`) and are permissive
 | `github.com/mfridman/interpolate` | v0.2.0 | MIT | Copyright (c) 2014-2017 Buildkite Pty Ltd |
 | `github.com/pressly/goose/v3` | v3.30.2 | MIT | Copyright (c) 2012 Liam Staskawicz, (c) 2016 Vojtech Vitek |
 | `github.com/remyoudompheng/bigfft` | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause | Copyright (c) 2012 The Go Authors |
+| `github.com/vishvananda/netlink` | v1.3.1 | Apache-2.0 | Copyright 2014 Vishvananda Ishaya, 2014 Docker, Inc |
+| `github.com/vishvananda/netns` | v0.0.5 | Apache-2.0 | Copyright 2014 Vishvananda Ishaya, 2014 Docker, Inc |
 | `go.uber.org/multierr` | v1.11.0 | MIT | Copyright (c) 2017-2021 Uber Technologies, Inc |
 | `go.yaml.in/yaml/v3` | v3.0.6 | MIT and Apache-2.0 | Copyright (c) 2006-2011 Kirill Simonov, (c) 2011-2019 Canonical Ltd |
 | `golang.org/x/crypto` | v0.62.0 | BSD-3-Clause | Copyright 2009 The Go Authors |

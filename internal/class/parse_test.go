@@ -327,6 +327,12 @@ func TestPortKeysGatedByCaps(t *testing.T) {
 	if len(p.Rejected) != 0 {
 		t.Fatalf("unexpected rejection %v", p.Rejected)
 	}
+	// Neither is the VLAN that the device uses now.
+	uc.MgmtVLAN = 99
+	p = parse(t, uc, "switch.managementvlan=99")
+	if len(p.Rejected) != 0 {
+		t.Fatalf("unexpected rejection %v", p.Rejected)
+	}
 }
 
 func TestSpeedParsing(t *testing.T) {
