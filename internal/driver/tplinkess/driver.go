@@ -96,7 +96,7 @@ func New(cfg driver.TargetConfig) (*Target, error) {
 	return t, nil
 }
 
-// hostRe has the characters of an IPv4 address or a host name. The Go resolver refuses a name with another one.
+// hostRe has the characters of an IPv4 address or a host name. A host name has no other ones, see hosts(5).
 var hostRe = regexp.MustCompile(`^[A-Za-z0-9._-]*$`)
 
 func clientConfig(cfg driver.TargetConfig) (escp.Config, model.PortSet, error) {

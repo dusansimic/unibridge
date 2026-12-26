@@ -174,7 +174,7 @@ func Read(path string) ([]byte, error) {
 func Parse(data []byte, lookup Lookup) (*Config, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("config: parse yaml: %w", hideValues(err, nil))
+		return nil, fmt.Errorf("config: parse yaml: %w", hideValues(err, data, nil))
 	}
 	if err := checkTags(&root); err != nil {
 		return nil, err
@@ -202,7 +202,7 @@ func Parse(data []byte, lookup Lookup) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(expanded))
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("config: decode: %w", hideValues(err, fromEnv))
+		return nil, fmt.Errorf("config: decode: %w", hideValues(err, data, fromEnv))
 	}
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
@@ -238,15 +238,15 @@ var (
 	yamlValue  = regexp.MustCompile("(?ms)`(.*?)` into (\\S+)$")
 	yamlScalar = regexp.MustCompile(`^(u?int\d*|bool|time\.Duration)$`)
 	yamlField  = regexp.MustCompile(`field .* not found in type config\.Credentials`)
-	yamlName   = regexp.MustCompile(`(?s)field (.*?) not found in type (\S+)`)
-	yamlNameOK = regexp.MustCompile(`^[\w.-]+$`)
+	yamlName   = regexp.MustCompile(`(?s)field .*? not found in type (\S+)`)
+	yamlTwice  = regexp.MustCompile(`(?s)mapping key .*? already defined at`)
 	yamlAnchor = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
 )
 
 // hideValues removes the values from a YAML error that can be a secret in the wrong place: a value from the environment,
 // a value where a list or an object must be, a field of credentials, a part of a value that
 // YAML cut at a comma, and a value that starts with "*". The value of a number or a time stays.
-func hideValues(err error, fromEnv []string) error {
+func hideValues(err error, data []byte, fromEnv []string) error {
 	s := yamlValue.ReplaceAllStringFunc(err.Error(), func(m string) string {
 		p := yamlValue.FindStringSubmatch(m)
 		start := strings.TrimSuffix(p[1], "...") // yaml cuts a long value
@@ -257,9 +257,12 @@ func hideValues(err error, fromEnv []string) error {
 	})
 	s = yamlForced.ReplaceAllString(s, "cannot decode `"+redact.Mask+"` as a $1")
 	s = yamlField.ReplaceAllLiteralString(s, "credentials can have only username_env and password_env")
-	// In { address: https://a:x,y@host }, YAML takes "y@host" as a field. With more commas, the other names are also parts.
-	if slices.ContainsFunc(yamlName.FindAllStringSubmatch(s, -1), func(m []string) bool { return !yamlNameOK.MatchString(m[1]) }) {
-		s = yamlName.ReplaceAllString(s, "field "+redact.Mask+" not found in type $2 (a value with a comma needs quotes)")
+	// In { address: https://a:x,y@host }, YAML cuts the value at the comma, and "y@host" is a field. The "@" can also be in
+	// the value of that field, so no name is sure.
+	if bytes.Contains(data, []byte("@")) || bytes.Contains(data, []byte("%40")) {
+		const why = " (not shown because the config has an @; a value with a comma needs quotes)"
+		s = yamlName.ReplaceAllString(s, "field "+redact.Mask+" not found in type $1"+why)
+		s = yamlTwice.ReplaceAllLiteralString(s, "mapping key "+redact.Mask+why+" already defined at")
 	}
 	return errors.New(yamlAnchor.ReplaceAllLiteralString(s, "a value that starts with * needs quotes"))
 }
