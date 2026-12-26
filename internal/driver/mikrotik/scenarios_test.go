@@ -1261,6 +1261,11 @@ func scenarioMgmtVLAN(t *testing.T, e *env) {
 	e.api.remove(t, "ip/address", id)
 	e.api.add(t, "ip/address", map[string]string{"address": "127.0.0.1/32", "interface": "bridge"})
 	current(1, "address on the bridge")
+
+	// The bridge handles a frame with a service tag as untagged, so the VLAN is not the one of the interface.
+	e.api.set(t, "interface/vlan", e.api.find(t, "interface/vlan", "name", "mgmt")[".id"], map[string]string{"use-service-tag": "true"})
+	e.api.set(t, "ip/address", e.api.find(t, "ip/address", "address", "127.0.0.1/32")[".id"], map[string]string{"interface": "mgmt"})
+	current(0, "address on a VLAN interface with a service tag")
 	if n := s.writeCount(); n != 0 {
 		t.Error("the system facet wrote to the device")
 	}
@@ -1347,18 +1352,18 @@ func scenarioBlockedVLAN(t *testing.T, e *env) {
 	s.applyOK(t, want)
 }
 
-// scenarioOddNames renames two interfaces to names that the monitor command does not take as names.
+// scenarioOddNames renames two interfaces. The monitor command does not take the name "1" as a name.
 func scenarioOddNames(t *testing.T, e *env) {
 	e.reset(t)
 	ids := map[string]string{}
-	for from, to := range map[string]string{"ether3": `a"b`, "ether4": "1"} {
+	for from, to := range map[string]string{"ether3": "a b", "ether4": "1"} {
 		id := e.api.find(t, "interface/ethernet", "name", from)[".id"]
 		e.api.set(t, "interface/ethernet", id, map[string]string{"name": to})
 		t.Cleanup(func() { e.api.set(t, "interface/ethernet", id, map[string]string{"name": from}) })
 		ids[to] = id
 	}
 	named := *e
-	named.ports = []string{"ether2", `a"b`, "1", "ether5", "ether6"}
+	named.ports = []string{"ether2", "a b", "1", "ether5", "ether6"}
 	snap := named.session(t).collect(t)
 	for name, id := range ids {
 		var mon []map[string]string
@@ -1380,11 +1385,11 @@ func scenarioUnsafeNames(t *testing.T, e *env) {
 	id := e.api.find(t, "interface/ethernet", "name", "ether3")[".id"]
 	uplink := e.api.find(t, "interface/ethernet", "name", "ether2")[".id"]
 	t.Cleanup(func() { e.api.set(t, "interface/ethernet", id, map[string]string{"name": "ether3"}) })
-	for _, name := range []string{uplink, " ether2", `"ether2"`} {
+	for _, name := range []string{uplink, " ether2", `"ether2"`, `x"ether2`, "{ether2}", "-{ether2"} {
 		e.api.set(t, "interface/ethernet", id, map[string]string{"name": name})
 		// ether3 is not in the list of ports here, but it is a port of the bridge.
 		_, err := e.open(t, e.url, []int32{1}, map[string]string{"ports": "ether2,ether4"})
-		if err == nil || !strings.Contains(err.Error(), strconv.Quote(name)+" has a comma") {
+		if err == nil || !strings.Contains(err.Error(), strconv.Quote(name)+" is not safe") {
 			t.Errorf("name %q: error %v", name, err)
 		}
 	}

@@ -98,6 +98,7 @@ func TestCHR(t *testing.T) {
 		{"counters", testCounters},
 		{"tls", testTLS},
 		{"read-only user", testReadOnlyUser},
+		{"interface names", testInterfaceNames},
 		// This test moves the management path of the VM, so it is the last one.
 		{"management path", testManagementPath},
 	} {
@@ -622,6 +623,33 @@ func (e *env) deviceState(t *testing.T) string {
 	}
 	sort.Strings(lines)
 	return strings.Join(lines, "\n")
+}
+
+// ---- interface names ----
+
+// testInterfaceNames writes names with each pair of the special characters that the driver allows into a VLAN table
+// entry. RouterOS must take each name as it is: another reading can put the protected port into the VLAN.
+func testInterfaceNames(t *testing.T, e *env, _ *chrVM) {
+	e.reset(t)
+	const special = " _.:/+()<>@#=~-"
+	names := []string{"<ether2", "_ether2", "<ether2>", "0", "1", "ether02", "ETHER2", "all1", "true"}
+	for _, a := range special {
+		names = append(names, fmt.Sprintf("ether2%cether4", a))
+		for _, b := range special {
+			names = append(names, fmt.Sprintf("x%c%cether2", a, b), fmt.Sprintf("ether2%c%c", a, b), fmt.Sprintf("x%cether2%cx", a, b))
+		}
+	}
+	port := e.api.find(t, "interface/ethernet", "name", "ether3")[".id"]
+	t.Cleanup(func() { e.api.set(t, "interface/ethernet", port, map[string]string{"name": "ether3"}) })
+	row := e.api.add(t, "interface/bridge/vlan", map[string]string{"bridge": "bridge", "vlan-ids": "777"})
+	for _, name := range names {
+		e.api.set(t, "interface/ethernet", port, map[string]string{"name": name})
+		e.api.set(t, "interface/bridge/vlan", row, map[string]string{"tagged": "ether5," + name})
+		if got := e.api.find(t, "interface/bridge/vlan", "vlan-ids", "777")["tagged"]; got != "ether5,"+name {
+			t.Errorf("name %q: tagged = %q", name, got)
+		}
+	}
+	t.Log(len(names), "names")
 }
 
 // ---- management path ----

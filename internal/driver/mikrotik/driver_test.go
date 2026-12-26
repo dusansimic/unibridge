@@ -207,10 +207,10 @@ func TestDescribeAndCollect(t *testing.T) {
 	}
 }
 
-// The monitor command takes IDs: RouterOS reads the name "1" as a position, and finds no name with a quote.
+// The monitor command takes IDs: RouterOS reads the name "1" as a position.
 func TestOddInterfaceNames(t *testing.T) {
 	d := layout(t)
-	for name, tc := range map[string]struct{ to, rate string }{"ether2": {"1", "100Mbps"}, "ether3": {`a"b`, "2.5Gbps"}} {
+	for name, tc := range map[string]struct{ to, rate string }{"ether2": {"1", "100Mbps"}, "ether3": {"a b", "2.5Gbps"}} {
 		d.SetRate(name, tc.rate, true)
 		d.SetSupported(name, strings.TrimSuffix(tc.rate, "bps")+"-baseT-full")
 		d.Patch(menuEthernet, "name", name, map[string]string{"name": tc.to})
@@ -947,11 +947,14 @@ func TestOpenRefuses(t *testing.T) {
 		{name: "several IDs", setup: row(map[string]string{"vlan-ids": "10-12"}), want: "one entry for each VLAN"},
 		{name: "disabled entry", setup: row(map[string]string{"vlan-ids": "10", "disabled": "true"}), want: "is disabled"},
 		{name: "comma", setup: func(d *dev) { d.Patch(menuEthernet, "name", "ether2", map[string]string{"name": "a,b"}) }, want: "comma"},
-		{name: "bridge name", setup: bridge(map[string]string{"name": "*1"}), want: `interface "*1"`},
+		{name: "comma in another interface", setup: func(d *dev) {
+			d.Patch(menuEthernet, "name", "ether8", map[string]string{"name": "ether1,ether3"})
+		}, cfg: func(c *driver.TargetConfig) { c.Options["ports"] = "ether1,ether2" }, want: "comma"},
+		{name: "bridge name", setup: bridge(map[string]string{"name": "*1"}), want: `interface name "*1"`},
 		{name: "name of a foreign member", setup: func(d *dev) {
 			d.Patch(menuEthernet, "name", "ether8", map[string]string{"name": "*2"})
 			row(map[string]string{"vlan-ids": "10", "tagged": "*2"})(d)
-		}, cfg: func(c *driver.TargetConfig) { c.Options["ports"] = "ether1,ether2" }, want: `interface "*2"`},
+		}, cfg: func(c *driver.TargetConfig) { c.Options["ports"] = "ether1,ether2" }, want: `interface name "*2"`},
 		{name: "protected port", cfg: func(c *driver.TargetConfig) { c.ProtectedPorts = ids(9) }, want: "protected port 9 does not exist"},
 		{name: "version", setup: func(d *dev) { d.SetVersion("6.49.1") }, want: "needs version 7"},
 		{name: "unknown port", cfg: func(c *driver.TargetConfig) { c.Options["ports"] = "ether1,ether20" }, want: `no ethernet interface "ether20"`},

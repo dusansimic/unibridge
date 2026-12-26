@@ -203,7 +203,8 @@ The driver checks the layout at start and on each read. It does not repair a lay
 | An interface list as a bridge port, or in a VLAN table entry | Name each interface |
 | A VLAN table entry with several VLAN IDs (`vlan-ids=10,20` or `10-20`) | Make one entry for each VLAN |
 | A disabled VLAN table entry | Remove it, or enable it |
-| A bridge, a port or a VLAN member whose name has a comma or a backslash, or starts with a space, `"` or `*` | Rename it. RouterOS can read such a name as another interface, for example `*3` as an ID. |
+| An interface with a comma in its name | Rename it |
+| A bridge, a bridge port or a VLAN member with other characters in its name than letters (A to Z), digits, spaces and `_ . : / + ( ) < > @ # = ~ -`, or with another first character than a letter, a digit, `_` or `<` | Rename it. RouterOS can read such a name as another interface, for example `*3` as an ID. |
 
 A disabled interface is not a problem: a port that unibridge disables stays in the bridge.
 
@@ -309,12 +310,17 @@ VLAN from the IP address that it connects to:
 | The address of the connection is on | Management VLAN |
 | --- | --- |
 | A VLAN interface on the bridge | Its `vlan-id` |
+| A VLAN interface on the bridge with `use-service-tag=yes` | unknown |
 | The bridge interface | The `pvid` of the bridge |
 | The bridge interface with `frame-types=admit-only-vlan-tagged` | unknown |
 | Another path (for example a port that is not in the bridge), or an address that the device does not have (NAT, port forward) | unknown |
 
-When unibridge reaches the device through a router (the host is not in the subnet of this address), the VLAN is known
-only if every other address of the device is outside the bridge or on the same VLAN. Else it is unknown.
+Two more cases:
+
+- The host of unibridge is also in the subnet of another address of the device, and that address is on another VLAN or
+  outside the bridge. Then the VLAN is unknown.
+- unibridge reaches the device through a router (the host is not in the subnet of this address). Then the VLAN is known
+  only if every other address of the device is outside the bridge or on the same VLAN.
 
 When the VLAN is unknown, unibridge holds **each** PVID and membership change for approval. To avoid that, connect
 unibridge to the management subnet of the device.
