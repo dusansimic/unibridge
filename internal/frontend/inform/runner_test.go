@@ -576,6 +576,82 @@ func TestResumeKeepsAdoption(t *testing.T) {
 	}
 }
 
+// Network 10.6.109 takes over an unknown version that comes soon after a push, and then sends nothing while the device
+// reports it. It sends the config with that version when the device reports another one.
+func TestResumeWithoutConfigAsksUntilItComes(t *testing.T) {
+	c := informtest.New(t)
+	known, sends := "v1", false
+	c.FallbackFunc(func(in informtest.Inform) informtest.Reply {
+		if in.Key == inform.DefaultKey {
+			return informtest.JSON(adoptReply("v1"))
+		}
+		ver, _ := in.Fields["cfgversion"].(string)
+		switch {
+		case ver == known:
+		case !sends:
+			known, sends = ver, true
+		default:
+			return informtest.JSON(fmt.Sprintf(`{"_type":"setparam","cfgversion":%q,"system_cfg":"a=1\n"}`, known))
+		}
+		return informtest.JSON(`{"_type":"noop"}`)
+	})
+	first := adoptedRunner(t, c, &recorder{}, Options{})
+	saved := SavedState{SessionState: first.SessionState()}.WithoutConfig()
+	r := NewRunner(Options{Descriptor: testIdentity(t).Descriptor, InformURL: c.URL(), Resume: &saved})
+	var got []string
+	inform := func() {
+		r.InformOnce(t.Context())
+		l, _ := c.LastInform()
+		got = append(got, fmt.Sprint(l.Fields["cfgversion"]))
+	}
+	inform()
+	inform()
+	ver, cfg, ok := r.Pending()
+	if !ok || ver != noVersion || cfg != "a=1\n" {
+		t.Fatalf("pending %q %q %v after %q", ver, cfg, ok, got)
+	}
+	inform() // the version stays while the push waits
+	if err := r.MarkApplied(ver, cfg); err != nil {
+		t.Fatal(err)
+	}
+	inform()
+	inform()
+	if want := []string{"?", "0", "0", "?", "?"}; !slices.Equal(got, want) {
+		t.Fatalf("reported %q, want %q", got, want)
+	}
+}
+
+// The controller can send a config with the version that a device with a part of a push reports.
+func TestPartOfAPushNeverReportsTheWantedVersion(t *testing.T) {
+	for _, wanted := range []string{"v1", partVersion, noVersion} {
+		st := inform.SessionState{Key: testKey, Adopted: true, CfgVersion: wanted, SystemCfg: "a=1\n"}
+		r := NewRunner(Options{
+			Descriptor: testIdentity(t).Descriptor, InformURL: "http://192.0.2.1:8080/inform",
+			Resume: &SavedState{SessionState: st, Written: &Written{Push: Push{"v2", "a=2\n"}}},
+		})
+		if ver, _, ok := r.Pending(); !ok || ver != wanted || r.SessionState().CfgVersion == wanted {
+			t.Errorf("wanted %q: pending %q %v, reported %q", wanted, ver, ok, r.SessionState().CfgVersion)
+		}
+	}
+}
+
+func TestPendAgain(t *testing.T) {
+	st := inform.SessionState{Key: testKey, Adopted: true, CfgVersion: "v1", SystemCfg: "a=1\n"}
+	saved := SavedState{SessionState: st}
+	r := NewRunner(Options{Descriptor: testIdentity(t).Descriptor, InformURL: "http://192.0.2.1:8080/inform", Resume: &saved})
+	for range 2 { // the second call does nothing
+		if err := r.PendAgain(); err != nil {
+			t.Fatal(err)
+		}
+		if ver, cfg, ok := r.Pending(); !ok || ver != "v1" || cfg != "a=1\n" || r.SessionState().CfgVersion != partVersion {
+			t.Fatalf("pending %q %q %v, reported %q", ver, cfg, ok, r.SessionState().CfgVersion)
+		}
+	}
+	if err := r.MarkApplied("v1", "a=1\n"); err != nil || r.SessionState().CfgVersion != "v1" {
+		t.Fatalf("reported %q, %v", r.SessionState().CfgVersion, err)
+	}
+}
+
 func TestTransportErrorIsReportedAndRecovers(t *testing.T) {
 	rec := &recorder{}
 	r := NewRunner(rec.opts(Options{Descriptor: testIdentity(t).Descriptor, InformURL: "http://127.0.0.1:1/inform", HTTPClient: nil}))

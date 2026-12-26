@@ -44,6 +44,27 @@ describe("form and spec", () => {
     expect(isChanged(form, formFromSpec(full))).toBe(false);
   });
 
+  it("has no ports for an access point", () => {
+    const ap = spec({
+      name: "wifi",
+      driver: "sim",
+      poll: { seconds: 15n },
+      unhealthyAfter: 3,
+      units: [
+        {
+          index: 1,
+          model: "UAL6",
+          mac: "auto",
+          serial: "auto",
+          gate: { enabled: true, maxPorts: 2 },
+        },
+      ],
+    });
+    const form = formFromSpec(ap);
+    expect(form.units[0]?.accessPoint).toBe(true);
+    expect(equals(TargetSpecSchema, toSpec(form), ap)).toBe(true);
+  });
+
   it("keeps a stored secret without a value", () => {
     const out = toSpec(formFromSpec(full));
     expect(out.password).toMatchObject({ stored: true, value: "", env: "" });

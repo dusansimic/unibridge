@@ -51,7 +51,7 @@ func cmdRun(ctx context.Context, args []string) error {
 
 	slog.Info("unibridge starting", "version", version, "commit", commit, "targets", len(cfg.Targets))
 
-	eng, err := core.New(ctx, cfg, st, slog.Default())
+	eng, err := core.New(ctx, cfg, st, slog.Default(), core.WithAddSecrets(logs.AddSecrets))
 	if err != nil {
 		return fmt.Errorf("start runtime: %w", err)
 	}

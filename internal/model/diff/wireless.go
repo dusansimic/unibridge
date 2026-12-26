@@ -264,7 +264,7 @@ func checkRadio(info *modelv1.RadioInfo, caps *modelv1.WirelessCapabilities, r *
 		return errors.New("the device cannot set the channel width")
 	case r.WidthMhz != nil && !slices.Contains(info.GetWidthsMhz(), r.GetWidthMhz()):
 		return fmt.Errorf("the radio cannot do the channel width %d MHz", r.GetWidthMhz())
-	case ch != 0 && r.WidthMhz != nil && !widthFits(info.GetBand(), ch, r.GetWidthMhz()):
+	case ch != 0 && r.WidthMhz != nil && !WidthFits(info.GetBand(), ch, r.GetWidthMhz()):
 		return fmt.Errorf("channel %d cannot have the width %d MHz", ch, r.GetWidthMhz())
 	case r.TxPowerDbm != nil && !caps.GetTxPower():
 		return errors.New("the device cannot set the TX power")
@@ -280,7 +280,7 @@ func bandHas(band modelv1.WifiBand, ch int32) bool {
 	case modelv1.WifiBand_WIFI_BAND_2G4:
 		return ch >= 1 && ch <= 14
 	case modelv1.WifiBand_WIFI_BAND_5G:
-		return ch >= 36 && ch <= 144 && ch%4 == 0 || ch >= 149 && ch <= 177 && ch%4 == 1
+		return (ch >= 36 && ch <= 64 || ch >= 100 && ch <= 144) && ch%4 == 0 || ch >= 149 && ch <= 177 && ch%4 == 1
 	case modelv1.WifiBand_WIFI_BAND_6G:
 		return ch >= 1 && ch <= 233 && ch%4 == 1
 	default:
@@ -288,8 +288,9 @@ func bandHas(band modelv1.WifiBand, ch int32) bool {
 	}
 }
 
-// widthFits reports whether the band has a block of this width that contains the channel. bandHas is true for ch.
-func widthFits(band modelv1.WifiBand, ch, width int32) bool {
+// WidthFits reports whether the band has a block of this width that contains the channel. The channel must exist in the
+// band.
+func WidthFits(band modelv1.WifiBand, ch, width int32) bool {
 	if width <= 20 {
 		return true
 	}
@@ -297,6 +298,8 @@ func widthFits(band modelv1.WifiBand, ch, width int32) bool {
 	switch {
 	case band == modelv1.WifiBand_WIFI_BAND_2G4:
 		return ch <= 13
+	case band == modelv1.WifiBand_WIFI_BAND_6G && width == 320: // these blocks can also start in the middle of another one
+		return ch <= 221
 	case band == modelv1.WifiBand_WIFI_BAND_6G:
 		return (ch-1)/n*n+n <= 232
 	case ch <= 64: // 5 GHz has three ranges: 36-64, 100-144 and 149-177
