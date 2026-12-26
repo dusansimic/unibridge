@@ -224,6 +224,16 @@ func (h *harness) count(kind string) int {
 	return n
 }
 
+// waitCount waits until the harness has n events of the kind, and fails on more than n. An event arrives on its own
+// goroutine after the state change that it reports, so a test that has seen the new state must still wait for it.
+func (h *harness) waitCount(kind string, n int) {
+	h.t.Helper()
+	waitFor(h.t, fmt.Sprintf("%d %s events", n, kind), func() bool { return h.count(kind) >= n })
+	if got := h.count(kind); got != n {
+		h.t.Fatalf("want %d %s events, got %d: %v", n, kind, got, h.kinds())
+	}
+}
+
 func (h *harness) unit() core.UnitStatus {
 	u, ok := h.e.Unit("lab/1")
 	if !ok {
@@ -315,9 +325,9 @@ func testAdoptionHealthAndPayload(t *testing.T, h *harness) {
 	if err != nil || row.SessionState == "" || row.Adopted == nil || !*row.Adopted {
 		t.Fatalf("unit not persisted: %+v %v", row, err)
 	}
-	if h.count(core.EventAdopted) == 0 || h.count(core.EventHealth) == 0 {
-		t.Fatalf("missing events %v", h.kinds())
-	}
+	waitFor(t, "adopted and health events", func() bool {
+		return h.count(core.EventAdopted) > 0 && h.count(core.EventHealth) > 0
+	})
 	if len(h.e.Units()) != 1 {
 		t.Fatal("Units() must list the unit")
 	}
@@ -373,9 +383,8 @@ func testFirstPushHeldThenApproved(t *testing.T, h *harness) {
 	if h.sim().Applies() != 0 {
 		t.Fatal("nothing may be written while held")
 	}
-	if h.count(core.EventPlanHeld) != 1 || h.count(core.EventCfgPending) == 0 {
-		t.Fatalf("events %v", h.kinds())
-	}
+	h.waitCount(core.EventPlanHeld, 1)
+	waitFor(t, "config pending event", func() bool { return h.count(core.EventCfgPending) > 0 })
 
 	if err := h.e.ApprovePlan(t.Context(), held[0].ID, "alice"); err != nil {
 		t.Fatal(err)
@@ -412,9 +421,7 @@ func testFirstPushHeldThenApproved(t *testing.T, h *harness) {
 	if len(got.CommitErrors) == 0 {
 		t.Fatal("plan must keep the commit errors")
 	}
-	if h.count(core.EventPlanApplied) != 1 {
-		t.Fatalf("events %v", h.kinds())
-	}
+	h.waitCount(core.EventPlanApplied, 1)
 	// A second approve fails: the plan is no longer held.
 	if err := h.e.ApprovePlan(t.Context(), held[0].ID, "alice"); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("want ErrConflict, got %v", err)
@@ -443,9 +450,7 @@ func TestNewPushSupersedesHeldPlan(t *testing.T) {
 	if len(held) != 1 || held[0].CfgVersion != "v2" {
 		t.Fatalf("held %+v", held)
 	}
-	if h.count(core.EventPlanSuperseded) != 1 {
-		t.Fatalf("events %v", h.kinds())
-	}
+	h.waitCount(core.EventPlanSuperseded, 1)
 	if err := h.e.ApprovePlan(t.Context(), first, "bob"); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("approving a superseded plan: %v", err)
 	}
@@ -552,9 +557,7 @@ func TestUnhandledKeyReportedOnce(t *testing.T) {
 		k, _ := h.st.ListUnhandledKeys(t.Context(), "lab/1")
 		return len(k) > 0 && k[0].Count >= 2
 	})
-	if n := h.count(core.EventUnhandledKey); n != len(keys) {
-		t.Fatalf("want one event per key (%d), got %d", len(keys), n)
-	}
+	h.waitCount(core.EventUnhandledKey, len(keys)) // one event per key
 }
 
 func TestResumeKeepsAdoptionAndHeldPlan(t *testing.T) {
