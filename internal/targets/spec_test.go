@@ -62,11 +62,11 @@ targets:
 			secrets: map[string]string{"token": "DRV_TOKEN"},
 		},
 		{
-			name: "literal secrets are sealed", address: "http://[redacted]@192.0.2.11:80/x", yaml: `
+			name: "literal secrets are sealed", address: "http://192.0.2.11:80/x?token=[redacted]", yaml: `
 targets:
   - name: a
     driver: remote
-    address: http://bob:literal-address-pw@192.0.2.11:80/x
+    address: http://192.0.2.11:80/x?token=literal-address-pw
     options: {token: literal-token-1, proxy: "http://u:literal-proxy-pw@host", timeout: 3s}
     poll: 20s
     unhealthy_after: 5
@@ -77,7 +77,7 @@ targets:
 			options: map[string]string{"timeout": "3s"},
 			secrets: map[string]string{"token": "", "proxy": ""},
 			values: map[string]string{
-				"address": "http://bob:literal-address-pw@192.0.2.11:80/x", "secret_options.token": "literal-token-1",
+				"address": "http://192.0.2.11:80/x?token=literal-address-pw", "secret_options.token": "literal-token-1",
 				"secret_options.proxy": "http://u:literal-proxy-pw@host",
 			},
 		},
@@ -177,7 +177,7 @@ func TestAddress(t *testing.T) {
 	}
 	for _, c := range cases {
 		got := maskAddress(c.in)
-		if got != c.masked || secretAddress(c.in) != (c.in != c.masked) || maskAddress(got) != got {
+		if got != c.masked || (config.AddressSecrets(c.in) != nil) != (c.in != c.masked) || maskAddress(got) != got {
 			t.Errorf("%q: %q, want %q", c.in, got, c.masked)
 		}
 	}

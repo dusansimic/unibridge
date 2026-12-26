@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/dusansimic/unibridge/internal/core"
 	adminv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1"
 	"github.com/dusansimic/unibridge/internal/store"
 	"github.com/dusansimic/unibridge/internal/targets"
@@ -16,9 +17,9 @@ import (
 // ConfigManager changes the target config. targets.Manager implements it.
 type ConfigManager interface {
 	List(ctx context.Context) ([]*adminv1.Target, adminv1.FileTargets, error)
-	Create(ctx context.Context, spec *adminv1.TargetSpec, user string) (*adminv1.Target, error)
+	Create(ctx context.Context, spec *adminv1.TargetSpec, confirmed bool, user string) (*adminv1.Target, error)
 	Update(ctx context.Context, spec *adminv1.TargetSpec, etag string, confirmed bool, user string) (*adminv1.Target, error)
-	Delete(ctx context.Context, name, etag, user string) error
+	Delete(ctx context.Context, name, etag string, confirmed bool, user string) error
 }
 
 type configService struct{ s *Server }
@@ -57,6 +58,9 @@ func (c *configService) fail(err error) error {
 		return connect.NewError(connect.CodeAlreadyExists, errors.New("a target with this name exists already"))
 	case errors.Is(err, store.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, errors.New("target not found"))
+	case errors.Is(err, core.ErrDriverStuck):
+		return connect.NewError(connect.CodeUnavailable,
+			errors.New("nothing was changed: the driver of this target does not stop. Try again later, or restart unibridge"))
 	case errors.Is(err, context.Canceled):
 		return connect.NewError(connect.CodeCanceled, errors.New("canceled"))
 	}
@@ -80,7 +84,7 @@ func (c *configService) CreateTarget(ctx context.Context, req *connect.Request[a
 	if err != nil {
 		return nil, err
 	}
-	t, err := c.s.config.Create(ctx, req.Msg.GetSpec(), me.User.Username)
+	t, err := c.s.config.Create(ctx, req.Msg.GetSpec(), req.Msg.GetConfirmed(), me.User.Username)
 	if err != nil {
 		return nil, c.fail(err)
 	}
@@ -104,7 +108,7 @@ func (c *configService) DeleteTarget(ctx context.Context, req *connect.Request[a
 	if err != nil {
 		return nil, err
 	}
-	if err := c.s.config.Delete(ctx, req.Msg.GetName(), req.Msg.GetEtag(), me.User.Username); err != nil {
+	if err := c.s.config.Delete(ctx, req.Msg.GetName(), req.Msg.GetEtag(), req.Msg.GetConfirmed(), me.User.Username); err != nil {
 		return nil, c.fail(err)
 	}
 	return connect.NewResponse(&adminv1.DeleteTargetResponse{}), nil

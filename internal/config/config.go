@@ -619,6 +619,37 @@ func CheckAddress(addr string) error {
 	return errors.New(`must not have a user name or a password (write an "@" in a URL path as %40)`)
 }
 
+// AddressSecrets returns the secret parts of a driver address, and the address itself, nil when it has none. The
+// longest ones come first. An address with a user part never gets past CheckAddress, but it must not be shown either.
+func AddressSecrets(addr string) []string {
+	unix := strings.HasPrefix(addr, "unix:") // a socket path has no fields
+	if CheckAddress(addr) == nil && (unix || redact.Text(addr) == addr) {
+		return nil
+	}
+	out := []string{addr}
+	rest := addr
+	if _, s, ok := strings.Cut(addr, "://"); ok {
+		rest = s
+	}
+	for _, at := range []string{"@", "%40"} {
+		if i := strings.LastIndex(rest, at); i > 0 {
+			out = append(out, rest[:i])
+			if _, password, ok := strings.Cut(rest[:i], ":"); ok {
+				out = append(out, password)
+			}
+		}
+	}
+	if u, err := url.Parse(addr); err == nil {
+		if p, ok := u.User.Password(); ok {
+			out = append(out, p) // decoded
+		}
+		for _, vs := range u.Query() {
+			out = append(out, vs...)
+		}
+	}
+	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
+}
+
 func validateInformURL(raw string) error {
 	if raw == "" {
 		return errors.New("is required")

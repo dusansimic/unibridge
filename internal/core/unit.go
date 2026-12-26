@@ -73,6 +73,7 @@ type unitRT struct {
 	// applyMu serializes the reconciler, approvals and forget handling.
 	applyMu       sync.Mutex
 	stopped       bool // the target stops: nothing more is applied
+	macReleased   bool // an edit removed the MAC from the config, and the unit did not start since; only prepare uses it
 	held          *heldPlan
 	unhandledSeen map[string]bool
 
@@ -99,7 +100,7 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 		firstPush:     row.FirstPushDone, adopted: row.Adopted, lastInform: row.LastInformAt,
 		mac: row.MAC, serial: row.Serial,
 	}
-	if cfg.MAC != config.Auto && cfg.MAC != "" {
+	if u.fixedMAC() {
 		if m, err := finform.ResolveMAC(cfg.MAC, "", t.cfg.Name, cfg.Index); err == nil {
 			u.mac = m
 		}
@@ -112,6 +113,9 @@ func newUnit(e *Engine, t *targetRT, cfg *config.Unit, prof catalog.ModelProfile
 	}
 	return u
 }
+
+// fixedMAC reports whether the config gives the MAC.
+func (u *unitRT) fixedMAC() bool { return u.cfg.MAC != "" && u.cfg.MAC != config.Auto }
 
 func (u *unitRT) emit(kind, msg string, data map[string]any) {
 	attrs := []any{"kind", kind, "message", msg}
@@ -203,7 +207,8 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	}
 	st := u.e.st
 	// The MAC is certain when the config or the device gives it, not when it is the fallback from the name.
-	certain := u.cfg.MAC != "" && u.cfg.MAC != config.Auto
+	// After an edit that removed the MAC from the config, the fallback is certain too.
+	certain := u.fixedMAC() || u.macReleased
 	if hw, err := net.ParseMAC(deviceMAC); err == nil && len(hw) == 6 {
 		certain = true
 	}
@@ -219,6 +224,7 @@ func (u *unitRT) prepare(ctx context.Context, tg driver.Target, info *modelv1.Ta
 	}); err != nil {
 		return fmt.Errorf("save unit: %w", err)
 	}
+	u.macReleased = false
 	if oldMAC != "" {
 		u.log.Warn("the unit has a new MAC, the adoption is reset", "old_mac", oldMAC, "mac", ident.Descriptor.MAC)
 		u.emit(EventForgotten, "new MAC address: the controller sees a new device, the adoption is reset",

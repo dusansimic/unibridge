@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/dusansimic/unibridge/internal/config"
@@ -40,23 +42,36 @@ type fakeRuntime struct {
 	replaced []string
 	last     *config.Target
 	events   []event
+	problem  error // of each target, until a replace
 }
 
 func (f *fakeRuntime) ReplaceTarget(name string, next *config.Target, commit func() error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := commit(); err != nil {
-		return err
+	if commit != nil {
+		if err := commit(); err != nil {
+			return err
+		}
 	}
+	f.problem = nil
 	f.replaced = append(f.replaced, name)
 	f.last = next
 	return nil
 }
 
-func (f *fakeRuntime) Emit(unit, kind, msg string, data map[string]any) {
+func (f *fakeRuntime) TargetProblem(string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.events = append(f.events, event{unit, kind, msg, data})
+	return f.problem
+}
+
+func (f *fakeRuntime) Publish(ev store.Event) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ev.ID == 0 || ev.At.IsZero() {
+		panic("the event is not stored")
+	}
+	f.events = append(f.events, event{ev.UnitID, ev.Kind, ev.Message, ev.Data})
 }
 
 type env struct {
@@ -119,7 +134,7 @@ func (e *env) get(name string) *adminv1.Target {
 
 func (e *env) create(spec *adminv1.TargetSpec) *adminv1.Target {
 	e.t.Helper()
-	out, err := e.m.Create(e.ctx, spec, "alice")
+	out, err := e.m.Create(e.ctx, spec, true, "alice")
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -162,9 +177,13 @@ func fileTargets(t *testing.T) []config.Target {
 func TestImport(t *testing.T) {
 	file := fileTargets(t)
 	e := newEnv(t, file...)
-	if len(e.rt.events) != 1 || e.rt.events[0].kind != core.EventConfigImported || e.rt.events[0].unit != "" {
-		t.Fatalf("events %+v", e.rt.events)
+	imported := func() {
+		t.Helper()
+		if evs, err := e.st.ListEvents(e.ctx, "", 10, 0); err != nil || len(evs) != 1 || evs[0].Kind != core.EventConfigImported || evs[0].UnitID != "" {
+			t.Fatalf("events %+v %v", evs, err)
+		}
 	}
+	imported()
 	list, state := e.list()
 	if state != adminv1.FileTargets_FILE_TARGETS_IGNORED || len(list) != 2 {
 		t.Fatalf("%v %v", state, list)
@@ -193,9 +212,7 @@ func TestImport(t *testing.T) {
 	if n := strings.Count(e.logs.String(), "level=WARN"); n != 1 || strings.Contains(e.logs.String(), "not the same") {
 		t.Fatalf("logs %s", e.logs)
 	}
-	if len(e.rt.events) != 0 {
-		t.Fatalf("events %+v", e.rt.events)
-	}
+	imported()
 
 	// A changed file has no effect.
 	changed := parseTargets(t, strings.Replace(fileYAML, `ports: "8"`, `ports: "5"`, 1), testEnv)
@@ -233,6 +250,16 @@ func TestImportFailsAsAWhole(t *testing.T) {
 	}
 	if _, done, err := e.st.GetTargetImport(e.ctx); done || err != nil {
 		t.Fatalf("import row: %v %v", done, err)
+	}
+}
+
+func TestImportOfHugeLimits(t *testing.T) {
+	file := fileTargets(t)
+	file[0].UnhealthyAfter, file[0].Units[0].Gate.MaxPorts = 3_000_000_000, 5_000_000_000
+	e := newEnv(t, file...)
+	got := e.load()
+	if got[0].Problem != nil || got[0].UnhealthyAfter != math.MaxInt32 || got[0].Units[0].Gate.MaxPorts != math.MaxInt32 {
+		t.Fatalf("%+v", got[0])
 	}
 }
 
@@ -308,7 +335,7 @@ func TestLostAndWrongKey(t *testing.T) {
 			if err := os.Remove(key); err != nil {
 				t.Fatal(err)
 			}
-			if err := e.m.Delete(e.ctx, "sw", out.GetEtag(), "alice"); err != nil {
+			if err := e.m.Delete(e.ctx, "sw", out.GetEtag(), true, "alice"); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -348,7 +375,7 @@ func TestDamagedSpec(t *testing.T) {
 	if _, err := db.Exec("UPDATE targets SET spec = '{not json'"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.m.Delete(e.ctx, "sw", out.GetEtag(), "alice"); err != nil {
+	if err := e.m.Delete(e.ctx, "sw", out.GetEtag(), true, "alice"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -401,7 +428,7 @@ func TestValidation(t *testing.T) {
 	for name, c := range cases {
 		spec := simSpec("sw")
 		c.edit(spec)
-		_, err := e.m.Create(e.ctx, spec, "alice")
+		_, err := e.m.Create(e.ctx, spec, true, "alice")
 		var invalid *InvalidError
 		if !errors.As(err, &invalid) {
 			t.Errorf("%s: %v", name, err)
@@ -414,10 +441,10 @@ func TestValidation(t *testing.T) {
 	if list, _ := e.list(); len(list) != 1 || len(e.rt.replaced) != 1 {
 		t.Fatalf("a refused spec must change nothing: %v %v", list, e.rt.replaced)
 	}
-	if _, err := e.m.Create(e.ctx, simSpec("other"), "alice"); !errors.Is(err, ErrExists) {
+	if _, err := e.m.Create(e.ctx, simSpec("other"), true, "alice"); !errors.Is(err, ErrExists) {
 		t.Fatalf("exists: %v", err)
 	}
-	if _, err := e.m.Create(e.ctx, nil, "alice"); err == nil {
+	if _, err := e.m.Create(e.ctx, nil, true, "alice"); err == nil {
 		t.Fatal("nil spec")
 	}
 }
@@ -428,19 +455,19 @@ func TestUnchangedNamesAndAddressStayValid(t *testing.T) {
 targets:
   - name: old
     driver: sim
-    address: http://bob:address-password@192.0.2.5
+    address: http://192.0.2.5?token=address-password
     credentials: {password_env: lower_case_pass}
     units: [{index: 1}]
 `, nil)
 	e := newEnv(t, file...)
 	cur := e.get("old")
-	if cur.GetSpec().GetAddress() != "http://[redacted]@192.0.2.5" || cur.GetProblem() != "" {
+	if cur.GetSpec().GetAddress() != "http://192.0.2.5?token=[redacted]" || cur.GetProblem() != "" {
 		t.Fatalf("%v", cur)
 	}
 	if _, err := e.update("old", func(s *adminv1.TargetSpec) { s.Poll = durationpb.New(3e9) }); err != nil {
 		t.Fatal(err)
 	}
-	if e.rt.last.Address != "http://bob:address-password@192.0.2.5" || e.rt.last.Credentials.PasswordEnv != "lower_case_pass" {
+	if e.rt.last.Address != "http://192.0.2.5?token=address-password" || e.rt.last.Credentials.PasswordEnv != "lower_case_pass" {
 		t.Fatalf("%+v", e.rt.last)
 	}
 	// A new name must have the usual form.
@@ -480,6 +507,86 @@ func TestNoChangeDoesNothing(t *testing.T) {
 	}
 }
 
+// A target that did not start, for example without its key file, starts with a save when the problem is solved.
+func TestSaveWithoutAChangeStartsAStoppedTarget(t *testing.T) {
+	e := newEnv(t)
+	first := e.create(simSpec("sw"))
+	n := len(e.rt.replaced)
+	e.rt.problem = errors.New("the key file is missing")
+	if p := e.get("sw").GetProblem(); !strings.Contains(p, "save it again") || !strings.Contains(p, "the key file is missing") {
+		t.Fatalf("problem %q", p)
+	}
+	e.rt.events = nil
+	out, err := e.update("sw", func(*adminv1.TargetSpec) {})
+	if err != nil || out.GetProblem() != "" || out.GetEtag() != first.GetEtag() || len(e.rt.replaced) != n+1 {
+		t.Fatalf("%v %v", out, err)
+	}
+	if len(e.rt.events) != 1 || !strings.Contains(e.rt.events[0].msg, "target sw started again by alice") {
+		t.Fatalf("events %+v", e.rt.events)
+	}
+	e.rt.problem = core.ErrDriverStuck
+	if p := e.get("sw").GetProblem(); p != core.ErrDriverStuck.Error() {
+		t.Fatalf("problem %q", p)
+	}
+}
+
+// A delete, and a new target whose gate does not hold the first push, need a confirmation: the two together release a
+// push that waits.
+func TestDeleteAndCreateNeedConfirmed(t *testing.T) {
+	e := newEnv(t)
+	spec := simSpec("sw")
+	spec.Units = []*adminv1.UnitSpec{{Index: 1}, {Index: 2}}
+	cur := e.create(spec)
+	e.adopted("sw/1", "sw/2")
+	changes := func(err error) (out []string) {
+		t.Helper()
+		var confirm *ConfirmError
+		if !errors.As(err, &confirm) {
+			t.Fatalf("want a ConfirmError: %v", err)
+		}
+		for _, x := range confirm.Changes {
+			out = append(out, fmt.Sprint(x.GetKind(), " ", x.GetUnitIndex(), " ", x.GetField(), " ", x.GetBefore(), ">", x.GetAfter()))
+		}
+		return out
+	}
+
+	n := len(e.rt.replaced)
+	got := changes(e.m.Delete(e.ctx, "sw", cur.GetEtag(), false, "alice"))
+	if want := []string{"SAFETY_CHANGE_KIND_UNIT_REMOVED 1 units US8>", "SAFETY_CHANGE_KIND_UNIT_REMOVED 2 units US8>"}; !slices.Equal(got, want) {
+		t.Fatalf("delete %q", got)
+	}
+	if _, dropped := e.reset("sw/1", "sw/2"); len(e.rt.replaced) != n || dropped != nil || e.get("sw").GetEtag() != cur.GetEtag() {
+		t.Fatal("nothing may change without confirmed")
+	}
+	if err := e.m.Delete(e.ctx, "sw", cur.GetEtag(), true, "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	off := false
+	spec.Units[0].Gate = &adminv1.GateSpec{Enabled: &off}
+	spec.Units[1].Gate = &adminv1.GateSpec{AutoApprove: []string{"wide-change", "first-push"}}
+	_, err := e.m.Create(e.ctx, proto.CloneOf(spec), false, "alice")
+	want := []string{
+		"SAFETY_CHANGE_KIND_GATE 1 gate.enabled >false",
+		"SAFETY_CHANGE_KIND_GATE 2 gate.auto_approve >wide-change, first-push",
+	}
+	if got := changes(err); !slices.Equal(got, want) {
+		t.Fatalf("create %q", got)
+	}
+	if list, _ := e.list(); len(list) != 0 || len(e.rt.replaced) != n+1 {
+		t.Fatal("nothing may change without confirmed")
+	}
+	if _, err := e.m.Create(e.ctx, spec, true, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	// A gate that holds the first push needs no confirmation.
+	safe := simSpec("safe")
+	safe.Units[0].Gate = &adminv1.GateSpec{AutoApprove: []string{"wide-change"}}
+	if _, err := e.m.Create(e.ctx, safe, false, "alice"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStaleEtag(t *testing.T) {
 	e := newEnv(t)
 	first := e.create(simSpec("sw"))
@@ -491,7 +598,7 @@ func TestStaleEtag(t *testing.T) {
 	if _, err := e.m.Update(e.ctx, b, first.GetEtag(), false, "bob"); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("second editor: %v", err)
 	}
-	if err := e.m.Delete(e.ctx, "sw", first.GetEtag(), "bob"); !errors.Is(err, store.ErrStale) {
+	if err := e.m.Delete(e.ctx, "sw", first.GetEtag(), true, "bob"); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("delete: %v", err)
 	}
 	if _, err := e.m.Update(e.ctx, a, "", false, "bob"); !errors.Is(err, store.ErrStale) {
@@ -503,7 +610,7 @@ func TestStaleEtag(t *testing.T) {
 	if _, err := e.m.Update(e.ctx, simSpec("none"), "x", false, "bob"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
-	if err := e.m.Delete(e.ctx, "none", "x", "bob"); !errors.Is(err, store.ErrNotFound) {
+	if err := e.m.Delete(e.ctx, "none", "x", true, "bob"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
 }
@@ -716,7 +823,7 @@ func TestEventsOfAChange(t *testing.T) {
 	}
 
 	e.rt.events = nil
-	if err := e.m.Delete(e.ctx, "sw", out.GetEtag(), "bob"); err != nil {
+	if err := e.m.Delete(e.ctx, "sw", out.GetEtag(), true, "bob"); err != nil {
 		t.Fatal(err)
 	}
 	// Unit 1 has the only held plan: the plan of unit 2 is gone already.
@@ -730,6 +837,84 @@ func TestEventsOfAChange(t *testing.T) {
 	e.create(simSpec("sw"))
 	if first, _ := e.reset("sw/1"); len(first) != 1 {
 		t.Fatal("first push")
+	}
+}
+
+// All users can read the events, but only admins the config.
+func TestEventsHaveNoDeviceValues(t *testing.T) {
+	e := newEnv(t)
+	spec := simSpec("sw")
+	spec.Address, spec.Options = "10.9.8.7", map[string]string{"link_flap": "77"}
+	e.create(spec)
+	if _, err := e.update("sw", func(s *adminv1.TargetSpec) {
+		s.Address, s.Options["link_flap"] = "10.9.8.8", "78"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ev := e.rt.events[len(e.rt.events)-1]
+	if got := ev.data["safety"].([]string); !slices.Equal(got, []string{"sw: address changed", "sw: options.link_flap changed"}) {
+		t.Fatalf("safety %q", got)
+	}
+	if s := fmt.Sprint(ev); strings.Contains(s, "10.9.8") || strings.Contains(s, "77") || strings.Contains(s, "78") {
+		t.Fatalf("a value: %s", s)
+	}
+}
+
+// compare must know each field of the spec: a field that it does not know is lost without an error.
+func TestCompareKnowsAllFields(t *testing.T) {
+	off := false // no field has its default value: clearing it must be a change
+	full := func() *adminv1.TargetSpec {
+		return &adminv1.TargetSpec{
+			Name: "sw", Driver: "sim", Address: "192.0.2.1", Username: "u", Password: &adminv1.Secret{Env: "A"},
+			Options: map[string]string{"a": "1"}, SecretOptions: map[string]*adminv1.Secret{"b": {Env: "B"}},
+			Poll: durationpb.New(5e9), UnhealthyAfter: 5,
+			Units: []*adminv1.UnitSpec{{
+				Index: 2, Model: "US16P150", Mac: "02:00:00:00:00:01", Serial: "S1",
+				Ports: &adminv1.PortSpec{Uplink: 2, Protected: []int32{1, 2}, Map: map[int32]int32{1: 1}},
+				Gate:  &adminv1.GateSpec{Enabled: &off, MaxPorts: 3, AutoApprove: []string{"wide-change"}},
+			}},
+		}
+	}
+	lookup := func(string) (string, bool) { return "value", true }
+	changed := func(next *adminv1.TargetSpec) bool {
+		old := full()
+		return len(compare(side{old, toConfig(draft{spec: old}, lookup)}, side{next, toConfig(draft{spec: next}, lookup)}, nil).fields) > 0
+	}
+	if changed(full()) {
+		t.Fatal("the same spec is a change")
+	}
+	// Each field of each message gets cleared, or set when full does not set it.
+	count := 0
+	walk := func(path string, at func(*adminv1.TargetSpec) protoreflect.Message) {
+		fields := at(full()).Descriptor().Fields()
+		for i := range fields.Len() {
+			f := fields.Get(i)
+			name := path + string(f.Name())
+			if name == "name" { // cannot change
+				continue
+			}
+			next := full()
+			switch m := at(next); {
+			case m.Has(f):
+				m.Clear(f)
+			case f.Kind() == protoreflect.StringKind && !f.IsList() && !f.IsMap():
+				m.Set(f, protoreflect.ValueOfString("X"))
+			default:
+				t.Errorf("full has no %s: add it to this test", name)
+				continue
+			}
+			count++
+			if !changed(next) {
+				t.Errorf("compare does not see a change of %s", name)
+			}
+		}
+	}
+	walk("", func(s *adminv1.TargetSpec) protoreflect.Message { return s.ProtoReflect() })
+	walk("units.", func(s *adminv1.TargetSpec) protoreflect.Message { return s.Units[0].ProtoReflect() })
+	walk("units.ports.", func(s *adminv1.TargetSpec) protoreflect.Message { return s.Units[0].Ports.ProtoReflect() })
+	walk("units.gate.", func(s *adminv1.TargetSpec) protoreflect.Message { return s.Units[0].Gate.ProtoReflect() })
+	if count < 18 {
+		t.Fatalf("only %d fields", count)
 	}
 }
 

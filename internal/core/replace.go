@@ -20,6 +20,10 @@ import (
 // ErrClosed is returned by ReplaceTarget after Close.
 var ErrClosed = errors.New("core: engine is closed")
 
+// ErrDriverStuck is returned by ReplaceTarget when the driver of the old target does not stop. Nothing was changed, but
+// the target does not run any more. ReplaceTarget works again when the driver ends.
+var ErrDriverStuck = errors.New("the driver does not stop, so the target does not run: save the target again later, or restart unibridge")
+
 // errRestarting is returned by ApprovePlan for a unit that stops because of an edit.
 var errRestarting = fmt.Errorf("core: the unit restarts with a new config, try again: %w", store.ErrConflict)
 
@@ -30,7 +34,7 @@ var errRestarting = fmt.Errorf("core: the unit restarts with a new config, try a
 //
 // The order is: check next, stop the old target (a running apply finishes first), call commit, start the new target.
 // commit writes the new config to its store; it can be nil. When commit fails, the old config starts again and its
-// error is returned. commit must not call ReplaceTarget or Close. One call runs at a time, and Close waits for it.
+// error is returned. When the old target does not stop, commit does not run. commit must not call ReplaceTarget or Close. One call runs at a time, and Close waits for it.
 func (e *Engine) ReplaceTarget(name string, next *config.Target, commit func() error) error {
 	e.replaceMu.Lock()
 	defer e.replaceMu.Unlock()
@@ -59,30 +63,66 @@ func (e *Engine) ReplaceTarget(name string, next *config.Target, commit func() e
 	}
 
 	if old != nil {
-		old.stop()
+		if !old.stop() {
+			old.log.Error("the driver does not stop, the edit failed")
+			return fmt.Errorf("core: target %q: %w", name, ErrDriverStuck)
+		}
 		closeRecorders(old)
 	}
 	if commit != nil {
 		if err := commit(); err != nil {
 			if old != nil {
-				e.install(name, e.newTarget(old.cfg, e.storedUnit))
+				e.install(name, e.newTarget(old.cfg, e.storedUnit).editedFrom(old))
 			}
 			return err
 		}
 	}
 	var t *targetRT
 	if next != nil {
-		t = e.newTarget(next, e.storedUnit) // the rows as commit left them
+		t = e.newTarget(next, e.storedUnit).editedFrom(old) // the rows as commit left them
 	}
 	e.install(name, t)
 	return nil
 }
 
-// Emit stores and publishes an event that does not come from a unit runtime, for example of a config change.
-// unitID "" means no unit.
-func (e *Engine) Emit(unitID, kind, msg string, data map[string]any) {
-	e.log.Info("event", "kind", kind, "message", msg)
-	e.bus.emit(unitID, kind, msg, data)
+// editedFrom marks the units whose MAC the config set in old, but not in t: the MAC can change although the device does
+// not report one. old has stopped, or is nil.
+func (t *targetRT) editedFrom(old *targetRT) *targetRT {
+	if old == nil {
+		return t
+	}
+	for _, u := range t.units {
+		for _, o := range old.units {
+			if o.index == u.index {
+				u.macReleased = !u.fixedMAC() && (o.fixedMAC() || o.macReleased)
+			}
+		}
+	}
+	return t
+}
+
+// Publish logs a stored event and sends it to the subscribers. It is for an event that does not come from a unit
+// runtime, for example of a config change. An empty UnitID means no unit.
+func (e *Engine) Publish(ev store.Event) {
+	attrs := []any{"kind", ev.Kind, "message", ev.Message}
+	if ev.UnitID != "" {
+		attrs = append(attrs, "unit", ev.UnitID)
+	}
+	e.log.Info("event", attrs...)
+	e.bus.publish(Event(ev))
+}
+
+// TargetProblem returns why a target does not run, nil when it runs or when there is no such target.
+func (e *Engine) TargetProblem(name string) error {
+	e.mu.RLock()
+	i := e.indexOf(name)
+	if i < 0 {
+		e.mu.RUnlock()
+		return nil
+	}
+	t := e.targets[i]
+	e.mu.RUnlock()
+	return t.failure()
 }
 
 // indexOf returns the position of the target name, or -1. The caller holds mu.
@@ -138,7 +178,7 @@ func (e *Engine) newTarget(tc *config.Target, row func(id string) store.Unit) *t
 	factory, _ := driver.Lookup(tc.Driver)
 	user, pass, _ := tc.Credentials.Resolve(lookupEnv)
 	t := &targetRT{
-		e: e, cfg: tc, log: e.log.With("target", tc.Name, "driver", tc.Driver), factory: factory,
+		e: e, cfg: tc, ended: make(chan struct{}), log: e.log.With("target", tc.Name, "driver", tc.Driver), factory: factory,
 		dcfg: driver.TargetConfig{
 			Name: tc.Name, Driver: tc.Driver, Address: tc.Address, Username: user, Password: pass,
 			Options: tc.Options, ProtectedPorts: protectedDevicePorts(tc),

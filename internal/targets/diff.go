@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dusansimic/unibridge/internal/config"
+	"github.com/dusansimic/unibridge/internal/gate"
 	adminv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1"
 	"github.com/dusansimic/unibridge/internal/store"
 )
@@ -122,18 +123,18 @@ func compare(old, next side, newValue map[string]bool) change {
 
 		// The gate change is a safety change only when the gate holds fewer plans.
 		g, h := u.Gate, v.Gate
-		gate := func(f, before, after string) {
+		looser := func(f, before, after string) {
 			unitChange(adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_GATE, f, before, after)
 		}
 		if field(path("gate.enabled"), g.GateEnabled() != h.GateEnabled()) && !h.GateEnabled() {
-			gate("gate.enabled", "true", "false")
+			looser("gate.enabled", "true", "false")
 		}
 		if field(path("gate.max_ports"), g.MaxPorts != h.MaxPorts) && h.MaxPorts > g.MaxPorts {
-			gate("gate.max_ports", strconv.Itoa(g.MaxPorts), strconv.Itoa(h.MaxPorts))
+			looser("gate.max_ports", strconv.Itoa(g.MaxPorts), strconv.Itoa(h.MaxPorts))
 		}
 		if field(path("gate.auto_approve"), !slices.Equal(g.AutoApprove, h.AutoApprove)) &&
 			slices.ContainsFunc(h.AutoApprove, func(r string) bool { return !slices.Contains(g.AutoApprove, r) }) {
-			gate("gate.auto_approve", strings.Join(g.AutoApprove, ", "), strings.Join(h.AutoApprove, ", "))
+			looser("gate.auto_approve", strings.Join(g.AutoApprove, ", "), strings.Join(h.AutoApprove, ", "))
 		}
 		if first {
 			c.reset.FirstPush = append(c.reset.FirstPush, id)
@@ -153,6 +154,25 @@ func compare(old, next side, newValue map[string]bool) change {
 	field("units", !slices.Equal(kept, keptOld)) // a new order only
 	c.fields = slices.Compact(c.fields)
 	return c
+}
+
+// createChanges returns the units of a new target whose gate does not hold the first push.
+func createChanges(t *config.Target) []*adminv1.SafetyChange {
+	var out []*adminv1.SafetyChange
+	add := func(u *config.Unit, field, after string) {
+		out = append(out, &adminv1.SafetyChange{
+			Kind: adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_GATE, UnitIndex: u.Index, Field: field, After: after,
+		})
+	}
+	for i := range t.Units {
+		switch u := &t.Units[i]; {
+		case !u.Gate.GateEnabled():
+			add(u, "gate.enabled", "false")
+		case slices.Contains(u.Gate.AutoApprove, string(gate.FirstPush)):
+			add(u, "gate.auto_approve", strings.Join(u.Gate.AutoApprove, ", "))
+		}
+	}
+	return out
 }
 
 // union returns the keys of both maps, sorted.
@@ -195,7 +215,8 @@ var safetyLabels = map[string]string{
 	"gate.enabled": "gate enabled", "gate.max_ports": "gate max_ports", "gate.auto_approve": "gate auto_approve",
 }
 
-// safetyText is the text of a safety change in the event, for example "lab-8/1: protected ports 1, 3 -> 1".
+// safetyText is the text of a safety change in the event, for example "lab-8/1: protected ports 1, 3 -> 1". All users can
+// read the events, but only admins the config of the device, so the text has no value of an address or an option.
 func safetyText(target string, c *adminv1.SafetyChange) string {
 	who := target
 	if c.GetUnitIndex() != 0 {
@@ -214,7 +235,7 @@ func safetyText(target string, c *adminv1.SafetyChange) string {
 	switch {
 	case c.GetKind() == adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_UNIT_REMOVED:
 		return who + ": unit removed"
-	case c.GetBefore() == "" && c.GetAfter() == "":
+	case c.GetKind() == adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_DEVICE:
 		return who + ": " + label + " changed"
 	}
 	return who + ": " + label + " " + value(c.GetBefore()) + " -> " + value(c.GetAfter())

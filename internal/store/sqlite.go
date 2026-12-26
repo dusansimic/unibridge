@@ -572,6 +572,10 @@ func toEvent(r sqlitedb.Event) (Event, error) {
 }
 
 func (s *SQLite) InsertEvent(ctx context.Context, e Event) (Event, error) {
+	return insertEvent(ctx, s.wq, e)
+}
+
+func insertEvent(ctx context.Context, q *sqlitedb.Queries, e Event) (Event, error) {
 	data := e.Data
 	if data == nil {
 		data = map[string]any{}
@@ -584,7 +588,7 @@ func (s *SQLite) InsertEvent(ctx context.Context, e Event) (Event, error) {
 	if at.IsZero() {
 		at = time.Now()
 	}
-	r, err := s.wq.InsertEvent(ctx, sqlitedb.InsertEventParams{UnitID: e.UnitID, Kind: e.Kind, Message: e.Message, Data: string(b), At: ms(at)})
+	r, err := q.InsertEvent(ctx, sqlitedb.InsertEventParams{UnitID: e.UnitID, Kind: e.Kind, Message: e.Message, Data: string(b), At: ms(at)})
 	if err != nil {
 		return Event{}, fmt.Errorf("store: insert event: %w", err)
 	}

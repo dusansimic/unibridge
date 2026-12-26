@@ -4,7 +4,6 @@ package core
 
 import (
 	"cmp"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -24,10 +23,7 @@ func secretValues(tc *config.Target, password string) []string {
 	for _, name := range tc.SecretNames {
 		all = append(all, tc.Options[name])
 	}
-	if u, err := url.Parse(tc.Address); err == nil {
-		p, _ := u.User.Password()
-		all = append(all, p)
-	}
+	all = append(all, config.AddressSecrets(tc.Address)...)
 	all = slices.DeleteFunc(all, func(s string) bool { return len(s) < minSecretLen })
 	slices.SortFunc(all, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	return all

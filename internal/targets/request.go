@@ -33,7 +33,7 @@ func (m *Manager) requestSecrets(s *adminv1.TargetSpec) []string {
 	for _, v := range s.GetSecretOptions() {
 		out = append(out, v.GetValue())
 	}
-	out = append(out, addressSecrets(s.GetAddress())...)
+	out = append(out, config.AddressSecrets(s.GetAddress())...)
 	for k, v := range s.GetOptions() {
 		if (redact.SecretName(k) || redact.Text(v) != v) && len(v) >= minGuessLen {
 			out = append(out, v)
@@ -157,7 +157,7 @@ func (m *Manager) merge(in *adminv1.TargetSpec, old *entry) (merged, error) {
 		out.values[keyAddress] = sealed
 	case openErr != nil && a == oldSpec.GetAddress() && strings.Contains(a, redact.Mask):
 		add("address: %w", openErr)
-	case secretAddress(a):
+	case config.AddressSecrets(a) != nil:
 		add("address: must not have a user name, a password or a token, use the username and password fields")
 	}
 	return out, errors.Join(errs...)

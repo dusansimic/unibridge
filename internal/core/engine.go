@@ -55,6 +55,9 @@ func WithTimeouts(collect, apply time.Duration) Option {
 	return func(t *tuning) { t.collectTimeout, t.applyTimeout = collect, apply }
 }
 
+// stopTimeout is longer than each work of a unit that respects its timeouts: a plan, an apply and two reads.
+func (t *tuning) stopTimeout() time.Duration { return 2 * (t.applyTimeout + t.collectTimeout) }
+
 // WithRetryDelay sets the delay before a failed plan step is tried again.
 func WithRetryDelay(d time.Duration) Option { return func(t *tuning) { t.retryDelay = d } }
 
@@ -99,7 +102,7 @@ func New(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logg
 	for _, o := range opts {
 		o(&e.tun)
 	}
-	e.bus = newBus(st, e.tun.now)
+	e.bus = newBus(st, log, e.tun.now)
 	if dir := cfg.Debug.RecordDir; dir != "" {
 		log.Warn("the record mode is on: every inform and its reply is saved, with secrets masked. Switch it off after the recording",
 			"record_dir", dir)
@@ -184,7 +187,9 @@ func (e *Engine) shutdown() {
 		e.wg.Wait()
 		targets := e.targetList()
 		for _, t := range targets {
-			t.stop()
+			if !t.stop() {
+				t.log.Error("the driver does not stop, unibridge ends without it")
+			}
 		}
 		closeRecorders(targets...)
 		e.bus.close()

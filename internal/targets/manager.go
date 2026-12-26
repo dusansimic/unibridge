@@ -44,17 +44,20 @@ type InvalidError struct{ msg string }
 
 func (e *InvalidError) Error() string { return e.msg }
 
-// ConfirmError means that an update has safety changes and was not confirmed. Nothing was written.
+// ConfirmError means that a write has safety changes and was not confirmed. Nothing was written.
 type ConfirmError struct{ Changes []*adminv1.SafetyChange }
 
 func (e *ConfirmError) Error() string {
-	return "targets: the update has safety changes, send it again with confirmed = true"
+	return "targets: the request has safety changes, send it again with confirmed = true"
 }
 
 // Runtime is the part of core.Engine that the manager uses.
 type Runtime interface {
 	ReplaceTarget(name string, next *config.Target, commit func() error) error
-	Emit(unitID, kind, msg string, data map[string]any)
+	// TargetProblem returns why a target does not run, nil when it runs.
+	TargetProblem(name string) error
+	// Publish sends a stored event to the subscribers.
+	Publish(ev store.Event)
 }
 
 // Options configures a Manager.
@@ -77,9 +80,8 @@ type Manager struct {
 	log        *slog.Logger
 
 	// Set by Load and Start, before the first request.
-	rt       Runtime
-	file     adminv1.FileTargets
-	imported []string // names of the targets that Load imported
+	rt   Runtime
+	file adminv1.FileTargets
 
 	mu sync.Mutex // one write at a time
 }
@@ -224,7 +226,7 @@ func (m *Manager) importFile(ctx context.Context, file []config.Target, hash str
 			return fmt.Errorf("target %q: %w", t.Name, err)
 		}
 	}
-	rows := make([]store.Target, len(file))
+	rows, names := make([]store.Target, len(file)), make([]string, len(file))
 	for i := range file {
 		d := fromFile(&file[i])
 		spec, err := encodeSpec(d.spec)
@@ -235,14 +237,22 @@ func (m *Manager) importFile(ctx context.Context, file []config.Target, hash str
 		if err != nil {
 			return fmt.Errorf("target %q: %w", file[i].Name, err)
 		}
-		rows[i] = store.Target{Name: file[i].Name, Spec: spec, Secrets: sealed}
+		rows[i], names[i] = store.Target{Name: file[i].Name, Spec: spec, Secrets: sealed}, file[i].Name
+		// The stored form must work too, before the file is ignored.
+		if e := m.read(rows[i]); e.spec == nil || e.cfg.Problem != nil {
+			return fmt.Errorf("target %q cannot be stored: %w", file[i].Name, errors.Join(e.specErr, e.cfg.Problem))
+		}
 	}
-	if err := m.st.ImportTargets(ctx, rows, hash); err != nil {
+	ev := &store.Event{
+		Kind: core.EventConfigImported,
+		Message: fmt.Sprintf("imported the targets of the config file into the database: %s. Edit them in the admin UI",
+			strings.Join(names, ", ")),
+		Data: map[string]any{"targets": names},
+	}
+	if err := m.st.ImportTargets(ctx, rows, hash, ev); err != nil {
 		return err
 	}
-	for i := range file {
-		m.imported = append(m.imported, file[i].Name)
-	}
+	m.log.Info("event", "kind", ev.Kind, "message", ev.Message)
 	return nil
 }
 
@@ -260,16 +270,8 @@ func fileHash(file []config.Target) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Start sets the runtime and reports the import of Load.
-func (m *Manager) Start(rt Runtime) {
-	m.rt = rt
-	if len(m.imported) > 0 {
-		rt.Emit("", core.EventConfigImported,
-			fmt.Sprintf("imported the targets of the config file into the database: %s. Edit them in the admin UI",
-				strings.Join(m.imported, ", ")),
-			map[string]any{"targets": m.imported})
-	}
-}
+// Start sets the runtime.
+func (m *Manager) Start(rt Runtime) { m.rt = rt }
 
 // List returns the targets and what became of the targets block of the config file.
 func (m *Manager) List(ctx context.Context) ([]*adminv1.Target, adminv1.FileTargets, error) {
@@ -307,6 +309,12 @@ func (m *Manager) toAPI(e entry) *adminv1.Target {
 	err := e.cfg.Problem
 	if err == nil {
 		err = core.CheckTarget(&e.cfg)
+	}
+	if err == nil {
+		// The config is correct now, but it was not when the target started.
+		if err = m.rt.TargetProblem(e.row.Name); err != nil && !errors.Is(err, core.ErrDriverStuck) {
+			err = fmt.Errorf("solved, but the target does not run yet: save it again to start it (%w)", err)
+		}
 	}
 	if err != nil {
 		out.Problem = scrub(err.Error(), resolvedSecrets(&e.cfg, m.lookup))
@@ -372,8 +380,42 @@ func (m *Manager) row(name, user string, d draft) (store.Target, error) {
 	return store.Target{Name: name, Spec: spec, Secrets: sealed, UpdatedBy: user}, nil
 }
 
-// Create adds a target and starts it.
-func (m *Manager) Create(ctx context.Context, spec *adminv1.TargetSpec, user string) (*adminv1.Target, error) {
+// confirm returns a ConfirmError when there are safety changes without a confirmation. It removes the secrets from them.
+func confirm(changes []*adminv1.SafetyChange, confirmed bool, secrets []string) error {
+	for _, c := range changes {
+		c.Before, c.After = scrub(c.Before, secrets), scrub(c.After, secrets)
+	}
+	if len(changes) > 0 && !confirmed {
+		return &ConfirmError{Changes: changes}
+	}
+	return nil
+}
+
+// changeEvent returns the event of a write.
+func changeEvent(kind, target, user, msg string, fields []string, safety []*adminv1.SafetyChange) *store.Event {
+	data := map[string]any{"target": target, "by": user}
+	if fields != nil {
+		data["changed"] = fields
+	}
+	if len(safety) > 0 {
+		texts := make([]string, len(safety))
+		for i, s := range safety {
+			texts[i] = safetyText(target, s)
+		}
+		data["safety"] = texts
+	}
+	return &store.Event{Kind: kind, Message: msg, Data: data}
+}
+
+func (m *Manager) publish(evs []*store.Event) {
+	for _, ev := range evs {
+		m.rt.Publish(*ev)
+	}
+}
+
+// Create adds a target and starts it. A gate that does not hold the first push needs confirmed: a unit with this id can
+// have an adoption and a push that waits, from a deleted target.
+func (m *Manager) Create(ctx context.Context, spec *adminv1.TargetSpec, confirmed bool, user string) (*adminv1.Target, error) {
 	if spec == nil {
 		return nil, &InvalidError{msg: "spec is required"}
 	}
@@ -392,10 +434,16 @@ func (m *Manager) Create(ctx context.Context, spec *adminv1.TargetSpec, user str
 	if err != nil {
 		return nil, err
 	}
+	safety := createChanges(&cfg)
+	if err := confirm(safety, confirmed, nil); err != nil {
+		return nil, err
+	}
 	row, err := m.row(name, user, d.draft)
 	if err != nil {
 		return nil, err
 	}
+	evs := []*store.Event{changeEvent(core.EventConfigCreated, name, user,
+		fmt.Sprintf("target %s created by %s", name, user), nil, safety)}
 	var reset store.UnitReset
 	for i := range cfg.Units {
 		reset.FirstPush = append(reset.FirstPush, config.UnitID(name, cfg.Units[i].Index))
@@ -403,7 +451,7 @@ func (m *Manager) Create(ctx context.Context, spec *adminv1.TargetSpec, user str
 	var saved store.Target
 	err = m.rt.ReplaceTarget(name, &cfg, func() error {
 		var err error
-		saved, err = m.st.SaveTarget(ctx, row, "", reset)
+		saved, err = m.st.SaveTarget(ctx, row, "", reset, evs...)
 		return err
 	})
 	if errors.Is(err, store.ErrConflict) {
@@ -412,8 +460,7 @@ func (m *Manager) Create(ctx context.Context, spec *adminv1.TargetSpec, user str
 	if err != nil {
 		return nil, fmt.Errorf("targets: create %s: %w", name, err)
 	}
-	m.rt.Emit("", core.EventConfigCreated, fmt.Sprintf("target %s created by %s", name, user),
-		map[string]any{"target": name, "by": user})
+	m.publish(evs)
 	return m.toAPI(m.read(saved)), nil
 }
 
@@ -444,9 +491,10 @@ func (m *Manager) unitRows(ctx context.Context, target string) ([]string, error)
 	return out, nil
 }
 
-// heldPlans counts the held plans of the units. An error only loses the events, so it is not returned.
-func (m *Manager) heldPlans(ctx context.Context, units []string) map[string]int {
-	out := map[string]int{}
+// droppedPlans returns the events for the held plans of removed units. An error only loses the events, so it is not
+// returned.
+func (m *Manager) droppedPlans(ctx context.Context, units []string) []*store.Event {
+	var out []*store.Event
 	for _, id := range units {
 		plans, err := m.st.ListPlans(ctx, store.PlanFilter{Status: store.PlanHeld, UnitID: id})
 		if err != nil {
@@ -454,20 +502,17 @@ func (m *Manager) heldPlans(ctx context.Context, units []string) map[string]int 
 			continue
 		}
 		if len(plans) > 0 {
-			out[id] = len(plans)
+			out = append(out, &store.Event{
+				UnitID: id, Kind: core.EventPlanSuperseded, Message: "held plan superseded: the unit was removed",
+				Data: map[string]any{"count": len(plans)},
+			})
 		}
 	}
 	return out
 }
 
-func (m *Manager) emitDropped(held map[string]int) {
-	for _, id := range slices.Sorted(maps.Keys(held)) {
-		m.rt.Emit(id, core.EventPlanSuperseded, "held plan superseded: the unit was removed", map[string]any{"count": held[id]})
-	}
-}
-
 // Update replaces the spec of a target and restarts its units. A safety change needs confirmed. Without a change nothing
-// happens.
+// happens, but a target that does not run starts again.
 func (m *Manager) Update(ctx context.Context, spec *adminv1.TargetSpec, etag string, confirmed bool, user string) (*adminv1.Target, error) {
 	if spec == nil {
 		return nil, &InvalidError{msg: "spec is required"}
@@ -509,49 +554,55 @@ func (m *Manager) Update(ctx context.Context, spec *adminv1.TargetSpec, etag str
 		}
 	}
 	if len(c.fields) == 0 {
-		return m.toAPI(old), nil
+		return m.restart(ctx, old, &cfg, user)
 	}
-	if len(c.safety) > 0 {
-		secrets = append(secrets, resolvedSecrets(&cfg, m.lookup)...)
-		for _, s := range c.safety {
-			s.Before, s.After = scrub(s.Before, secrets), scrub(s.After, secrets)
-		}
-		if !confirmed {
-			return nil, &ConfirmError{Changes: c.safety}
-		}
+	secrets = append(secrets, resolvedSecrets(&cfg, m.lookup)...)
+	if err := confirm(c.safety, confirmed, secrets); err != nil {
+		return nil, err
 	}
 
 	row, err := m.row(name, user, d.draft)
 	if err != nil {
 		return nil, err
 	}
+	evs := []*store.Event{changeEvent(core.EventConfigUpdated, name, user,
+		fmt.Sprintf("target %s changed by %s: %s", name, user, scrub(strings.Join(c.fields, ", "), secrets)), c.fields, c.safety)}
 	var saved store.Target
-	var held map[string]int
 	err = m.rt.ReplaceTarget(name, &cfg, func() error {
-		held = m.heldPlans(ctx, c.reset.DropHeld) // the old target is stopped: no new plan comes
+		evs = append(evs, m.droppedPlans(ctx, c.reset.DropHeld)...) // the old target is stopped: no new plan comes
 		var err error
-		saved, err = m.st.SaveTarget(ctx, row, etag, c.reset)
+		saved, err = m.st.SaveTarget(ctx, row, etag, c.reset, evs...)
 		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("targets: update %s: %w", name, err)
 	}
-	data := map[string]any{"target": name, "by": user, "changed": c.fields}
-	if len(c.safety) > 0 {
-		texts := make([]string, len(c.safety))
-		for i, s := range c.safety {
-			texts[i] = safetyText(name, s)
-		}
-		data["safety"] = texts
-	}
-	m.rt.Emit("", core.EventConfigUpdated,
-		fmt.Sprintf("target %s changed by %s: %s", name, user, scrub(strings.Join(c.fields, ", "), secrets)), data)
-	m.emitDropped(held)
+	m.publish(evs)
 	return m.toAPI(m.read(saved)), nil
 }
 
-// Delete stops a target and removes it. The unit rows stay, so the same target comes back with its adoption.
-func (m *Manager) Delete(ctx context.Context, name, etag, user string) error {
+// restart starts a target again that does not run, for example after its key file came back. The stored config does not
+// change. It does nothing when the target runs.
+func (m *Manager) restart(ctx context.Context, e entry, cfg *config.Target, user string) (*adminv1.Target, error) {
+	name := e.row.Name
+	if m.rt.TargetProblem(name) == nil {
+		return m.toAPI(e), nil
+	}
+	if err := m.rt.ReplaceTarget(name, cfg, nil); err != nil {
+		return nil, fmt.Errorf("targets: restart %s: %w", name, err)
+	}
+	ev, err := m.st.InsertEvent(ctx, *changeEvent(core.EventConfigUpdated, name, user,
+		fmt.Sprintf("target %s started again by %s, without a change", name, user), []string{}, nil))
+	if err != nil {
+		return nil, fmt.Errorf("targets: restart %s: %w", name, err)
+	}
+	m.rt.Publish(ev)
+	return m.toAPI(e), nil
+}
+
+// Delete stops a target and removes it. It always needs confirmed. The unit rows stay, so the same target comes back with
+// its adoption.
+func (m *Manager) Delete(ctx context.Context, name, etag string, confirmed bool, user string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ctx = context.WithoutCancel(ctx)
@@ -563,22 +614,35 @@ func (m *Manager) Delete(ctx context.Context, name, etag, user string) error {
 	if err != nil {
 		return fmt.Errorf("targets: %w", err)
 	}
+	removed := func(index int32, model string) *adminv1.SafetyChange {
+		return &adminv1.SafetyChange{
+			Kind: adminv1.SafetyChangeKind_SAFETY_CHANGE_KIND_UNIT_REMOVED, UnitIndex: index, Field: "units", Before: model,
+		}
+	}
+	var safety []*adminv1.SafetyChange
 	for i := range old.cfg.Units {
-		if id := config.UnitID(name, old.cfg.Units[i].Index); !slices.Contains(units, id) {
+		u := &old.cfg.Units[i]
+		safety = append(safety, removed(u.Index, u.Model))
+		if id := config.UnitID(name, u.Index); !slices.Contains(units, id) {
 			units = append(units, id)
 		}
 	}
-	var held map[string]int
+	if len(safety) == 0 { // the stored spec cannot be read
+		safety = append(safety, removed(0, ""))
+	}
+	if err := confirm(safety, confirmed, nil); err != nil {
+		return err
+	}
+	evs := []*store.Event{changeEvent(core.EventConfigDeleted, name, user,
+		fmt.Sprintf("target %s deleted by %s", name, user), nil, nil)}
 	err = m.rt.ReplaceTarget(name, nil, func() error {
-		held = m.heldPlans(ctx, units)
-		return m.st.DeleteTarget(ctx, name, etag, store.UnitReset{DropHeld: units})
+		evs = append(evs, m.droppedPlans(ctx, units)...)
+		return m.st.DeleteTarget(ctx, name, etag, store.UnitReset{DropHeld: units}, evs...)
 	})
 	if err != nil {
 		return fmt.Errorf("targets: delete %s: %w", name, err)
 	}
-	m.rt.Emit("", core.EventConfigDeleted, fmt.Sprintf("target %s deleted by %s", name, user),
-		map[string]any{"target": name, "by": user})
-	m.emitDropped(held)
+	m.publish(evs)
 	return nil
 }
 

@@ -242,28 +242,45 @@ func TestTargetRollback(t *testing.T) {
 		}
 	}
 
-	if _, err := s.SaveTarget(ctx, Target{Name: "a", Spec: "{}"}, "", reset); err == nil {
+	noEvents := func() {
+		t.Helper()
+		if evs, err := s.ListEvents(ctx, "", 10, 0); err != nil || len(evs) != 0 {
+			t.Fatalf("an event of a write that failed: %+v %v", evs, err)
+		}
+	}
+
+	if _, err := s.SaveTarget(ctx, Target{Name: "a", Spec: "{}"}, "", reset, &Event{Kind: "k"}); err == nil {
 		t.Fatal("create: want an error")
 	}
 	if _, ok, _ := s.GetTargetImport(ctx); ok || len(names(t, s)) != 0 {
 		t.Fatalf("create was not rolled back: %v %v", ok, names(t, s))
 	}
 	untouched()
+	noEvents()
 
 	tg, err := s.SaveTarget(ctx, Target{Name: "a", Spec: "{}"}, "", UnitReset{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveTarget(ctx, Target{Name: "a", Spec: "new"}, tg.ETag, reset); err == nil {
+	if _, err := s.SaveTarget(ctx, Target{Name: "a", Spec: "new"}, tg.ETag, reset, &Event{Kind: "k"}); err == nil {
 		t.Fatal("update: want an error")
 	}
-	if err := s.DeleteTarget(ctx, "a", tg.ETag, reset); err == nil {
+	if err := s.DeleteTarget(ctx, "a", tg.ETag, reset, &Event{Kind: "k"}); err == nil {
 		t.Fatal("delete: want an error")
 	}
 	if got, err := s.GetTarget(ctx, "a"); err != nil || got != tg {
 		t.Fatalf("update or delete was not rolled back: %+v %v", got, err)
 	}
 	untouched()
+	noEvents()
+
+	ev := &Event{Kind: "deleted"}
+	if err := s.DeleteTarget(ctx, "a", tg.ETag, UnitReset{}, ev); err != nil || ev.ID == 0 || ev.At.IsZero() {
+		t.Fatalf("%+v %v", ev, err)
+	}
+	if evs, err := s.ListEvents(ctx, "", 10, 0); err != nil || len(evs) != 1 || evs[0].ID != ev.ID || evs[0].Kind != "deleted" {
+		t.Fatalf("%+v %v", evs, err)
+	}
 }
 
 // Two writers with the same etag: one wins, the other gets ErrStale. They use two handles, as two processes do.

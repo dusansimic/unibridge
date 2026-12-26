@@ -28,11 +28,14 @@ type targetRT struct {
 
 	// cancel and wg are the life of the target. wg counts each goroutine of the target and of its units.
 	// Engine.replaceMu serializes start and stop.
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	stopOnce sync.Once
+	ended    chan struct{} // closed when the target has stopped
 
 	mu     sync.Mutex
 	target driver.Target
+	stuck  bool // the driver did not stop in time
 }
 
 // start opens the target and runs its units until stop, or until parent ends.
@@ -46,19 +49,51 @@ func (t *targetRT) start(parent context.Context) {
 }
 
 // stop ends the target. It waits for a running apply or approve, so that an apply is never cut in the middle. Then it
-// ends all goroutines and closes the driver target. A driver that ignores its context makes stop wait: a second driver
-// target for the same device must not open before the first one is closed.
-func (t *targetRT) stop() {
-	for _, u := range t.units {
-		u.applyMu.Lock()
-		u.stopped = true // from now on reconcile and approve do not write
-		u.applyMu.Unlock()
+// ends all goroutines and closes the driver target.
+//
+// It returns false when a driver that ignores its context does not end in time. The target still stops, and nothing can
+// take its place: a second driver target for the same device must not open before the first one is closed. A later stop
+// waits again.
+func (t *targetRT) stop() bool {
+	t.stopOnce.Do(func() {
+		go func() {
+			defer close(t.ended)
+			for _, u := range t.units {
+				u.applyMu.Lock()
+				u.stopped = true // from now on reconcile and approve do not write
+				u.applyMu.Unlock()
+			}
+			if t.cancel != nil {
+				t.cancel()
+			}
+			t.wg.Wait()
+			t.close()
+		}()
+	})
+	timeout := time.NewTimer(t.e.tun.stopTimeout())
+	defer timeout.Stop()
+	select {
+	case <-t.ended:
+		return true
+	case <-timeout.C:
+		t.mu.Lock()
+		t.stuck = true
+		t.mu.Unlock()
+		for _, u := range t.units {
+			u.setOpenError(ErrDriverStuck)
+		}
+		return false
 	}
-	if t.cancel != nil {
-		t.cancel()
+}
+
+// failure returns why the target does not run, nil when it runs.
+func (t *targetRT) failure() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.stuck {
+		return ErrDriverStuck
 	}
-	t.wg.Wait()
-	t.close()
+	return t.problem
 }
 
 // run opens the target, retrying with backoff, then starts its units.

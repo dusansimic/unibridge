@@ -212,15 +212,16 @@ type TargetStore interface {
 	// GetTargetImport returns false when no import and no create happened yet.
 	GetTargetImport(ctx context.Context) (TargetImport, bool, error)
 	// ImportTargets stores the targets in one transaction, in the given order. It takes Name, Spec, Secrets and
-	// UpdatedBy. ErrConflict when an import exists already.
-	ImportTargets(ctx context.Context, ts []Target, fileHash string) error
+	// UpdatedBy. ErrConflict when an import exists already. evs are as in SaveTarget.
+	ImportTargets(ctx context.Context, ts []Target, fileHash string, evs ...*Event) error
 	// SaveTarget creates (expect == "") or replaces (expect is the current etag) a target and applies r in the same
 	// transaction. It takes Name, Spec, Secrets and UpdatedBy, and returns the stored row. A replace gives ErrNotFound
 	// when the target is missing and ErrStale when the etag differs. A create gives ErrConflict when the name exists.
-	SaveTarget(ctx context.Context, t Target, expect string, r UnitReset) (Target, error)
-	// DeleteTarget removes a target and applies r in the same transaction. The unit rows stay. It gives ErrNotFound and
-	// ErrStale as SaveTarget does.
-	DeleteTarget(ctx context.Context, name, expect string, r UnitReset) error
+	// evs are written in the same transaction and get their ID and time.
+	SaveTarget(ctx context.Context, t Target, expect string, r UnitReset, evs ...*Event) (Target, error)
+	// DeleteTarget removes a target, applies r and writes evs in the same transaction. The unit rows stay. It gives
+	// ErrNotFound and ErrStale as SaveTarget does.
+	DeleteTarget(ctx context.Context, name, expect string, r UnitReset, evs ...*Event) error
 	// ResetAdoption clears the session state, the first-push mark and the adoption of a unit.
 	ResetAdoption(ctx context.Context, unitID string) error
 }

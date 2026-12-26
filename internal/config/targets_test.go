@@ -124,3 +124,20 @@ func TestValidateTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestAddressSecrets(t *testing.T) {
+	for _, addr := range []string{"", "192.0.2.5:9000", "https://h:8443/x", "unix:///run/a@b.sock", "unix:///run/token=x.sock", "fe80::1%40g0"} {
+		if got := AddressSecrets(addr); got != nil {
+			t.Errorf("%q has no secret: %q", addr, got)
+		}
+	}
+	for _, addr := range []string{
+		"https://admin:S3cret@h", "admin:S3cret@192.0.2.5", "https://admin:S3cret%zz@h", "https://admin:S3cret%40h", "S3cret@h",
+		"https://h/x?token=S3cret", "unix://admin:S3cret@/run/x.sock",
+	} {
+		got := AddressSecrets(addr)
+		if !slices.Contains(got, addr) || !slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "S3cret") }) {
+			t.Errorf("%q: %q", addr, got)
+		}
+	}
+}

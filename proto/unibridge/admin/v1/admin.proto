@@ -388,7 +388,8 @@ message SafetyChange {
   string after = 5;
 }
 
-// Error detail of UpdateTarget (code failed_precondition): send the request again with confirmed = true.
+// Error detail of CreateTarget, UpdateTarget and DeleteTarget (code failed_precondition): send the request again with
+// confirmed = true.
 message ConfirmationRequired {
   repeated SafetyChange changes = 1;
 }
@@ -413,6 +414,8 @@ message ListTargetsResponse {
 
 message CreateTargetRequest {
   TargetSpec spec = 1;
+  // Needed when the gate of a unit does not hold the first push.
+  bool confirmed = 2;
 }
 
 message CreateTargetResponse {
@@ -432,6 +435,8 @@ message UpdateTargetResponse {
 message DeleteTargetRequest {
   string name = 1;
   string etag = 2;
+  // Always needed: a delete removes units and drops their held plans.
+  bool confirmed = 3;
 }
 
 message DeleteTargetResponse {}

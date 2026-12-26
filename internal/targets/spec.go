@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -30,16 +31,9 @@ type draft struct {
 	values map[string]string
 }
 
-// secretAddress reports whether a driver address holds a secret, for example a user and a password (user:pass@host).
-// This is the only address check of this package.
-func secretAddress(a string) bool {
-	// The path of a unix socket has no user part.
-	return !strings.HasPrefix(a, "unix:") && (strings.Contains(a, "@") || redact.Text(a) != a)
-}
-
 // maskAddress returns the address as the API and the database spec can show it.
 func maskAddress(a string) string {
-	if !secretAddress(a) {
+	if config.AddressSecrets(a) == nil {
 		return a
 	}
 	if i := strings.LastIndexByte(a, '@'); i >= 0 {
@@ -50,25 +44,6 @@ func maskAddress(a string) string {
 		a = scheme + redact.Mask + a[i:]
 	}
 	return redact.Text(a)
-}
-
-// addressSecrets returns the secret parts of an address: the user part and its password.
-func addressSecrets(a string) []string {
-	if !secretAddress(a) {
-		return nil
-	}
-	if _, rest, ok := strings.Cut(a, "://"); ok {
-		a = rest
-	}
-	i := strings.LastIndexByte(a, '@')
-	if i < 0 {
-		return nil
-	}
-	user := a[:i]
-	if _, password, ok := strings.Cut(user, ":"); ok {
-		return []string{user, password}
-	}
-	return []string{user}
 }
 
 // fromFile returns the stored form of a target of the config file. The target has its defaults. A variable name stays a
@@ -101,7 +76,7 @@ func fromFile(t *config.Target) draft {
 			s.Options[k] = v
 		}
 	}
-	if secretAddress(t.Address) {
+	if config.AddressSecrets(t.Address) != nil {
 		values[keyAddress] = t.Address
 		s.Address = maskAddress(t.Address)
 	}
@@ -112,7 +87,7 @@ func fromFile(t *config.Target) draft {
 // canonical writes the fields that have defaults from the config into the spec.
 func canonical(s *adminv1.TargetSpec, t *config.Target) {
 	s.Poll = durationpb.New(t.Poll)
-	s.UnhealthyAfter = int32(t.UnhealthyAfter)
+	s.UnhealthyAfter = toInt32(t.UnhealthyAfter)
 	s.Units = make([]*adminv1.UnitSpec, len(t.Units))
 	for i := range t.Units {
 		u := &t.Units[i]
@@ -123,11 +98,14 @@ func canonical(s *adminv1.TargetSpec, t *config.Target) {
 				Uplink: u.Ports.Uplink, Protected: slices.Clone(u.Ports.Protected), Map: maps.Clone(u.Ports.Map),
 			},
 			Gate: &adminv1.GateSpec{
-				Enabled: &enabled, MaxPorts: int32(u.Gate.MaxPorts), AutoApprove: slices.Clone(u.Gate.AutoApprove),
+				Enabled: &enabled, MaxPorts: toInt32(u.Gate.MaxPorts), AutoApprove: slices.Clone(u.Gate.AutoApprove),
 			},
 		}
 	}
 }
+
+// toInt32 keeps the meaning of a value that is too large: it is a limit that nothing reaches.
+func toInt32(v int) int32 { return int32(min(v, math.MaxInt32)) }
 
 // toConfig returns the config of a draft, with the defaults and the secrets. When a secret is missing, Problem says
 // which one, and the config has all the rest. The field comes last in each message: after "password.env:" the log would
@@ -219,7 +197,7 @@ func resolvedSecrets(t *config.Target, lookup config.Lookup) []string {
 	for _, name := range t.SecretNames {
 		out = append(out, t.Options[name])
 	}
-	return append(out, addressSecrets(t.Address)...)
+	return append(out, config.AddressSecrets(t.Address)...)
 }
 
 func encodeSpec(s *adminv1.TargetSpec) (string, error) {

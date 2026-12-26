@@ -94,15 +94,18 @@ The database holds the targets. The config file holds only the settings that uni
   warning. The first target that an admin creates also counts as the import.
 - **Edits**: the admin API (`ConfigService`, admins only) creates, replaces and deletes targets. Each write needs the
   current `etag`, so that one editor does not overwrite another. An edit restarts only the units of that target. It waits
-  for a running apply to finish.
+  for a running apply to finish. When a driver does not stop in time, the edit fails and nothing is changed.
 - **Safety changes**: an update that changes the uplink, the protected ports, the port map, the driver, the address, an
   option, the model, MAC or serial, or that makes the gate looser, or that removes a unit, needs `confirmed`. After a
   change of a port, of the device or of the identity, the gate holds the next push of the unit as a first push. The
-  adoption stays.
+  adoption stays. A delete always needs `confirmed`. A new target needs it when its gate does not hold the first push:
+  after a delete, a target with the same name gets the old adoption back, and with it a push that was held.
 - **Broken target**: a stored target that cannot be used (for example a variable is not set, or the key file is
-  missing) does not stop unibridge. Its units show the error and do nothing. It can be edited and deleted.
+  missing) does not stop unibridge. Its units show the error and do nothing. It can be edited and deleted. When the
+  problem is solved, a save without a change starts the target.
 - **Events**: `config.imported`, `config.created`, `config.updated` and `config.deleted` name the target, the user and
-  the changed fields. They never have a secret value.
+  the changed fields. Each one is written in the transaction of its change. They never have a secret value, and no value
+  of an address or an option, because all users can read events.
 
 ## Record mode and replay tests
 
@@ -168,7 +171,8 @@ first push is held.
 - `model`: UniFi model profile, for example `US8`. The profile needs at least as many ports as the device.
 - `mac: auto`: the device MAC with the locally-administered bit set. Fallback: first 6 bytes of SHA-256 of `target/index`.
 - `serial: auto`: 12 upper-case hex characters of the unit MAC. A serial must have 12 characters or less.
-- A new MAC (from the config or the device) is a new device for the controller. unibridge resets the adoption and the
+- A new MAC (from the config or the device, also when an edit removes the MAC from the config) is a new device for the
+  controller. unibridge resets the adoption and the
   first-push mark, drops the held plan and writes a `forgotten` event with the reason `new-mac`.
 - `inform_url` must be an IP literal. unibridge does not send UniFi L2 discovery packets.
 

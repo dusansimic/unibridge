@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/dusansimic/unibridge/internal/config"
 	"github.com/dusansimic/unibridge/internal/driver"
 	"github.com/dusansimic/unibridge/internal/driver/sim"
@@ -60,6 +62,7 @@ type probe struct {
 	openGate, applyGate                    *gate
 	openErr, collectErr, planErr, applyErr error
 	changeErr                              string // every change of an apply fails with this text
+	noMAC                                  bool   // the driver does not report the MAC of the device
 }
 
 var probeNow atomic.Pointer[probe]
@@ -173,6 +176,21 @@ func (t *probeTarget) Close() error {
 		t.p.log = append(t.p.log, "close")
 	})
 	return nil
+}
+
+func (t *probeTarget) Describe(ctx context.Context) (*modelv1.TargetInfo, error) {
+	info, err := t.Sim.Describe(ctx)
+	t.p.mu.Lock()
+	defer t.p.mu.Unlock()
+	if err != nil || !t.p.noMAC {
+		return info, err
+	}
+	info = proto.CloneOf(info)
+	info.Mac = ""
+	for _, u := range info.GetUnits() {
+		u.Mac = ""
+	}
+	return info, nil
 }
 
 func (t *probeTarget) CollectPorts(ctx context.Context, unit int32) (*modelv1.SwitchSnapshot, error) {

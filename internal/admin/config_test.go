@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 
+	"github.com/dusansimic/unibridge/internal/core"
 	adminv1 "github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1"
 	"github.com/dusansimic/unibridge/internal/gen/unibridge/admin/v1/adminv1connect"
 	"github.com/dusansimic/unibridge/internal/store"
@@ -21,7 +23,7 @@ import (
 type fakeConfig struct {
 	err       error
 	calls     []string
-	confirmed bool
+	confirmed []bool // of each write
 }
 
 func (f *fakeConfig) call(s string) error {
@@ -33,16 +35,18 @@ func (f *fakeConfig) List(context.Context) ([]*adminv1.Target, adminv1.FileTarge
 	return []*adminv1.Target{{Etag: "e1"}}, adminv1.FileTargets_FILE_TARGETS_IGNORED, f.call("list")
 }
 
-func (f *fakeConfig) Create(_ context.Context, spec *adminv1.TargetSpec, user string) (*adminv1.Target, error) {
+func (f *fakeConfig) Create(_ context.Context, spec *adminv1.TargetSpec, confirmed bool, user string) (*adminv1.Target, error) {
+	f.confirmed = append(f.confirmed, confirmed)
 	return &adminv1.Target{Spec: spec}, f.call("create " + spec.GetName() + " " + user)
 }
 
 func (f *fakeConfig) Update(_ context.Context, spec *adminv1.TargetSpec, etag string, confirmed bool, user string) (*adminv1.Target, error) {
-	f.confirmed = confirmed
+	f.confirmed = append(f.confirmed, confirmed)
 	return &adminv1.Target{Spec: spec}, f.call("update " + spec.GetName() + " " + etag + " " + user)
 }
 
-func (f *fakeConfig) Delete(_ context.Context, name, etag, user string) error {
+func (f *fakeConfig) Delete(_ context.Context, name, etag string, confirmed bool, user string) error {
+	f.confirmed = append(f.confirmed, confirmed)
 	return f.call("delete " + name + " " + etag + " " + user)
 }
 
@@ -50,9 +54,9 @@ func (f *fakeConfig) Delete(_ context.Context, name, etag, user string) error {
 func configCalls(ctx context.Context, c adminv1connect.ConfigServiceClient) map[string]error {
 	spec := &adminv1.TargetSpec{Name: "sw"}
 	_, list := c.ListTargets(ctx, connect.NewRequest(&adminv1.ListTargetsRequest{}))
-	_, create := c.CreateTarget(ctx, connect.NewRequest(&adminv1.CreateTargetRequest{Spec: spec}))
+	_, create := c.CreateTarget(ctx, connect.NewRequest(&adminv1.CreateTargetRequest{Spec: spec, Confirmed: true}))
 	_, update := c.UpdateTarget(ctx, connect.NewRequest(&adminv1.UpdateTargetRequest{Spec: spec, Etag: "e1", Confirmed: true}))
-	_, del := c.DeleteTarget(ctx, connect.NewRequest(&adminv1.DeleteTargetRequest{Name: "sw", Etag: "e1"}))
+	_, del := c.DeleteTarget(ctx, connect.NewRequest(&adminv1.DeleteTargetRequest{Name: "sw", Etag: "e1", Confirmed: true}))
 	_, options := c.GetConfigOptions(ctx, connect.NewRequest(&adminv1.GetConfigOptionsRequest{}))
 	return map[string]error{"list": list, "create": create, "update": update, "delete": del, "options": options}
 }
@@ -87,7 +91,7 @@ func TestConfigNeedsAnAdmin(t *testing.T) {
 		}
 	}
 	want := "list|create sw admin|update sw e1 admin|delete sw e1 admin"
-	if got := strings.Join(fake.calls, "|"); got != want || !fake.confirmed {
+	if got := strings.Join(fake.calls, "|"); got != want || !slices.Equal(fake.confirmed, []bool{true, true, true}) {
 		t.Fatalf("calls %q %v", got, fake.confirmed)
 	}
 }
@@ -115,6 +119,7 @@ func TestConfigErrorCodes(t *testing.T) {
 		{targets.ErrExists, connect.CodeAlreadyExists, "exists already"},
 		{fmt.Errorf("targets: %w", store.ErrNotFound), connect.CodeNotFound, "target not found"},
 		{&targets.ConfirmError{Changes: []*adminv1.SafetyChange{{Field: "address"}}}, connect.CodeFailedPrecondition, "confirmed = true"},
+		{fmt.Errorf("core: %w", core.ErrDriverStuck), connect.CodeUnavailable, "nothing was changed"},
 		{errors.New("disk /secret/path is full"), connect.CodeInternal, "internal error"},
 	}
 	for _, x := range cases {

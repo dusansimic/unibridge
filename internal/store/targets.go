@@ -79,6 +79,18 @@ func resetUnits(ctx context.Context, q *sqlitedb.Queries, r UnitReset, now time.
 	return nil
 }
 
+// insertEvents writes the events and gives them their ID and time.
+func insertEvents(ctx context.Context, q *sqlitedb.Queries, evs []*Event) error {
+	for _, e := range evs {
+		saved, err := insertEvent(ctx, q, *e)
+		if err != nil {
+			return err
+		}
+		e.ID, e.At = saved.ID, saved.At
+	}
+	return nil
+}
+
 func (s *SQLite) ListTargets(ctx context.Context) ([]Target, error) {
 	rows, err := s.rq.ListTargets(ctx)
 	if err != nil {
@@ -110,7 +122,7 @@ func (s *SQLite) GetTargetImport(ctx context.Context) (TargetImport, bool, error
 	return TargetImport{At: fromMs(r.ImportedAt), FileHash: r.FileHash}, true, nil
 }
 
-func (s *SQLite) ImportTargets(ctx context.Context, ts []Target, fileHash string) error {
+func (s *SQLite) ImportTargets(ctx context.Context, ts []Target, fileHash string, evs ...*Event) error {
 	now := time.Now()
 	err := s.inTx(ctx, func(q *sqlitedb.Queries) error {
 		if err := q.InsertTargetImport(ctx, sqlitedb.InsertTargetImportParams{ImportedAt: ms(now), FileHash: fileHash}); err != nil {
@@ -121,7 +133,7 @@ func (s *SQLite) ImportTargets(ctx context.Context, ts []Target, fileHash string
 				return fmt.Errorf("target %s: %w", t.Name, err)
 			}
 		}
-		return nil
+		return insertEvents(ctx, q, evs)
 	})
 	if err != nil {
 		return fmt.Errorf("store: import targets: %w", err)
@@ -129,7 +141,7 @@ func (s *SQLite) ImportTargets(ctx context.Context, ts []Target, fileHash string
 	return nil
 }
 
-func (s *SQLite) SaveTarget(ctx context.Context, t Target, expect string, r UnitReset) (Target, error) {
+func (s *SQLite) SaveTarget(ctx context.Context, t Target, expect string, r UnitReset, evs ...*Event) (Target, error) {
 	now := time.Now()
 	var row sqlitedb.Target
 	err := s.inTx(ctx, func(q *sqlitedb.Queries) error {
@@ -152,7 +164,10 @@ func (s *SQLite) SaveTarget(ctx context.Context, t Target, expect string, r Unit
 				return mapErr(err)
 			}
 		}
-		return resetUnits(ctx, q, r, now)
+		if err := resetUnits(ctx, q, r, now); err != nil {
+			return err
+		}
+		return insertEvents(ctx, q, evs)
 	})
 	if err != nil {
 		return Target{}, fmt.Errorf("store: save target: %w", err)
@@ -160,7 +175,7 @@ func (s *SQLite) SaveTarget(ctx context.Context, t Target, expect string, r Unit
 	return toTarget(row), nil
 }
 
-func (s *SQLite) DeleteTarget(ctx context.Context, name, expect string, r UnitReset) error {
+func (s *SQLite) DeleteTarget(ctx context.Context, name, expect string, r UnitReset, evs ...*Event) error {
 	err := s.inTx(ctx, func(q *sqlitedb.Queries) error {
 		if err := checkETag(ctx, q, name, expect); err != nil {
 			return err
@@ -168,7 +183,10 @@ func (s *SQLite) DeleteTarget(ctx context.Context, name, expect string, r UnitRe
 		if err := needRows(q.DeleteTarget(ctx, name)); err != nil {
 			return err
 		}
-		return resetUnits(ctx, q, r, time.Now())
+		if err := resetUnits(ctx, q, r, time.Now()); err != nil {
+			return err
+		}
+		return insertEvents(ctx, q, evs)
 	})
 	if err != nil {
 		return fmt.Errorf("store: delete target: %w", err)

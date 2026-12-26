@@ -551,6 +551,35 @@ func TestNewMACResetsTheAdoption(t *testing.T) {
 	}
 }
 
+// An edit that removes the MAC from the config: the driver reports none, so the unit gets the MAC of its name.
+func TestRemovedMACResetsTheAdoption(t *testing.T) {
+	first := probeTargetCfg("lab", 1)
+	first.Units[0].MAC = "02:11:22:33:44:55"
+	h, _ := startProbe(t, func(*harness) { probeNow.Load().set(func() { probeNow.Load().noMAC = true }) }, first)
+	h.waitConnected()
+	h.firstPush()
+
+	// The same without an edit is no reason: a device can fail to report its MAC one time.
+	h.replace(first, nil)
+	h.waitConnected()
+	if row := h.row(); !row.FirstPushDone || h.count(core.EventForgotten) != 0 {
+		t.Fatalf("row %+v", row)
+	}
+	next := probeTargetCfg("lab", 1)
+	h.replace(next, nil)
+	waitFor(t, "forgotten", func() bool { return h.count(core.EventForgotten) == 1 })
+	waitFor(t, "the first push held again", func() bool { return h.unit().HeldPlanID != 0 })
+	if row := h.row(); row.MAC == first.Units[0].MAC || row.FirstPushDone {
+		t.Fatalf("row %+v", row)
+	}
+	// The next start sees the same MAC again.
+	h.replace(next, nil)
+	h.waitConnected()
+	if n := h.count(core.EventForgotten); n != 1 {
+		t.Fatalf("forgotten %d times", n)
+	}
+}
+
 func TestBrokenManagedTargetDoesNotStopNew(t *testing.T) {
 	ctl := newInformCounter(t)
 	drv, model, stored, env := probeTargetCfg("drv", 1), probeTargetCfg("model", 1), probeTargetCfg("stored", 1), probeTargetCfg("env", 1)
@@ -658,6 +687,35 @@ func TestReplaceWaitsForASlowOpen(t *testing.T) {
 	}
 }
 
+// A driver that ignores its context does not block the edits of the other targets for ever. Nothing takes its place
+// before it ends.
+func TestReplaceWithAStuckDriver(t *testing.T) {
+	g := newGate()
+	h, p := startProbe(t, func(h *harness) {
+		h.opts = append(h.opts, core.WithTimeouts(50*time.Millisecond, 100*time.Millisecond))
+		probeNow.Load().set(func() { probeNow.Load().openGate = g })
+	}, probeTargetCfg("lab", 1))
+	g.awaitEntry(t)
+	next := probeTargetCfg("lab", 1, 3)
+	for range 2 {
+		err := h.e.ReplaceTarget("lab", &next, func() error { t.Error("commit must not run"); return nil })
+		if !errors.Is(err, core.ErrDriverStuck) {
+			t.Fatal(err)
+		}
+	}
+	if !errors.Is(h.e.TargetProblem("lab"), core.ErrDriverStuck) || h.unit().LastError != core.ErrDriverStuck.Error() || p.count(p.opens, "lab") != 1 {
+		t.Fatalf("problem %v, unit %+v", h.e.TargetProblem("lab"), h.unit())
+	}
+	h.replace(probeTargetCfg("other", 1), nil)
+
+	g.Release()
+	h.replace(next, nil)
+	waitFor(t, "the new config", func() bool { return slices.Equal(p.protected("lab"), []int32{1, 3}) })
+	if err := h.e.TargetProblem("lab"); err != nil || p.overlapped() {
+		t.Fatalf("problem %v, overlap %v", err, p.overlapped())
+	}
+}
+
 func TestCloseDuringReplace(t *testing.T) {
 	h, p := startAdopted(t)
 	next := probeTargetCfg("lab", 1, 3)
@@ -758,7 +816,7 @@ func TestReplaceRaces(t *testing.T) {
 }
 
 func TestDriverErrorsAreMasked(t *testing.T) {
-	const password, token, extra, urlPass = "pass-word-value", "token-value-1234", "extra-value-5678", "url-pass-value"
+	const password, token, extra, urlPass = "pass-word-value", "token-value-1234", "extra-value-5678", "url%-pass-value"
 	leak := func(where string) error {
 		return fmt.Errorf("%s failed for %s with %s, %s and %s", where, password, token, extra, urlPass)
 	}
@@ -839,13 +897,23 @@ func TestDriverErrorsAreMasked(t *testing.T) {
 	}
 }
 
-func TestEmit(t *testing.T) {
+func TestPublish(t *testing.T) {
 	h, _ := startAdopted(t)
-	h.e.Emit("", core.EventConfigUpdated, "alice changed lab", map[string]any{"target": "lab"})
+	ev, err := h.st.InsertEvent(t.Context(), store.Event{Kind: core.EventConfigUpdated, Message: "alice changed lab"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.e.Publish(ev)
 	waitFor(t, "the event", func() bool { return h.count(core.EventConfigUpdated) == 1 })
 	evs, err := h.st.ListEvents(t.Context(), "", 500, 0)
-	if err != nil || !slices.ContainsFunc(evs, func(e store.Event) bool { return e.Kind == core.EventConfigUpdated && e.UnitID == "" }) {
-		t.Fatalf("not stored: %v", err)
+	n := 0
+	for _, e := range evs {
+		if e.Kind == core.EventConfigUpdated {
+			n++
+		}
+	}
+	if err != nil || n != 1 {
+		t.Fatalf("stored %d times: %v", n, err)
 	}
 }
 

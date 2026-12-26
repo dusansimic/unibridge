@@ -3141,7 +3141,8 @@ func (x *SafetyChange) GetAfter() string {
 	return ""
 }
 
-// Error detail of UpdateTarget (code failed_precondition): send the request again with confirmed = true.
+// Error detail of CreateTarget, UpdateTarget and DeleteTarget (code failed_precondition): send the request again with
+// confirmed = true.
 type ConfirmationRequired struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Changes       []*SafetyChange        `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
@@ -3275,8 +3276,10 @@ func (x *ListTargetsResponse) GetFileTargets() FileTargets {
 }
 
 type CreateTargetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Spec          *TargetSpec            `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Spec  *TargetSpec            `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	// Needed when the gate of a unit does not hold the first push.
+	Confirmed     bool `protobuf:"varint,2,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3316,6 +3319,13 @@ func (x *CreateTargetRequest) GetSpec() *TargetSpec {
 		return x.Spec
 	}
 	return nil
+}
+
+func (x *CreateTargetRequest) GetConfirmed() bool {
+	if x != nil {
+		return x.Confirmed
+	}
+	return false
 }
 
 type CreateTargetResponse struct {
@@ -3467,9 +3477,11 @@ func (x *UpdateTargetResponse) GetTarget() *Target {
 }
 
 type DeleteTargetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Etag  string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	// Always needed: a delete removes units and drops their held plans.
+	Confirmed     bool `protobuf:"varint,3,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3516,6 +3528,13 @@ func (x *DeleteTargetRequest) GetEtag() string {
 		return x.Etag
 	}
 	return ""
+}
+
+func (x *DeleteTargetRequest) GetConfirmed() bool {
+	if x != nil {
+		return x.Confirmed
+	}
+	return false
 }
 
 type DeleteTargetResponse struct {
@@ -3984,9 +4003,10 @@ const file_unibridge_admin_v1_admin_proto_rawDesc = "" +
 	"\x12ListTargetsRequest\"\x8f\x01\n" +
 	"\x13ListTargetsResponse\x124\n" +
 	"\atargets\x18\x01 \x03(\v2\x1a.unibridge.admin.v1.TargetR\atargets\x12B\n" +
-	"\ffile_targets\x18\x02 \x01(\x0e2\x1f.unibridge.admin.v1.FileTargetsR\vfileTargets\"I\n" +
+	"\ffile_targets\x18\x02 \x01(\x0e2\x1f.unibridge.admin.v1.FileTargetsR\vfileTargets\"g\n" +
 	"\x13CreateTargetRequest\x122\n" +
-	"\x04spec\x18\x01 \x01(\v2\x1e.unibridge.admin.v1.TargetSpecR\x04spec\"J\n" +
+	"\x04spec\x18\x01 \x01(\v2\x1e.unibridge.admin.v1.TargetSpecR\x04spec\x12\x1c\n" +
+	"\tconfirmed\x18\x02 \x01(\bR\tconfirmed\"J\n" +
 	"\x14CreateTargetResponse\x122\n" +
 	"\x06target\x18\x01 \x01(\v2\x1a.unibridge.admin.v1.TargetR\x06target\"{\n" +
 	"\x13UpdateTargetRequest\x122\n" +
@@ -3994,10 +4014,11 @@ const file_unibridge_admin_v1_admin_proto_rawDesc = "" +
 	"\x04etag\x18\x02 \x01(\tR\x04etag\x12\x1c\n" +
 	"\tconfirmed\x18\x03 \x01(\bR\tconfirmed\"J\n" +
 	"\x14UpdateTargetResponse\x122\n" +
-	"\x06target\x18\x01 \x01(\v2\x1a.unibridge.admin.v1.TargetR\x06target\"=\n" +
+	"\x06target\x18\x01 \x01(\v2\x1a.unibridge.admin.v1.TargetR\x06target\"[\n" +
 	"\x13DeleteTargetRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04etag\x18\x02 \x01(\tR\x04etag\"\x16\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\x12\x1c\n" +
+	"\tconfirmed\x18\x03 \x01(\bR\tconfirmed\"\x16\n" +
 	"\x14DeleteTargetResponse\"\x19\n" +
 	"\x17GetConfigOptionsRequest\"\xae\x01\n" +
 	"\x18GetConfigOptionsResponse\x12:\n" +
