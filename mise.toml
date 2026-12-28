@@ -48,6 +48,7 @@ if [ -f web/package.json ]; then
   pnpm --dir web typecheck
   pnpm --dir web format:check
 fi
+scripts/check-notices.sh
 '''
 
 # ---- tests ----
@@ -173,6 +174,10 @@ run = "govulncheck ./..."
 [tasks.licenses]
 description = "Fail on forbidden or restricted dependency licenses"
 run = "go-licenses check ./... --disallowed_types=forbidden,restricted"
+
+[tasks."licenses:notices"]
+description = "Check that THIRD_PARTY_NOTICES.md has the packages and versions in use (also part of lint)"
+run = "scripts/check-notices.sh"
 
 # ---- container image ----
 

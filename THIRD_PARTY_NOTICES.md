@@ -9,6 +9,7 @@ The Go list comes from `go-licenses report ./...` and covers every module linked
 (direct and indirect). `unibridge-agent` links a part of these modules. The web list holds the production dependencies of `web/package.json`; their own
 dependencies are installed by pnpm (see `web/pnpm-lock.yaml`) and are permissively licensed (MIT, ISC, Apache-2.0, BSD).
 `mise run licenses` fails the build for a forbidden or restricted Go license.
+`mise run lint` fails when a package or version in the two tables is not the one in use.
 
 ## Go modules (linked into the binary)
 
