@@ -50,7 +50,7 @@ dependencies are installed by pnpm (see `web/pnpm-lock.yaml`) and are permissive
 | `class-variance-authority` | 0.7.1 | Apache-2.0 |
 | `clsx` | 2.1.1 | MIT |
 | `date-fns` | 4.4.0 | MIT |
-| `lucide-react` | 1.94.0 | ISC |
+| `lucide-react` | 1.96.0 | ISC |
 | `radix-ui` | 1.9.1 | MIT |
 | `react` | 19.3.1 | MIT |
 | `react-dom` | 19.3.1 | MIT |
@@ -59,7 +59,7 @@ dependencies are installed by pnpm (see `web/pnpm-lock.yaml`) and are permissive
 | `sonner` | 2.0.8 | MIT |
 | `tailwind-merge` | 3.7.3 | MIT |
 | `tw-animate-css` | 1.5.0 | MIT |
-| `zustand` | 5.1.0 | MIT |
+| `zustand` | 5.1.1 | MIT |
 
 shadcn/ui components (copied into `web/src/components/ui`) are MIT licensed.
 Development-only tools (Vite, Vitest, TypeScript, ESLint, Prettier, Playwright, Tailwind CSS, Testing Library)
